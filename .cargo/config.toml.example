@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Copy to `.cargo/config.toml` (gitignored) for pre-publish local multi-repo builds
+# when sibling checkouts live beside this repository under `atome-project/`.
+[patch.crates-io]
+atome-kernel = { path = "../atome-core/crates/atome-kernel" }
+atome-mesh = { path = "../atome-core/crates/atome-mesh" }
+atome-uq = { path = "../atome-core/crates/atome-uq" }
+atome-viz = { path = "../atome-core/crates/atome-viz" }
+atome-nuclear-kernel = { path = "../atome-nuclear/crates/atome-nuclear-kernel" }
+atome-data = { path = "../atome-nuclear/crates/atome-data" }
+atome-io = { path = "../atome-nuclear/crates/atome-io" }
+atome-neutronics = { path = "../atome-nuclear/crates/atome-neutronics" }
+atome-depletion = { path = "../atome-nuclear/crates/atome-depletion" }
+atome-th = { path = "../atome-nuclear/crates/atome-th" }
+atome-sfr = { path = "../atome-nuclear/crates/atome-sfr" }
+atome-sdk = { path = "../atome-nuclear/crates/atome-sdk" }
+atome-cuda = { path = "../atome-nuclear/crates/atome-cuda" }

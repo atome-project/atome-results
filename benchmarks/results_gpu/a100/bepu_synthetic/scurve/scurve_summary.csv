@@ -1,0 +1,2 @@
+mesh,cells,groups,points,lanes,batches,independent_s,batched_s,speedup,max_dk,max_dflux,worth_pcm,lanes_vram_gib
+Tri(1)x40L,220560,33,21,21,1,40.877,18.574,2.201,1.771e-11,3.248e-9,4743.57,22.51

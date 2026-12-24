@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: MIT
+name: atome-results CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  typst-reports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: typst-community/setup-typst@v4
+      - run: make docs
+
+  rust-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_ENCODED_RUSTFLAGS: "-Dwarnings"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-results
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-nuclear
+          path: atome-nuclear
+      - name: Install system HDF5 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - name: Install system HDF5 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install hdf5 pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-results
+      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+        run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
+      - working-directory: atome-results
+        run: make fmt-check
+      - working-directory: atome-results
+        run: make clippy
+      - working-directory: atome-results
+        run: make cuda-check
+      - working-directory: atome-results
+        run: make test
+      - name: Run multi-repo validation scorecard (Linux)
+        if: runner.os == 'Linux'
+        working-directory: atome-results
+        run: ./scripts/check_validation_scorecard.sh
+
+  hygiene:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-results
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-nuclear
+          path: atome-nuclear
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - uses: taiki-e/install-action@cargo-machete
+      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+        run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
+      - working-directory: atome-results
+        run: shellcheck -S error scripts/*.sh scripts/lib/*.sh
+      - working-directory: atome-results
+        run: make deny
+      - working-directory: atome-results
+        run: make machete
+
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.89.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-results
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-nuclear
+          path: atome-nuclear
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-results
+      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+        run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
+      - working-directory: atome-results
+        run: cargo check --workspace --all-targets --locked
+
+  ci-gate:
+    name: Required CI Gate
+    if: always()
+    needs: [typst-reports, rust-check, hygiene, msrv]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all CI jobs to succeed
+        run: |
+          echo "typst-reports=${{ needs.typst-reports.result }}"
+          echo "rust-check=${{ needs.rust-check.result }}"
+          echo "hygiene=${{ needs.hygiene.result }}"
+          echo "msrv=${{ needs.msrv.result }}"
+          test "${{ needs.typst-reports.result }}" = "success"
+          test "${{ needs.rust-check.result }}" = "success"
+          test "${{ needs.hygiene.result }}" = "success"
+          test "${{ needs.msrv.result }}" = "success"

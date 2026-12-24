@@ -1,0 +1,9 @@
+ATOME M10 Feat 2: 3D 33-Group Coupled Superphénix Transient Benchmark (PCQM + 1G-CMFD)
+======================================================================================
+Library   : JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV (33G)
+Mesh      : 16542 cells (919 SA x 18L, Hex1)
+HFP Init  : k0 = 1.018981, beta_eff = 350.7 pcm, Lambda = 0.415 us (10.64 s)
+  [CRW ] t_end=100.0s | PCQM=179.52s (0.56x RT, FAIL >= RT) | XS=64.38s (76 calls) | steps=23 (rej=0) picard=76 krylov=431 | P_peak=1.108 P_end=1.073 | rho_peak=+13.2pcm | T_f=2948.1K T_c=924.0K T_na=918.5K BM_min=318.7K
+         phases: xs=67.35s asm=8.04s prec_b=0.00s cmfd_b=0.00s gmres_a=0.00s gmres_m=0.00s gmres_cmfd=0.00s prk=12.99s th=5.90s
+  [ULOF] t_end=100.0s | PCQM=159.10s (0.63x RT, FAIL >= RT) | XS=55.20s (65 calls) | steps=18 (rej=0) picard=65 krylov=411 | P_peak=1.000 P_end=0.290 | rho_peak=-76.0pcm | T_f=2807.2K T_c=1129.3K T_na=1126.2K BM_min=109.2K
+         phases: xs=57.77s asm=6.80s prec_b=0.00s cmfd_b=0.00s gmres_a=0.00s gmres_m=0.00s gmres_cmfd=0.00s prk=11.17s th=6.86s

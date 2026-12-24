@@ -1,0 +1,2 @@
+regime,replica,k_batched,k_resident,abs_dk,dk_pcm,passed
+regime_b,0,1.039764914483,1.039764889840,2.464238e-8,2.464238e-3,true

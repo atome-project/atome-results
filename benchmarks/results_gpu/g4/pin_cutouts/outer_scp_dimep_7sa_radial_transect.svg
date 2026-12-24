@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 592" width="760" height="592">
+  <rect x="0" y="0" width="760" height="592" fill="#ffffff"/>
+  <g font-family="Atkinson Hyperlegible Next, Helvetica Neue, Arial, sans-serif" fill="#0f172a">
+    <text x="380.00" y="36.0" text-anchor="middle" font-size="21.0" font-weight="700">Azimuthal-Mean MOX Pin Linear Power vs. Distance from SCP Axis</text>
+    <line x1="186.72" y1="178.00" x2="186.72" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="186.72" y1="512.00" x2="186.72" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="186.72" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">12</text>
+    <line x1="264.37" y1="178.00" x2="264.37" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="264.37" y1="512.00" x2="264.37" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="264.37" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">14</text>
+    <line x1="342.03" y1="178.00" x2="342.03" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="342.03" y1="512.00" x2="342.03" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="342.03" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">16</text>
+    <line x1="419.68" y1="178.00" x2="419.68" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="419.68" y1="512.00" x2="419.68" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="419.68" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">18</text>
+    <line x1="497.33" y1="178.00" x2="497.33" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="497.33" y1="512.00" x2="497.33" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="497.33" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">20</text>
+    <line x1="574.99" y1="178.00" x2="574.99" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="574.99" y1="512.00" x2="574.99" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="574.99" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">22</text>
+    <line x1="652.64" y1="178.00" x2="652.64" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="652.64" y1="512.00" x2="652.64" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="652.64" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">24</text>
+    <line x1="730.29" y1="178.00" x2="730.29" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="730.29" y1="512.00" x2="730.29" y2="520.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="730.29" y="543.00" text-anchor="middle" font-size="25.0" font-weight="500" fill="#1e293b">26</text>
+    <line x1="116.00" y1="512.00" x2="740.00" y2="512.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="512.00" x2="116.00" y2="512.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="512.00" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">180</text>
+    <line x1="116.00" y1="456.33" x2="740.00" y2="456.33" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="456.33" x2="116.00" y2="456.33" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="456.33" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">200</text>
+    <line x1="116.00" y1="400.67" x2="740.00" y2="400.67" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="400.67" x2="116.00" y2="400.67" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="400.67" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">220</text>
+    <line x1="116.00" y1="345.00" x2="740.00" y2="345.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="345.00" x2="116.00" y2="345.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="345.00" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">240</text>
+    <line x1="116.00" y1="289.33" x2="740.00" y2="289.33" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="289.33" x2="116.00" y2="289.33" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="289.33" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">260</text>
+    <line x1="116.00" y1="233.67" x2="740.00" y2="233.67" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="233.67" x2="116.00" y2="233.67" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="233.67" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">280</text>
+    <line x1="116.00" y1="178.00" x2="740.00" y2="178.00" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="108.00" y1="178.00" x2="116.00" y2="178.00" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="102.00" y="178.00" dy="0.35em" text-anchor="end" font-size="25.0" font-weight="500" fill="#1e293b">300</text>
+    <polyline points="116.00,284.32 157.60,282.23 199.20,276.66 240.80,271.22 282.40,265.81 324.00,260.61 365.60,253.13 407.20,248.10 448.80,242.63 490.40,238.29 532.00,231.46 573.60,225.24 615.20,219.47 656.80,213.44 698.40,206.47 740.00,202.62" fill="none" stroke="#059669" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="116.00,488.85 157.60,455.88 199.20,419.06 240.80,388.48 282.40,363.35 324.00,340.14 365.60,319.05 407.20,300.56 448.80,284.92 490.40,272.49 532.00,261.51 573.60,251.52 615.20,243.91 656.80,237.86 698.40,232.17 740.00,229.23" fill="none" stroke="#dc2626" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="116.00,446.75 157.60,414.14 199.20,379.24 240.80,349.68 282.40,325.41 324.00,303.17 365.60,282.28 407.20,264.82 448.80,249.99 490.40,238.50 532.00,227.96 573.60,218.82 615.20,212.16 656.80,207.23 698.40,202.70 740.00,201.05" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="116.00" y="178.00" width="624.00" height="334.00" fill="none" stroke="#0f172a" stroke-width="1.4"/>
+    <rect x="116.00" y="50.00" width="624.00" height="116.00" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+    <line x1="269.38" y1="72.00" x2="303.38" y2="72.00" stroke="#059669" stroke-width="3.2" stroke-linecap="round"/>
+    <text x="313.38" y="72.00" dy="0.35em" font-size="24.0" font-weight="600" fill="#0f172a">Tier 1 Reconstructed</text>
+    <line x1="293.01" y1="108.00" x2="327.01" y2="108.00" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round"/>
+    <text x="337.01" y="108.00" dy="0.35em" font-size="24.0" font-weight="600" fill="#0f172a">Tier 3 Homog. XS</text>
+    <line x1="256.03" y1="144.00" x2="290.03" y2="144.00" stroke="#2563eb" stroke-width="3.2" stroke-linecap="round"/>
+    <text x="300.03" y="144.00" dy="0.35em" font-size="24.0" font-weight="600" fill="#0f172a">Tier 3 Het. + Direct TH</text>
+    <text x="428.00" y="577.00" text-anchor="middle" font-size="26.9" font-weight="600" fill="#0f172a">Radial Distance from Central SCP Axis r [cm]</text>
+    <text x="34.57" y="345.00" text-anchor="middle" font-size="22.4" font-weight="600" fill="#0f172a" transform="rotate(-90 34.57 345.00)">Mean Pin Linear Power q&apos; [W/cm]</text>
+  </g>
+</svg>

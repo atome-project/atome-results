@@ -1,38 +1,32 @@
 # Changelog — `atome-results`
 
-All notable changes to **`atome-results`** will be documented in this file.
+All notable changes to **`atome-results`** are documented in this file.
 
-Releases follow a shared project scale where **`0.1.0`** corresponds to Milestone **`M10`** (the first complete release) and **`1.0.0`** corresponds to Milestone **`M35`** (the final roadmap goal).
+The initial **`0.1.0`** release aligns with `atome-core 0.1.0` and `atome-nuclear 0.1.0`, packaging the `M10` benchmark/validation suite and `M15` one-folder-per-reactor layout.
 
 ## Version Map (`0.1.0` → `1.0.0`)
 
-| Version | Milestone | Goal in `atome-results` |
-| :--- | :--- | :--- |
-| **`0.1.0`** | **M10** | Full 23-nuclide `JEFF-3.3` Superphénix `C - E` validation (`ATOME-REPORT-01 v3.0`) and `H100`/`G4`/`A100`/`L4`/`M2` scorecard |
-| **`0.2.0`** | **M15** | Clean one-folder-per-reactor layout driven by `atome-sdk`, with release-hosted binary artifacts (`< 50 MB` clone) |
-| **`0.4.0`** | **M20** | Multi-reactor validation folders (`vera-pwr/`, `ebr2/`/`astrid/`, `msre/`/`lfr/`) vs. OpenMC CE |
-| **`0.6.0`** | **M25** | Self-contained native lattice parity benchmarks and 3-cycle burnup validation (`superphenix/` & `vera-pwr/`) |
-| **`0.8.0`** | **M30** | Zero-Fortran / zero-OpenMC production parity regression and whole-plant transient safety studies |
-| **`1.0.0`** | **M35** | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + `GLLS`-assimilated validation compendium |
+| Version | Milestone | Status | Goal in `atome-results` |
+| :--- | :--- | :--- | :--- |
+| **`0.1.0`** | **M10 + M15** | Ready for release | One-folder-per-reactor layout, domain-named outputs, `G4`/`A100`/`L4`/`M2` scorecard, unified Cargo workspace, standalone PDFs, and multi-job CI |
+| **`0.2.0`** | **M11** | In progress *(VPS OpenMC + optional H100)* | Multi-seed `JEFF-3.3` Superphénix continuous-energy `OpenMC` `C - E` completion & optional `H100` slot |
+| **`0.4.0`** | **M20** | Planned | Multi-reactor validation (`studies/pwr/vera/`, low-void `studies/sfr/astrid/`, `studies/msr/msre/`/`studies/lfr/`) vs. OpenMC CE |
+| **`0.6.0`** | **M25** | Planned | Self-contained native 2D/1D lattice parity benchmarks & 3-cycle burnup validation |
+| **`0.8.0`** | **M30** | Planned | Zero-Fortran / zero-OpenMC production parity regression and whole-plant transient studies |
+| **`1.0.0`** | **M35** | Planned | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + `GLLS`-assimilated compendium |
 
 Details and numeric pass/fail gates: [doc/ROADMAP.md](doc/ROADMAP.md) · [doc/ROADMAP-VALIDATION-THRESHOLDS.md](doc/ROADMAP-VALIDATION-THRESHOLDS.md).
 
 ---
 
-## [Unreleased]
+## [0.1.0] — Initial Release (`M10` + `M15` Multi-Repo Layout & CI)
 
 ### Added
-- Initialized the standalone `atome-results` repository scaffold (`ci/`, `doc/`, `scripts/`, `templates/`, `superphenix/`, `Makefile`).
-- Added dual licensing: MIT ([`LICENSE`](LICENSE)) for scripts and runner code, and CC-BY 4.0 ([`doc/LICENSE`](doc/LICENSE)) for documentation, figures, and reports.
-- Added plain-language documentation covering the repository layout ([`doc/OVERVIEW.md`](doc/OVERVIEW.md)), already-completed studies ([`doc/DONE-MILESTONES.md`](doc/DONE-MILESTONES.md)), future roadmap ([`doc/ROADMAP.md`](doc/ROADMAP.md)), and numeric pass/fail gates ([`doc/ROADMAP-VALIDATION-THRESHOLDS.md`](doc/ROADMAP-VALIDATION-THRESHOLDS.md)).
+- Packed reactor studies under `studies/<family>/<name>/` (active: `studies/sfr/superphenix/`, incl. runnable `studies/sfr/superphenix/model` calling `atome-nuclear`'s `atome-sdk` with `features = ["sfr"]`; guide: `studies/README.md`), alongside `benchmarks/`, `guide/`, `templates/`, `scripts/`, `Makefile`, and `.github/workflows/ci.yml`.
+- Completed `G4 Blackwell` (`0.759 s`, `72.72`/`61.37 GiB` Hero `N=93`), `A100` 80 GB (`1.76 s`, `72.15`/`61.34 GiB` Hero `N=93`, `18.57 s` S-curve, `115.64 s` `deplete-3d`), and `L4` (`2.65 s`). See [doc/DONE-MILESTONES.md](doc/DONE-MILESTONES.md).
+- Added unified root Cargo workspace (`Cargo.toml`, `resolver = "3"`, `rust-version = "1.89"`, strict `[workspace.lints]`), `rustfmt.toml`, `deny.toml`, portable `.cargo/config.toml.example`, `scripts/check_rust_style.sh`, and multi-job CI (`typst-reports`, `rust-check` on Linux/macOS, `hygiene`, `msrv`, `ci-gate`).
 
-### Planned for `0.1.0` (`M10`)
-- Score Superphénix `CMP`, `C1D`, and `Nominal` cores on the 23-nuclide `JEFF-3.3` + `SPH` bundle against continuous-energy OpenMC and Garcia et al. (2019).
-- Populate `ATOME-BENCH-01` across `L4`, `A100`, `G4 Blackwell`, `H100`, and `M2 CPU`.
-- Publish `ATOME-REPORT-01 v3.0` with full traceability from specification to proof, test, and result.
-
----
-
-## Pre-`0.1.0` Prototype History (`M0`–`M9`)
-
-Superphénix 919-assembly `CMP` geometry validation, `OECD/NEA` and `Phénix` benchmarks, cross-GPU speed scorecards, live `A100` `JEFF-3.3` `BEPU` and Tier 3 pin-cutout runs, and monographs (`ATOME-REPORT-01 v2.0`, `ATOME-BENCH-01`, `ATOME-GUIDE-01`) were completed in the prototype monorepo before the split. See [doc/DONE-MILESTONES.md](doc/DONE-MILESTONES.md) for the full list.
+### Changed
+- Renamed `235` milestone-coded directories, CSVs, SVGs, and `check_m10_scorecard.sh` to physics-domain names (`kernel_closures/`, `core_scorecard/`, `nodal_cmfd/`, `subchannel_zoom/`, `bepu_synthetic/`, `bepu_jeff33/`, `pin_cutouts/`, `openmc_ce_validation/`, `fullcore_workflows/`, `check_validation_scorecard.sh`).
+- Rewrote relative Typst paths so `make docs` compiles `main_results.pdf`, `main_benchmarks.pdf`, and `main_guide.pdf` standalone, and switched `rust-toolchain.toml` to `stable`.
+- Removed unused `templates/assets/logo_atome.png` (3.8 MB) and empty `ci/.gitkeep`.

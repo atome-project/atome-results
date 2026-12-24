@@ -1,6 +1,6 @@
 # Overview — `atome-results`
 
-**`atome-results`** hosts reactor studies, validation suites, hardware scorecards, and Typst reports for [`atome-project`](https://github.com/atome-project). This overview reflects the current state of the repository and will be updated as reactor folders, templates, and reports are migrated and added.
+**`atome-results`** hosts reactor studies, cross-hardware benchmarks, visual guides, and Typst reports for [`atome-project`](https://github.com/atome-project).
 
 ---
 
@@ -8,45 +8,48 @@
 
 ```text
 .
+├── .cargo/config.toml.example            # Portable sibling-checkout patch template (pre-publish)
+├── .clippy.toml                          # Clippy thresholds & test-allowance rules
+├── .github/workflows/ci.yml              # CI (Typst PDFs, multi-OS Rust, hygiene, MSRV 1.89)
 ├── CHANGELOG.md                          # Release history and version map (0.1.0 to 1.0.0)
+├── Cargo.toml                            # Root workspace (runners/sfr-bench, studies/sfr/superphenix/model)
 ├── LICENSE                               # MIT License (scripts and runner code)
-├── Makefile                              # Commands to run studies and build PDF reports (placeholder)
-├── README.md                             # Repository introduction and quick links
-├── ci/                                   # Continuous integration workflows (placeholder)
-├── doc/                                  # Repository documentation
-│   ├── DONE-MILESTONES.md                # Completed validation milestones (M0–M9)
-│   ├── LICENSE                           # CC-BY 4.0 License (documentation)
-│   ├── OVERVIEW.md                       # This directory and component overview
-│   ├── ROADMAP-VALIDATION-THRESHOLDS.md  # Concrete numeric pass/fail targets (M10–M35)
-│   └── ROADMAP.md                        # Upcoming validation milestones (M10–M35)
-├── scripts/                              # Study runners and release artifact downloaders (placeholder)
-├── superphenix/                          # Superphénix 919-assembly reactor study (placeholder)
-└── templates/                            # Shared Typst report templates (placeholder)
+├── Makefile                              # fmt-check, clippy, test, docs, GPU/Colab runners
+├── README.md                             # Landing page, domain folder table, and quick start
+├── deny.toml                             # cargo-deny policy (licenses, advisories, bans)
+├── rustfmt.toml                          # 90-column formatting policy
+├── benchmarks/
+│   ├── main_benchmarks.typ               # ATOME-BENCH-01 hardware scaling report
+│   └── results_gpu/                      # Per-GPU slots (l4/, a100/, g4/, h100/) + subchannel_zoom/
+├── doc/
+│   ├── DONE-MILESTONES.md                # Completed studies (M0–M9, M10 partial, M15)
+│   ├── LICENSE                           # CC-BY 4.0 License (docs, figures, reports)
+│   ├── OVERVIEW.md                       # This document
+│   ├── ROADMAP-VALIDATION-THRESHOLDS.md  # APOLLO3-anchored numeric pass/fail gates
+│   └── ROADMAP.md                        # Upcoming studies (M20–M35)
+├── guide/main_guide.typ                  # ATOME-GUIDE-01 novice visual guide
+├── runners/
+│   └── sfr-bench/                        # Superphénix / Phénix / OECD-NEA SFR benchmark CLI (atome-sfr-bench)
+├── scripts/                              # Colab/VPS runners, prune_results.sh, style & scorecard checks
+├── studies/
+│   ├── README.md                         # studies/<family>/<name>/ nomenclature & roadmap
+│   └── sfr/
+│       └── superphenix/
+│           ├── README.md                 # Superphénix folder guide
+│           ├── core_map/superphenix_919.json # Canonical 919-assembly core map
+│           ├── model/                    # Runnable Rust model consuming atome-sdk (features = ["sfr"])
+│           ├── report/main_results.typ   # ATOME-REPORT-01 monograph
+│           └── results/                  # Domain-named CPU CSV/SVG artifacts
+└── templates/                            # Shared Typst common/, assets/, and references.yml
 ```
-
----
-
-## Overview of the Repository
-
-- **`superphenix/`** — Placeholder reactor folder for the 919-assembly Superphénix commissioning study (`CMP`, `C1D`, and `Nominal` maps, runner model, OpenMC references, outputs, and `ATOME-REPORT-01` report).
-- **`templates/`** — Placeholder directory for shared Typst report layouts, notation macros, and bibliography styling.
-- **`doc/`** — Holds the repository documentation and the `CC-BY 4.0` documentation license (`DONE-MILESTONES.md`, `OVERVIEW.md`, `ROADMAP.md`, `ROADMAP-VALIDATION-THRESHOLDS.md`, and `LICENSE`).
-- **`ci/`** — Placeholder directory for continuous integration workflows to verify benchmark scorecards and compile Typst PDFs.
-- **`scripts/`** — Placeholder directory for benchmark orchestration scripts and GitHub Release artifact downloaders.
-- **`Makefile`** — Root command entry point (currently a placeholder for study and PDF report targets).
-- **`CHANGELOG.md`** — Version history and shared milestone-to-version map (`0.1.0` = `M10` to `1.0.0` = `M35`).
-- **`LICENSE` & `README.md`** — Repository MIT script license and landing overview page.
 
 ---
 
 ## How It Connects
 
-`atome-results` is the final consumer combining data from `atome-ndgen` and physics from `atome-core`:
-
 ```text
-atome-ndgen (HDF5 bundle) + atome-core (atome-sdk) ──▶ atome-results (Reactor studies + OpenMC reference) ──▶ CSV/SVG outputs & Typst PDFs
+atome-ndgen (HDF5 bundle) + atome-nuclear (atome-sdk atop atome-core) ──▶ atome-results (Plant studies + OpenMC reference) ──▶ CSV/SVG & Typst PDFs
 ```
 
-- **Dependencies:** Each reactor folder pins exact tagged versions of [`atome-ndgen`](https://github.com/atome-project/atome-ndgen) bundles and [`atome-core`](https://github.com/atome-project/atome-core) (`atome-sdk`).
-- **Verification:** Deterministic results are compared directly against experimental measurements and external **OpenMC** Monte Carlo references inside each reactor directory.
-- **Outputs:** Checked-in CSV/SVG summaries and release-published Typst PDF reports (large binaries `> 10 MB` live on GitHub Releases with SHA-256 checksums).
+- **Dependencies:** Each reactor folder consumes [`atome-nuclear`](https://github.com/atome-project/atome-nuclear) (`atome-sdk` with the matching family feature, e.g., `sfr`, built atop [`atome-core`](https://github.com/atome-project/atome-core)) and versioned bundles from [`atome-ndgen`](https://github.com/atome-project/atome-ndgen).
+- **Papers:** Publication-frozen papers live separately in [`atome-articles`](https://github.com/atome-project/atome-articles).

@@ -1,0 +1,44 @@
+Atome GPU Performance Profiler (Dev/Tuning — export/gpu_bench only)
+Device: NVIDIA A100-SXM4-80GB (sm_80) | Peak BW: 2039.0 GB/s (known_table) | Gates: M10_33G <= 1.00s, VRAM <= 6144 MiB, M8c >= 65% BW
+Kernel             Scale                 B   Min(ms)   Med(ms)   p95(ms) BW(GB/s)   %Peak     VRAM  Gate           Stat
+spmv_bsr           220560cells           1     0.033     0.034     0.044  1111.14  54.49%    493.9  >=65% peak     INFO
+spmv_dot           220560cells           1     0.046     0.048     0.049   853.49  41.86%    493.9  >=65% peak     INFO
+pcg_1g             220560cells_g0        1     6.045     6.061     6.086   832.17  40.81%   1645.9  >=50% peak     INFO
+scatter_33g        220560x33G            1     0.447     0.452     0.455   515.77  25.30%   1645.9  zero-sync      INFO
+spx33g_sp3         220560x33G            1  1732.393  1732.393  1732.393     0.65   0.03%   2477.9  <= 1.00s       FAIL
+pin_recon          117493pins            1     0.007     0.008     0.009   230.83  11.32%    461.9  >=65% peak     INFO
+cram16             2048z_16n             1     1.795     1.808     1.819     5.37   0.26%    461.9  <=300MiB ws    INFO
+pcie_h2d           111.1MiB              1    26.387    26.564    26.734     4.38   0.22%    557.9  zero per-iter  INFO
+pcie_d2h           111.1MiB              1    25.382    25.697    26.030     4.53   0.22%    557.9  zero per-iter  INFO
+th_mox_fluid       358SAx40L             1    34.012    34.032    34.051     4.59   0.23%    865.9  >=65% peak     INFO
+th_mox_tdma        97018pins             1    56.426    56.732    57.816     3.84   0.19%    865.9  >=65% peak     INFO
+th_rb_fluid        225SAx40L             1     7.155     7.192     7.213     4.65   0.23%    609.9  >=65% peak     INFO
+th_rb_tdma         20475pins             1    12.983    13.012    13.050     3.55   0.17%    609.9  >=65% peak     INFO
+
+33G 1G-odCMFD Stage Attribution (220,560 x 33G):
+Stage                 Wall(s)   %Total  Notes
+setup_upload           0.3203   18.49%  Resident tables + BSR/dedup upload & NVRTC diag_inv
+h2d_copy               0.0023    0.13%  27 prolongation ratio uploads (+ warm start)
+gpu_fine_pcg           0.4617   26.65%  33G device sweeps: scatter + PCG + F x (30 sweeps)
+d2h_copy               0.0787    4.54%  27 device restrictions + node data D2H
+host_cmfd_coarse       0.3213   18.54%  27 node assemblies (host) + coarse eigensolves (device 0.126 s) (keff=1.0280097)
+other_overhead         0.5482   31.64%  Device fission/deltas/residual + host driver
+total                  1.7324  100.00%  Peak VRAM 2477.94 MiB
+
+ATG Blackwell INT8 -> i64 -> FP64 vs. Native FP64:
+case,batch,m,n,k,mode,n_slices,median_ms,eff_gflops,speedup_vs_fp64,rel_l2_err,max_abs_i64_acc,wraparound_free
+scatter_33g,2048,33,33,33,fp64_native,0,0.190464,772.839,1.000,0.000e0,0,true
+scatter_33g,2048,33,33,33,atg_s4_dp4a,4,0.203776,722.352,0.935,3.121e-9,150547,true
+scatter_33g,2048,33,33,33,atg_s4_tc,4,0.856576,171.845,0.222,3.121e-9,150547,true
+scatter_33g,2048,33,33,33,atg_s6_dp4a,6,0.391168,376.304,0.487,1.302e-13,150547,true
+scatter_33g,2048,33,33,33,atg_s6_tc,6,1.315328,111.910,0.145,1.302e-13,150547,true
+scatter_33g,2048,33,33,33,atg_s8_dp4a,8,0.648192,227.090,0.294,2.467e-16,150547,true
+scatter_33g,2048,33,33,33,atg_s8_tc,8,1.781248,82.638,0.107,2.467e-16,150547,true
+cram_64x64,256,64,64,64,fp64_native,0,0.486400,275.941,1.000,0.000e0,0,true
+cram_64x64,256,64,64,64,atg_s4_tc,4,0.152576,879.678,3.188,3.120e-9,213065,true
+cram_64x64,256,64,64,64,atg_s6_tc,6,0.226304,593.086,2.149,1.303e-13,213065,true
+cram_64x64,256,64,64,64,atg_s8_tc,8,0.296960,451.972,1.638,3.098e-16,213065,true
+dense_128x128,64,128,128,128,fp64_native,0,1.170432,229.347,1.000,0.000e0,0,true
+dense_128x128,64,128,128,128,atg_s4_tc,4,0.219136,1224.972,5.341,3.118e-9,333507,true
+dense_128x128,64,128,128,128,atg_s6_tc,6,0.349696,767.625,3.347,1.302e-13,333507,true
+dense_128x128,64,128,128,128,atg_s8_tc,8,0.487424,550.723,2.401,4.087e-16,333507,true

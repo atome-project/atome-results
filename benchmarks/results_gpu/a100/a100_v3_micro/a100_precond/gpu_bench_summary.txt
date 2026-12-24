@@ -1,0 +1,12 @@
+Atome GPU Performance Profiler (Dev/Tuning — export/gpu_bench only)
+Device: NVIDIA A100-SXM4-80GB (sm_80) | Peak BW: 2039.0 GB/s (known_table) | Gates: M10_33G <= 1.00s, VRAM <= 6144 MiB, M8c >= 65% BW
+Kernel             Scale                 B   Min(ms)   Med(ms)   p95(ms) BW(GB/s)   %Peak     VRAM  Gate           Stat
+pcg_1g             220560cells_g0        1     6.073     6.093     6.110   827.77  40.60%   1645.9  >=50% peak     INFO
+spx33g_f32         220560x33G            1  1739.603  1739.603  1739.603   195.71   9.60%   2477.9  <= 1.00s       FAIL
+pcg_1g_f64         220560cells_g0        1     5.267     5.285     5.390  1000.29  49.06%   1741.9  >=50% peak     INFO
+spx33g_f64         220560x33G            1  1701.251  1701.251  1701.251   208.26  10.21%   2573.9  <= 1.00s       FAIL
+
+Preconditioner Ablation (f32 vs. f64 block-Jacobi):
+Precond    1G_It 1G_Med(ms)      1G_BW  Cycles    33G_It 33G_Tot(s)    33G_BW  VRAM(MiB)        keff    dk(pcm)
+f32        69.00      6.093      827.8      27      3924    1.7396     736.1     2477.9   1.0280097    -0.0000
+f64        69.00      5.285     1000.3      27      3924    1.7013     768.7     2573.9   1.0280097    +0.0000

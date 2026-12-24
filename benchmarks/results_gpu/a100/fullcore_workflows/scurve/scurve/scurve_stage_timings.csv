@@ -1,0 +1,4 @@
+phase,lanes,wall_s,tables_s,backend_setup_s,init_s,coarse_s,fine_s
+base_asm,1,0.2953,0,0,0,0,0
+batch_single,21,18.1756,0.9111,2.4646,0.8152,5.2284,8.3756
+peaking,21,0.2734,0,0,0,0,0

@@ -1,0 +1,3 @@
+precond,pcg_1g_iters,pcg_1g_median_ms,pcg_1g_eff_bw_gbs,spx33g_cmfd_cycles,spx33g_pcg_iters,spx33g_total_s,spx33g_fine_pcg_s,spx33g_eff_bw_gbs,spx33g_peak_vram_mib,keff,dk_vs_f64_pcm
+f32,69.00,6.092800,827.77,27,3924,1.739603,0.462530,736.07,2477.94,1.0280096888,-0.000000
+f64,69.00,5.285376,1000.29,27,3924,1.701251,0.460911,768.70,2573.94,1.0280096888,0.000000

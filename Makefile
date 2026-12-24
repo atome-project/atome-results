@@ -1,1 +1,234 @@
-# Make targets to run studies and build reports in atome-results will be added here.
+# SPDX-License-Identifier: MIT
+ROOT_DIR          := $(CURDIR)
+ATOME_ORG_DIR     ?= $(abspath $(ROOT_DIR)/..)
+ATOME_CORE_DIR    ?= $(ATOME_ORG_DIR)/atome-core
+ATOME_NUCLEAR_DIR ?= $(ATOME_ORG_DIR)/atome-nuclear
+ATOME_NDGEN_DIR   ?= $(ATOME_ORG_DIR)/atome-ndgen
+BENCH_DIR         := $(ROOT_DIR)/runners/sfr-bench
+BENCH_MANIFEST    := $(BENCH_DIR)/Cargo.toml
+CORE_MAP_DIR      := $(ROOT_DIR)/studies/sfr/superphenix/core_map
+EXPORT_DIR        := $(ROOT_DIR)/export
+OUT_DIR           ?= $(EXPORT_DIR)
+ORACLE_DIR        ?= $(HOME)/.cache/atome/cpu_oracle
+PTX_CACHE_DIR     ?= $(HOME)/.cache/atome/ptx_cache
+GPU_RESULTS_DIR   ?= $(ROOT_DIR)/benchmarks/results_gpu
+GPU_SLOT          ?= auto
+TEST_GPU_SLOT     ?= $(GPU_SLOT)
+GPU_PRECISION     ?= ultra
+PRECISION         ?= standard
+GPU_PHASE         ?= all
+GPU_DEVICE        ?= 0
+FAST              ?= 0
+FULL_117K         ?= 0
+BUNDLE            ?=
+OPENMC_DIR        ?=
+CUTOUT_CLUSTER    ?= ring4
+BEPU_STAGES       ?= scurve,steady,transient
+BEPU_LANES        ?= 18
+BEPU_REPLICAS     ?= 93
+G4_REGIME         ?= both
+G4_REPLICAS       ?= 93
+G4_LANES          ?=
+M8C_REPORT_STAGES ?=
+M8C_REPORT_REPLICAS ?=
+SPX_PRESETS       ?= cmp,c1d,nominal
+DEP_SOLVER        ?= nem
+DEP_STEPS         ?=
+DEP_EFPD          ?=
+DEP_NUCLIDES      ?=
+SUBDIVISION       ?=
+NZ                ?=
+NEM_TOL           ?=
+TRANS_SCENARIO    ?=
+TRANS_T_END       ?=
+SPX_PRESET        ?=
+CLI_FEATURES      ?= $(if $(filter Darwin,$(shell uname -s)),,--no-default-features)
+KEEP_AWAKE        := $(if $(shell command -v caffeinate 2>/dev/null),caffeinate -i,)
+
+ABS_OUT_DIR         := $(abspath $(OUT_DIR))
+ABS_ORACLE_DIR      := $(abspath $(ORACLE_DIR))
+ABS_PTX_CACHE_DIR   := $(abspath $(PTX_CACHE_DIR))
+ABS_GPU_RESULTS_DIR := $(abspath $(GPU_RESULTS_DIR))
+ABS_BUNDLE          := $(if $(BUNDLE),$(abspath $(BUNDLE)),)
+ABS_OPENMC_DIR      := $(if $(OPENMC_DIR),$(abspath $(OPENMC_DIR)),)
+
+COMMON_PREC_OVERRIDES := \
+	$(if $(filter 1 true yes,$(FAST)),--fast,) \
+	$(if $(filter 1 true yes,$(FULL_117K)),--full-117k,)
+PRECISION_ARGS     := --precision "$(PRECISION)" $(COMMON_PREC_OVERRIDES)
+GPU_PRECISION_ARGS := --precision "$(GPU_PRECISION)" $(COMMON_PREC_OVERRIDES)
+GPU_KERNELS_FLAGS  := $(GPU_PRECISION_ARGS) $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) --device "$(GPU_DEVICE)"
+
+BENCH_RUN      := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" cargo run --release --manifest-path "$(BENCH_MANIFEST)" $(CLI_FEATURES) --locked --
+CUDA_RUN       := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
+CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" $(KEEP_AWAKE) cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
+
+.PHONY: help fmt fmt-check clippy cuda-check test test-cross-language deny machete \
+	scorecard check-all docs docs-results docs-bench docs-guide check-spx-model \
+	release-cpu release-cuda core-map dump-oracle \
+	cuda-probe cuda-test-gpu cuda-verify-oracle gpu-kernels-bench \
+	bepu-bench bepu-bench-gpu bepu-hero-gpu pin-cutout-bench-gpu spx-ce-bench-gpu \
+	deplete-3d-bench-gpu transient-3d-bench-gpu report-assets-gpu pack-gpu-results prune-results
+
+help:
+	@echo "atome-results Makefile targets:"
+	@echo "  fmt                  Format all Rust workspace sources (cargo fmt --all)"
+	@echo "  fmt-check            Check Rust formatting and 90-col SPDX/banner style rules"
+	@echo "  clippy               Workspace clippy with -D warnings"
+	@echo "  cuda-check           Feature-gated CUDA compile check for atome-sfr-bench"
+	@echo "  test                 Run sfr-bench unit/prototype tests and superphenix-model"
+	@echo "  test-cross-language  Run OxCaml cross-language test (requires sibling atome-ndgen)"
+	@echo "  deny                 Check advisories, bans, licenses, and sources (cargo-deny)"
+	@echo "  machete              Check for unused dependencies (cargo-machete)"
+	@echo "  scorecard            Run scripts/check_validation_scorecard.sh"
+	@echo "  docs                 Compile all 3 Typst PDFs into export/"
+	@echo "  check-spx-model      Run studies/sfr/superphenix/model against atome-nuclear's atome-sdk (sfr)"
+	@echo "  check-all            Run fmt-check, clippy, cuda-check, test, deny, machete, docs"
+
+fmt:
+	cargo fmt --all
+
+fmt-check:
+	cargo fmt --all -- --check
+	./scripts/check_rust_style.sh
+
+clippy:
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+
+cuda-check:
+	cargo check -p atome-sfr-bench --no-default-features --features cuda --locked
+
+test:
+	cargo test -p atome-sfr-bench --lib --locked
+	cargo test -p atome-sfr-bench --test atg_physics_prototype --test jfnk_prototype --locked
+	cargo run -p superphenix-model --locked
+
+test-cross-language:
+	cargo test -p atome-sfr-bench --test cross_language --locked
+
+deny:
+	cargo deny check
+
+machete:
+	cargo machete
+
+scorecard:
+	./scripts/check_validation_scorecard.sh
+
+check-all: fmt-check clippy cuda-check test deny machete docs
+
+docs: docs-results docs-bench docs-guide
+
+docs-results:
+	mkdir -p export
+	typst compile --root . studies/sfr/superphenix/report/main_results.typ export/main_results.pdf
+
+docs-bench:
+	mkdir -p export
+	typst compile --root . benchmarks/main_benchmarks.typ export/main_benchmarks.pdf
+
+docs-guide:
+	mkdir -p export
+	typst compile --root . guide/main_guide.typ export/main_guide.pdf
+
+check-spx-model:
+	cargo run -p superphenix-model --locked
+
+release-cpu:
+	RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" cargo build --release --manifest-path "$(BENCH_MANIFEST)" $(CLI_FEATURES) --locked
+
+release-cuda:
+	RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" cargo build --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked
+
+core-map:
+	@if [ ! -f "$(CORE_MAP_DIR)/superphenix_919.json" ] || [ ! -f "$(CORE_MAP_DIR)/superphenix_919_nominal.json" ] || [ ! -f "$(CORE_MAP_DIR)/superphenix_919_c1d.json" ]; then \
+		mkdir -p "$(CORE_MAP_DIR)"; \
+		$(BENCH_RUN) emit-core-map "$(CORE_MAP_DIR)/superphenix_919.json" --preset cmp; \
+		$(BENCH_RUN) emit-core-map "$(CORE_MAP_DIR)/superphenix_919_nominal.json" --preset nominal; \
+		$(BENCH_RUN) emit-core-map "$(CORE_MAP_DIR)/superphenix_919_c1d.json" --preset c1d; \
+	fi
+
+dump-oracle: core-map
+	mkdir -p "$(ABS_ORACLE_DIR)"
+	$(BENCH_RUN) dump-oracle "$(ABS_ORACLE_DIR)" $(if $(filter 1 true yes,$(FAST)),--fast,)
+
+cuda-probe:
+	$(CUDA_RUN) cuda-probe
+
+cuda-test-gpu:
+	$(KEEP_AWAKE) "$(ATOME_NUCLEAR_DIR)/scripts/gpu_bench" "$(TEST_GPU_SLOT)" --mode tests
+
+cuda-verify-oracle:
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN) cuda-verify-oracle "$(ABS_ORACLE_DIR)" --ptx-cache "$(ABS_PTX_CACHE_DIR)" $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) --out "$(ABS_OUT_DIR)/cuda_oracle"
+
+gpu-kernels-bench:
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN) gpu-kernels-bench "$(ABS_OUT_DIR)/m8b_bench" --oracle-dir "$(ABS_ORACLE_DIR)" --ptx-cache "$(ABS_PTX_CACHE_DIR)" $(GPU_KERNELS_FLAGS)
+
+bepu-bench:
+	$(KEEP_AWAKE) $(BENCH_RUN) bepu-bench "$(ABS_OUT_DIR)/m8c_bench" --backend cpu --stages "$(BEPU_STAGES)" --lanes "$(BEPU_LANES)" --replicas "$(BEPU_REPLICAS)" $(PRECISION_ARGS) $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",)
+
+bepu-bench-gpu:
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) bepu-bench "$(ABS_OUT_DIR)/m8c_bench_gpu" --backend gpu --stages "$(BEPU_STAGES)" --lanes "$(BEPU_LANES)" --replicas "$(BEPU_REPLICAS)" $(GPU_PRECISION_ARGS) $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",)
+
+bepu-hero-gpu:
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) bepu-hero "$(ABS_OUT_DIR)/m8c_g4_hero_gpu" --regime "$(G4_REGIME)" --replicas "$(G4_REPLICAS)" $(if $(G4_LANES),--lanes "$(G4_LANES)",) --backend gpu --device "$(GPU_DEVICE)" --ptx-cache "$(ABS_PTX_CACHE_DIR)" --strict-g4 $(GPU_PRECISION_ARGS) $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",)
+
+pin-cutout-bench-gpu: core-map
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) pin-cutout-bench "$(ABS_OUT_DIR)/m9_bench" --cluster "$(CUTOUT_CLUSTER)" --backend gpu --device "$(GPU_DEVICE)" $(GPU_PRECISION_ARGS) $(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",)
+
+spx-ce-bench-gpu: core-map
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) spx-ce-bench "$(ABS_OUT_DIR)/spx_ce_bench" \
+		--presets "$(SPX_PRESETS)" --backend gpu --device "$(GPU_DEVICE)" --ptx-cache "$(ABS_PTX_CACHE_DIR)" $(GPU_PRECISION_ARGS) \
+		$(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) \
+		$(if $(ABS_OPENMC_DIR),--openmc-dir "$(ABS_OPENMC_DIR)",)
+
+deplete-3d-bench-gpu: core-map
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) deplete-3d-bench "$(ABS_OUT_DIR)/deplete_3d_bench_gpu" --backend gpu \
+		--ptx-cache "$(ABS_PTX_CACHE_DIR)" \
+		$(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) \
+		$(if $(SPX_PRESET),--preset "$(SPX_PRESET)",) \
+		$(if $(SUBDIVISION),--subdivision "$(SUBDIVISION)",) \
+		$(if $(NZ),--nz "$(NZ)",) \
+		$(if $(DEP_STEPS),--steps "$(DEP_STEPS)",) \
+		$(if $(DEP_EFPD),--efpd "$(DEP_EFPD)",) \
+		$(if $(DEP_NUCLIDES),--nuclides "$(DEP_NUCLIDES)",) \
+		$(if $(DEP_SOLVER),--solver "$(DEP_SOLVER)",) \
+		$(if $(filter precision basic,$(NEM_TOL)),--tol "$(NEM_TOL)",) \
+		$(if $(filter 1 true yes,$(FAST)),--fast,)
+
+transient-3d-bench-gpu: core-map
+	mkdir -p "$(ABS_PTX_CACHE_DIR)"
+	$(CUDA_RUN_AWAKE) transient-3d-bench "$(ABS_OUT_DIR)/transient_3d_bench_gpu" --backend gpu \
+		--ptx-cache "$(ABS_PTX_CACHE_DIR)" \
+		$(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) \
+		$(if $(SPX_PRESET),--preset "$(SPX_PRESET)",) \
+		$(if $(TRANS_SCENARIO),--scenario "$(TRANS_SCENARIO)",) \
+		$(if $(TRANS_T_END),--t-end "$(TRANS_T_END)",) \
+		$(if $(filter 1 true yes,$(FAST)),--fast,)
+
+report-assets-gpu:
+	mkdir -p "$(ABS_PTX_CACHE_DIR)" "$(ABS_GPU_RESULTS_DIR)/$(GPU_SLOT)"
+	$(CUDA_RUN_AWAKE) report-assets-gpu "$(ABS_GPU_RESULTS_DIR)/$(GPU_SLOT)" \
+		$(if $(ORACLE_DIR),--oracle-dir "$(ABS_ORACLE_DIR)",) \
+		--ptx-cache "$(ABS_PTX_CACHE_DIR)" --device "$(GPU_DEVICE)" \
+		$(if $(ABS_BUNDLE),--bundle "$(ABS_BUNDLE)",) \
+		$(GPU_PRECISION_ARGS) \
+		$(if $(filter-out all,$(GPU_PHASE)),--phase "$(GPU_PHASE)",) \
+		$(if $(M8C_REPORT_STAGES),--m8c-stages "$(M8C_REPORT_STAGES)",) \
+		$(if $(M8C_REPORT_REPLICAS),--m8c-replicas "$(M8C_REPORT_REPLICAS)",)
+
+prune-results:
+	"$(ROOT_DIR)/scripts/prune_results.sh"
+
+pack-gpu-results:
+	mkdir -p "$(EXPORT_DIR)"
+	"$(ROOT_DIR)/scripts/prune_results.sh" --gpu-slot "$(ABS_GPU_RESULTS_DIR)/$(GPU_SLOT)"
+	COPYFILE_DISABLE=1 tar -czf "$(EXPORT_DIR)/atome_gpu_$(GPU_SLOT).tar.gz" -C "$(ABS_GPU_RESULTS_DIR)" "$(GPU_SLOT)"
+	@printf "Packed %s -> export/atome_gpu_%s.tar.gz\n" "$(GPU_RESULTS_DIR)/$(GPU_SLOT)" "$(GPU_SLOT)"
