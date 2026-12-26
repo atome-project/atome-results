@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "name": "ORNL-MSRE-FLiBe",
+  "reference": "ORNL-TM-0728 / ORNL-TM-2997 (MSRE Zero-Power & Power Operation Experiments)",
+  "salt_composition": "Flibe",
+  "pressure_pa": 100000.0,
+  "nominal_temp_k": 908.15,
+  "min_salt_temp_k": 894.15,
+  "max_salt_temp_k": 927.15,
+  "peak_vessel_temp_k": 933.15,
+  "core_radius_cm": 70.0,
+  "core_height_cm": 162.56,
+  "nr": 4,
+  "nz": 4,
+  "tau_core_s": 8.46,
+  "tau_loop_s": 16.73,
+  "thermal_power_mwth": 8.0,
+  "expected_beta_static_pcm": 650.2,
+  "expected_beta_circulating_pcm": 212.0,
+  "expected_temp_coeff_pcm_per_k": -11.5,
+  "limits": {
+    "min_freeze_margin_k": 50.0,
+    "min_boiling_margin_k": 200.0,
+    "max_vessel_temp_k": 973.15,
+    "reactivity_gate_pcm": 100.0
+  }
+}

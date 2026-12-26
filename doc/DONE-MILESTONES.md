@@ -30,9 +30,9 @@ For upcoming studies (`M20`–`M35`), see [ROADMAP.md](ROADMAP.md). For release 
 - Completed conformal Tier 3 7-SA explicit pin-mesh cutouts around `Ring-4 SCP` and `Outer SCP + DIMEP` clusters on live `33G` `JEFF-3.3`.
 
 ### M15 (`v0.1.0`) — Multi-Repo Split & Domain-Descriptive Layout
-- Organized reactor studies under `studies/<family>/<name>/` (active: `studies/sfr/superphenix/` with runnable `studies/sfr/superphenix/model` calling `atome-sdk` `features = ["sfr"]`; guide: `studies/README.md`), alongside `benchmarks/`, `guide/`, `templates/`, and `scripts/`.
+- Organized reactor studies under `studies/<family>/<name>/` (now **7 workspace crates**: `atome-sfr-bench` plus **6 runnable study models** `superphenix-model`, `astrid-model`, `phenix-model`, `ebr2-model`, `vera-model`, and `msre-model`; guide: `studies/README.md`), alongside `benchmarks/`, `guide/`, `templates/`, and `scripts/`.
 - Renamed all `235` milestone-coded result directories/files (`m0_m1`, `m7a_*`, `m7b_*`, `m8a_*`, `m8b_*`, `m8c_*`, `m9_*`, `m10_*`) to physics-domain names (`kernel_closures/`, `core_scorecard/`, `nodal_cmfd/`, `subchannel_zoom/`, `bepu_synthetic/`, `bepu_jeff33/`, `pin_cutouts/`, `openmc_ce_validation/`, `fullcore_workflows/`).
-- Verified standalone compilation of all three Typst monographs (`make docs`) and `make check-spx-model`.
+- Verified standalone compilation of all **9/9 Typst PDFs** (`make docs`, `0` warnings), `109` active workspace unit tests (`7` ignored timing baselines), `33` doc-tests, `3` prototype integration tests, `6/6` OxCaml↔Rust `cross_language` tests, `72` files / `507` unique 90-col banners (`0 UNSAFE`), and `0` Cargo/clippy/rustdoc/style warnings (`make check-all`).
 
 ---
 

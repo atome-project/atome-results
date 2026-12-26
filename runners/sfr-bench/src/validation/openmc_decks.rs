@@ -65,38 +65,38 @@ impl OpenMcCoreMode {
     }
 }
 
-// - structures section                                                               - //
+// - options structures section                                                       - //
 
 /// Configuration for [`emit_openmc_core_decks`].
 #[derive(Clone, Debug)]
 pub(crate) struct OpenMcCoreOpts {
     /// Superphénix core presets to emit (`CMP`, `C1D`, `Nominal`).
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Homogeneous or explicit pin/hex heterogeneous geometry.
-    pub mode: OpenMcCoreMode,
+    pub(crate) mode: OpenMcCoreMode,
     /// Optional bundle directory supplying `nuclide_zais` and `energy_bounds_ev`.
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Use the 10-nuclide starter isotope list instead of full 23 when `bundle_dir` is `None`.
-    pub starter_zais: bool,
+    pub(crate) starter_zais: bool,
     /// Fuel and blanket temperature `[K]`.
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Coolant and non-fuel structure temperature `[K]`.
-    pub t_na_k: f64,
+    pub(crate) t_na_k: f64,
     /// Active insertion fraction (`0.0..=1.0`) of inner 6-rod `SCP` curtain.
-    pub scp_inner_ins: f64,
+    pub(crate) scp_inner_ins: f64,
     /// Active insertion fraction (`0.0..=1.0`) of outer 15-rod `SCP` curtain.
-    pub scp_outer_ins: f64,
+    pub(crate) scp_outer_ins: f64,
     /// Active insertion fraction (`0.0..=1.0`) of backup 3-rod `SAC` curtain.
-    pub sac_ins: f64,
+    pub(crate) sac_ins: f64,
     /// Sodium-voided core (`hom` only): no sodium in the `ic_mox` / `oc_mox` mixtures, i.e. the
     /// active core height of every MOX assembly (Atome's `na_void_total` state).
-    pub na_void_core: bool,
+    pub(crate) na_void_core: bool,
     /// Neutrons per batch in `settings.xml`.
-    pub particles: usize,
+    pub(crate) particles: usize,
     /// Total batches (`inactive + active`) in `settings.xml`.
-    pub batches: usize,
+    pub(crate) batches: usize,
     /// Inactive batches in `settings.xml`.
-    pub inactive: usize,
+    pub(crate) inactive: usize,
 }
 
 impl Default for OpenMcCoreOpts {
@@ -119,7 +119,7 @@ impl Default for OpenMcCoreOpts {
     }
 }
 
-// - constants section                                                                - //
+// - energy grid constants section                                                    - //
 
 /// Default `ECCO-33` energy group boundaries in descending order `[eV]` (length `34` for `33` groups).
 pub(crate) const ECCO33_BOUNDS_EV: [f64; 34] = [
@@ -130,7 +130,7 @@ pub(crate) const ECCO33_BOUNDS_EV: [f64; 34] = [
     1.0000e-5,
 ];
 
-// - functions section                                                                - //
+// - deck emitter helpers section                                                     - //
 
 /// Canonical 0-based `SfrRegionIndices` layout matching `HOM_MATERIAL_REGIONS` (offset by `-1` from XML material IDs).
 const fn canonical_spx_lut() -> SfrRegionIndices {
@@ -297,7 +297,7 @@ fn build_hom_material_nuclides(
     scale: f64,
     filter: fn(u32) -> bool,
 ) -> Result<Vec<(String, f64)>, String> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(zais.len());
     for &z in zais {
         if !filter(z) {
             continue;
@@ -861,7 +861,7 @@ fn build_settings_xml(opts: &OpenMcCoreOpts) -> String {
     )
 }
 
-// - constants section                                                                - //
+// - tally id constants section                                                       - //
 
 /// Tally id of the per-material 33-group reaction rates (filters material x energy).
 pub(crate) const ACC_TALLY_RATES: u32 = 5;
@@ -908,7 +908,7 @@ pub(crate) const HOM_MATERIAL_REGIONS: [&str; 11] = [
     "na_plenum",
 ];
 
-// - functions section                                                                - //
+// - xml formatting helpers section                                                   - //
 
 /// Space-separated `n + 1` equally spaced values on `[lo, hi]` (exact end points).
 fn linspace_xml(lo: f64, hi: f64, n: usize) -> String {
@@ -1109,12 +1109,12 @@ pub(crate) fn emit_openmc_core_decks(
     Ok(emitted_dirs)
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 
 /// Usage string printed by `emit-openmc-core` on argument errors.
 const EMIT_CORE_USAGE: &str = "usage: atome-cli emit-openmc-core <out_dir> [--preset cmp|c1d|nominal|all] [--mode hom|het] [--bundle <dir>] [--starter] [--t-fuel <K>] [--t-na <K>] [--scp-ins <F>] [--na-void none|core] [--particles <N>] [--batches <N>] [--inactive <N>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses a comma-separated `--preset` list or `"all"` into `SpxCorePreset` values.
 pub(crate) fn parse_presets_arg(raw: &str) -> Result<Vec<SpxCorePreset>, String> {
@@ -1125,7 +1125,7 @@ pub(crate) fn parse_presets_arg(raw: &str) -> Result<Vec<SpxCorePreset>, String>
             SpxCorePreset::Nominal,
         ]);
     }
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(3);
     for tok in raw.split(',') {
         let t = tok.trim();
         if !t.is_empty() {

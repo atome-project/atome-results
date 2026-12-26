@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone M9 — Tier 3: Local Explicit Pin-Mesh Neutronics Cutout (`PinCutoutHexZMesh`),
+//! Tier 3: Local Explicit Pin-Mesh Neutronics Cutout (`PinCutoutHexZMesh`),
 //! atom-conserving pin-local Bondarenko XS, variable-partition `1G-odCMFD`, and direct
 //! pin-by-pin `SubchannelThModel` Picard coupling (`pin-cutout-bench`).
 
@@ -55,7 +55,7 @@ use crate::benchmarks::spx_core::{
 };
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
-// - enumerations section                                                             - //
+// - cluster selection enum section                                                   - //
 
 /// Selectable canonical 7-SA Superphénix CMP cutout clusters (`Tier 3`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +72,20 @@ impl CutoutClusterSel {
     // functions
 
     /// Parses `--cluster` argument (`ring4-scp-7sa | outer-scp-dimep-7sa | both`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_sfr_bench::CutoutClusterSel;
+    ///
+    /// assert_eq!(CutoutClusterSel::parse("ring4").unwrap(), CutoutClusterSel::Ring4Scp7Sa);
+    /// assert_eq!(
+    ///     CutoutClusterSel::parse("cluster-b").unwrap(),
+    ///     CutoutClusterSel::OuterScpDimep7Sa
+    /// );
+    /// assert_eq!(CutoutClusterSel::parse("both").unwrap(), CutoutClusterSel::Both);
+    /// assert!(CutoutClusterSel::parse("unknown").is_err());
+    /// ```
     ///
     /// # Errors
     /// Returns an explanatory error on an unrecognized cluster name.
@@ -115,9 +129,9 @@ impl CutoutClusterSel {
     }
 }
 
-// - structures section                                                               - //
+// - benchmark options section                                                        - //
 
-/// Configuration options for Milestone M9 (`pin-cutout-bench`).
+/// Configuration options for `pin-cutout-bench`.
 #[derive(Clone, Debug)]
 pub struct PinCutoutOpts {
     /// Which canonical 7-SA cluster(s) to evaluate.
@@ -154,7 +168,7 @@ impl PinCutoutOpts {
     }
 }
 
-/// Per-cluster quantitative summary for Milestone M9.
+/// Per-cluster quantitative summary for `pin-cutout-bench`.
 #[derive(Clone, Debug)]
 pub struct CutoutClusterSummary {
     /// Short identifier (`ring4_scp_7sa` or `outer_scp_dimep_7sa`).
@@ -213,7 +227,7 @@ pub struct CutoutClusterSummary {
     pub wall_time_s: f64,
 }
 
-/// Overall Milestone M9 benchmark summary across executed clusters.
+/// Overall pin-cutout benchmark summary across executed clusters.
 #[derive(Clone, Debug)]
 pub struct PinCutoutSummary {
     /// Per-cluster quantitative results.
@@ -222,7 +236,7 @@ pub struct PinCutoutSummary {
     pub wall_time_s: f64,
 }
 
-/// Resolved axial layers, background subdivision, pin shells, and Picard tolerances for an `M9` run.
+/// Resolved axial layers, background subdivision, pin shells, and Picard tolerances for a pin-cutout run.
 #[derive(Clone, Copy)]
 struct M9RunParams {
     nz: usize,
@@ -233,7 +247,7 @@ struct M9RunParams {
     t_conv_tol_k: f64,
 }
 
-// - functions section                                                                - //
+// - parameter resolution section                                                     - //
 
 /// Resolves tier defaults and CLI overrides (`--nz`, `--bg-subdiv`, pin shells) into [`M9RunParams`].
 fn resolve_m9_run_params(opts: &PinCutoutOpts) -> M9RunParams {
@@ -293,7 +307,7 @@ fn resolve_m9_run_params(opts: &PinCutoutOpts) -> M9RunParams {
     }
 }
 
-// - enumerations section                                                             - //
+// - heterogeneous cell enum section                                                  - //
 
 /// Material-heterogeneity classification of a `PinCutoutHexZMesh` cell (pin interior, surrounding
 /// rim/coolant annulus, or homogenized background).
@@ -416,7 +430,7 @@ impl HetCellTag {
     }
 }
 
-// - functions section                                                                - //
+// - pin atom conservation section                                                    - //
 
 /// Returns the fraction of assembly-averaged atoms of `zai` assigned to a pin or rim cell so
 /// `f_p * n_pin + f_r * n_rim == n_hom` holds identically.
@@ -477,19 +491,35 @@ fn pin_atom_fraction(zai: u32, tag: HetCellTag, f_p: f64) -> f64 {
     }
 }
 
-/// Returns `(pin_area_frac, rim_area_frac)` for cutout assembly `kind`.
-fn cutout_kind_area_fractions(
-    kind: CutoutKind,
-    infos: &[CutoutSaInfo],
-) -> Result<(f64, f64), String> {
-    let info = infos
-        .iter()
-        .find(|i| i.kind == kind)
-        .ok_or_else(|| format!("missing CutoutSaInfo for {kind:?}"))?;
-    let p_area = usize_to_f64(info.n_pins) * info.pin_area_cm2;
-    let r_area = info.rim_total_area_cm2;
-    let tot = p_area + r_area;
-    Ok((p_area / tot, r_area / tot))
+/// Precomputed `(pin_area_frac, rim_area_frac)` ratios indexed by [`CutoutKind`] discriminant
+/// (`0 = Mox271`, `1 = Blanket91`, `2 = Scp31`, `3 = Dimep85`) so per-state XS packing avoids
+/// linear searches over `CutoutSaInfo`.
+type CutoutAreaTable = [Option<(f64, f64)>; 4];
+
+/// Maps [`CutoutKind`] to its slot inside [`CutoutAreaTable`].
+#[inline]
+const fn cutout_kind_slot(kind: CutoutKind) -> usize {
+    match kind {
+        CutoutKind::Mox271 => 0,
+        CutoutKind::Blanket91 => 1,
+        CutoutKind::Scp31 => 2,
+        CutoutKind::Dimep85 => 3,
+    }
+}
+
+/// Builds a [`CutoutAreaTable`] once per mesh from `infos`.
+fn build_cutout_area_table(infos: &[CutoutSaInfo]) -> CutoutAreaTable {
+    let mut table = [None; 4];
+    for info in infos {
+        let slot = cutout_kind_slot(info.kind);
+        if table[slot].is_none() {
+            let p_area = usize_to_f64(info.n_pins) * info.pin_area_cm2;
+            let r_area = info.rim_total_area_cm2;
+            let tot = p_area + r_area;
+            table[slot] = Some((p_area / tot, r_area / tot));
+        }
+    }
+    table
 }
 
 /// Maps a heterogeneous pin/rim tag to its owning [`CutoutKind`], or `None` for `Homog`.
@@ -585,16 +615,34 @@ fn verify_all_atom_conservation(
     Ok(max_err)
 }
 
-/// Computes atom-conserving nuclide number densities `[atom/(b·cm)]` for a pin, rim, or `Homog`
-/// cell at sodium density `rho_na` `[kg/m^3]`.
-fn build_pin_rim_densities(
+/// Reusable per-worker scratch buffers for [`eval_m9_cell_state_xs_with_scratch`].
+struct CutoutXsScratch {
+    dens: Vec<f64>,
+    temps: Vec<f64>,
+    escape: Vec<f64>,
+}
+
+impl CutoutXsScratch {
+    fn new(n_nuc: usize, ng: usize) -> Self {
+        Self {
+            dens: Vec::with_capacity(n_nuc),
+            temps: Vec::with_capacity(n_nuc),
+            escape: Vec::with_capacity(ng),
+        }
+    }
+}
+
+/// Fills `dens` with atom-conserving nuclide number densities `[atom/(b·cm)]` for a pin, rim,
+/// or `Homog` cell at sodium density `rho_na` `[kg/m^3]` without heap reallocation.
+fn fill_pin_rim_densities(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
-    infos: &[CutoutSaInfo],
+    area_table: &CutoutAreaTable,
     reg: usize,
     tag: HetCellTag,
     rho_na: f64,
-) -> Result<Vec<f64>, String> {
+    dens: &mut Vec<f64>,
+) -> Result<(), String> {
     let zais = &bundle.manifest().nuclide_zais;
     let n_na_pure = if rho_na <= 0.0 {
         0.0
@@ -603,17 +651,18 @@ fn build_pin_rim_densities(
             .map_err(|e| format!("na density: {e:?}"))?
     };
     let (f_p, f_r) = match cutout_kind_for_tag(tag) {
-        Some(k) => cutout_kind_area_fractions(k, infos)?,
+        Some(k) => area_table[cutout_kind_slot(k)]
+            .ok_or_else(|| format!("missing CutoutSaInfo for {k:?}"))?,
         None => (1.0, 1.0),
     };
-    let denom = if tag == HetCellTag::Homog {
+    let inv_denom = if tag == HetCellTag::Homog {
         1.0
     } else if tag.is_pin() {
-        f_p
+        1.0 / f_p
     } else {
-        f_r
+        1.0 / f_r
     };
-    let mut dens = Vec::with_capacity(zais.len());
+    dens.clear();
     for &zai in zais {
         let n_hom = density_for_spx_region_in_bundle(reg, lut, zai, zais, n_na_pure, 1.0);
         let frac = if tag == HetCellTag::Homog {
@@ -621,63 +670,72 @@ fn build_pin_rim_densities(
         } else {
             pin_atom_fraction(zai, tag, f_p)
         };
-        dens.push((frac / denom) * n_hom);
+        dens.push((frac * inv_denom) * n_hom);
     }
-    Ok(dens)
+    Ok(())
 }
 
-/// Evaluates Bondarenko macroscopic cross sections for one `(reg, tag, T_eff, T_na, rho_na)` state,
-/// applying the Bell–Wigner Dancoff escape cross section on pin cells when `tag` has a chord length.
-fn eval_m9_cell_state_xs(
+/// Evaluates Bondarenko macroscopic cross sections for one `(reg, tag, T_eff, T_na, rho_na)` state
+/// using reusable `scratch` buffers, applying Bell–Wigner escape XS on pin cells.
+fn eval_m9_cell_state_xs_with_scratch(
     provider: &BondarenkoXsProvider<'_>,
     lut: SfrRegionIndices,
-    infos: &[CutoutSaInfo],
+    area_table: &CutoutAreaTable,
     reg: usize,
     tag: HetCellTag,
     (t_eff, t_na, rho_na): (f64, f64, f64),
+    scratch: &mut CutoutXsScratch,
 ) -> Result<MacroXsField, String> {
+    // Stack-backed unity SPH slice avoids per-cell heap allocation for all standard <= 64G bundles.
+    const ONES_64: [f64; 64] = [1.0; 64];
     let bundle = provider.bundle();
     let m = bundle.manifest();
     let ng = m.num_groups;
     let zais = &m.nuclide_zais;
-    let dens = build_pin_rim_densities(bundle, lut, infos, reg, tag, rho_na)?;
-    let mut temps = Vec::with_capacity(zais.len());
+    fill_pin_rim_densities(bundle, lut, area_table, reg, tag, rho_na, &mut scratch.dens)?;
+    scratch.temps.clear();
     for &z in zais {
         let t = if z >= 900_000 || z == 80_160 {
             t_eff
         } else {
             t_na
         };
-        temps.push(t);
+        scratch.temps.push(t);
     }
-    let ones = vec![1.0_f64; ng];
+    let sph_owned: Option<Vec<f64>> =
+        (tag.is_heterog() && ng > ONES_64.len()).then(|| vec![1.0_f64; ng]);
     let sph = if tag.is_heterog() {
-        Some(ones.as_slice())
+        Some(sph_owned.as_deref().unwrap_or(&ONES_64[..ng]))
     } else {
         None
     };
-    let escape_vec = tag.chord_cm().map(|chord| {
+    let escape_opt = if let Some(chord) = tag.chord_cm() {
         let esc = bundle.escape_xs();
-        (0..ng)
-            .map(|g| {
-                let dancoff = esc.dancoff.get(reg * ng + g).copied().unwrap_or(0.30);
-                esc.bell_factor * (1.0 - dancoff).clamp(0.05, 1.0) / chord
-            })
-            .collect::<Vec<f64>>()
-    });
+        let scale = esc.bell_factor / chord;
+        scratch.escape.clear();
+        for g in 0..ng {
+            let dancoff = esc.dancoff.get(reg * ng + g).copied().unwrap_or(0.30);
+            scratch
+                .escape
+                .push(scale * (1.0 - dancoff).clamp(0.05, 1.0));
+        }
+        Some(scratch.escape.as_slice())
+    } else {
+        None
+    };
     provider
         .evaluate_cell_macro_xs_with_escape(
             reg,
             zais,
-            &dens,
-            &temps,
+            &scratch.dens,
+            &scratch.temps,
             sph,
-            escape_vec.as_deref(),
+            escape_opt,
         )
         .map_err(|e| format!("eval m9 cell xs: {e:?}"))
 }
 
-// - structures section                                                               - //
+// - xs cache structures section                                                      - //
 
 /// Deduplication key caching unique `(region, tag, T_eff, T_na, rho_na)` XS evaluations via
 /// exact IEEE-754 bit patterns.
@@ -690,7 +748,7 @@ struct CutoutXsKey {
     rho_na_bits: u64,
 }
 
-// - functions section                                                                - //
+// - cutout xs packing section                                                        - //
 
 /// Packs per-cell [`MacroXsField`] across the full `PinCutoutHexZMesh` by deduplicating unique
 /// material/temperature states and evaluating them in parallel.
@@ -706,9 +764,11 @@ fn pack_cutout_macro_xs(
     let m = bundle.manifest();
     let (ng, idel) = (m.num_groups, m.delayed_group_count);
     let n2d = mesh.base_2d().num_cells();
+    let nz = mesh.nz();
     let n_cells = mesh.num_cells();
     let roles = mesh.base_2d().cell_roles();
-    let infos = mesh.base_2d().cutout_infos();
+    let area_table = build_cutout_area_table(mesh.base_2d().cutout_infos());
+    let n_nuc = m.nuclide_zais.len();
     if regions_3d.len() != n_cells
         || t_eff_cells.len() != n_cells
         || t_na_cells.len() != n_cells
@@ -716,37 +776,56 @@ fn pack_cutout_macro_xs(
     {
         return Err("m9 XS cell field length mismatch".to_string());
     }
-    let mut slot_of: HashMap<CutoutXsKey, usize> = HashMap::new();
-    let mut states: Vec<(usize, HetCellTag, (f64, f64, f64))> = Vec::new();
+    let mut slot_of: HashMap<CutoutXsKey, usize> =
+        HashMap::with_capacity((n_cells / 4).clamp(64, 8_192));
+    let mut states: Vec<(usize, HetCellTag, (f64, f64, f64))> =
+        Vec::with_capacity((n_cells / 4).clamp(64, 8_192));
     let mut cell_state = Vec::with_capacity(n_cells);
-    for c in 0..n_cells {
-        let reg = regions_3d[c];
-        let tag = if heterog {
-            HetCellTag::from_cell(roles[c % n2d], reg, lut)
-        } else {
-            HetCellTag::Homog
-        };
-        let st = (t_eff_cells[c], t_na_cells[c], rho_na_cells[c]);
-        let key = CutoutXsKey {
-            reg,
-            tag,
-            t_eff_bits: st.0.to_bits(),
-            t_na_bits: st.1.to_bits(),
-            rho_na_bits: st.2.to_bits(),
-        };
-        let next = states.len();
-        let slot = *slot_of.entry(key).or_insert_with(|| {
-            states.push((reg, tag, st));
-            next
-        });
-        cell_state.push(slot);
+    for iz in 0..nz {
+        let base = iz * n2d;
+        for (c2, &role) in roles.iter().enumerate().take(n2d) {
+            let c = base + c2;
+            let reg = regions_3d[c];
+            let tag = if heterog {
+                HetCellTag::from_cell(role, reg, lut)
+            } else {
+                HetCellTag::Homog
+            };
+            let st = (t_eff_cells[c], t_na_cells[c], rho_na_cells[c]);
+            let key = CutoutXsKey {
+                reg,
+                tag,
+                t_eff_bits: st.0.to_bits(),
+                t_na_bits: st.1.to_bits(),
+                rho_na_bits: st.2.to_bits(),
+            };
+            let next = states.len();
+            let slot = *slot_of.entry(key).or_insert_with(|| {
+                states.push((reg, tag, st));
+                next
+            });
+            cell_state.push(slot);
+        }
     }
     if !validate_index_map(&cell_state, n_cells, states.len()) {
         return Err("m9 cell-to-state map failed C15 total index validation".to_string());
     }
     let state_xs_res: Vec<Result<MacroXsField, String>> = states
         .par_iter()
-        .map(|&(reg, tag, st)| eval_m9_cell_state_xs(&provider, lut, infos, reg, tag, st))
+        .map_init(
+            || CutoutXsScratch::new(n_nuc, ng),
+            |scratch, &(reg, tag, st)| {
+                eval_m9_cell_state_xs_with_scratch(
+                    &provider,
+                    lut,
+                    &area_table,
+                    reg,
+                    tag,
+                    st,
+                    scratch,
+                )
+            },
+        )
         .collect();
     let mut state_xs = Vec::with_capacity(states.len());
     for r in state_xs_res {
@@ -791,6 +870,48 @@ fn fill_sa_cell_temps(
         }
     }
     (te, tn, rn)
+}
+
+/// Under-relaxes assembly-layer `TH` temperatures `[K]` and recomputes sodium densities
+/// `[kg/m^3]` directly into 3D cutout cell arrays without intermediate allocations.
+fn relax_sa_cell_temps_from_th(
+    mesh: &PinCutoutHexZMesh,
+    t_eff_sa: &[Kelvin],
+    t_na_sa: &[Kelvin],
+    p_out: Pascal,
+    omega: f64,
+    (te_cur, tn_cur, rn_cur): (&mut [f64], &mut [f64], &mut [f64]),
+) -> Result<(), String> {
+    let nz = mesh.nz();
+    let n_sa = mesh.base_2d().n_assemblies();
+    let n2d = mesh.base_2d().num_cells();
+    let sa_2d = mesh.base_2d().sa_2d_indptr();
+    let one_m_omega = 1.0 - omega;
+    let mut cached_tn_bits = u64::MAX;
+    let mut cached_rho = 0.0_f64;
+    for iz in 0..nz {
+        let base = iz * n2d;
+        for sa in 0..n_sa {
+            let node = sa * nz + iz;
+            let f_next = t_eff_sa[node].get();
+            let na_next = t_na_sa[node].get();
+            for c2 in sa_2d[sa]..sa_2d[sa + 1] {
+                let c3 = base + c2;
+                te_cur[c3] = omega * f_next + one_m_omega * te_cur[c3];
+                let tn_upd = omega * na_next + one_m_omega * tn_cur[c3];
+                tn_cur[c3] = tn_upd;
+                let bits = tn_upd.to_bits();
+                if bits != cached_tn_bits {
+                    cached_rho = SodiumFinkLeibowitz
+                        .density(Kelvin::new(tn_upd), p_out)
+                        .map_err(|e| format!("bg na rho: {e:?}"))?;
+                    cached_tn_bits = bits;
+                }
+                rn_cur[c3] = cached_rho;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Sums 3D cutout cell powers `[W]` into assembly-layer nodal powers (`[sa * nz + iz]`).
@@ -882,7 +1003,7 @@ fn build_mox_subchannel_spec(
     }
 }
 
-// - structures section                                                               - //
+// - tier 1 reference structures section                                              - //
 
 /// Reference Tier 1 isothermal `k_eff`, nodal powers/temperatures, reconstructed pin powers, and
 /// Tier 2a subchannel solutions for cluster parity comparisons.
@@ -910,7 +1031,7 @@ struct Tier1BuildCtx<'a> {
     cluster_sas: &'a [(usize, CutoutKind)],
 }
 
-// - functions section                                                                - //
+// - tier 1 reference solver section                                                  - //
 
 /// Solves the isothermal (`900 K` fuel / `720 K` sodium) Tier 1 `Tri(1)` reference eigenvalue
 /// problem and returns `(k_eff, sa_layer_powers_w)`.
@@ -955,11 +1076,24 @@ fn solve_tier1_isothermal_power(
             col_state.push(s);
         }
     }
+    let empty_area_table: CutoutAreaTable = [None; 4];
+    let n_nuc = tctx.bundle.manifest().nuclide_zais.len();
     let state_xs: Vec<MacroXsField> = states
         .par_iter()
-        .map(|&(reg, st)| {
-            eval_m9_cell_state_xs(&provider, tctx.lut, &[], reg, HetCellTag::Homog, st)
-        })
+        .map_init(
+            || CutoutXsScratch::new(n_nuc, ng),
+            |scratch, &(reg, st)| {
+                eval_m9_cell_state_xs_with_scratch(
+                    &provider,
+                    tctx.lut,
+                    &empty_area_table,
+                    reg,
+                    HetCellTag::Homog,
+                    st,
+                    scratch,
+                )
+            },
+        )
         .collect::<Result<Vec<_>, _>>()?;
     let _ = (ng, idel);
     let xs = pack_hexz_column_states(nz, n_hex, cph, &col_state, &state_xs)?;
@@ -1013,6 +1147,9 @@ fn solve_tier1_cluster_reference(
         solve_tier1_isothermal_power(tctx, &h_mesh, &h_regs, backend)?;
     let n_hex = tctx.map.assemblies.len();
     let nz = h_mesh.nz();
+    // Release the Tier 1 3D HexZMesh before running core TH and parallel Tier 2a subchannel solves.
+    drop(h_mesh);
+    drop(h_regs);
     let bc = atome_data::CoreBoundaryInputs {
         t_in: vec![Kelvin::new(668.15); n_hex],
         mdot_core: KgPerS::new(16_400.0),
@@ -1029,51 +1166,59 @@ fn solve_tier1_cluster_reference(
     let qr_map = crate::pin_tilt::build_qr_map(tctx.map);
     let mut sub_cfg = SubchannelConfig::default();
     sub_cfg.pin_cfg.check_melt = false;
-    let mut t1_pin_pwrs = HashMap::new();
-    let mut t2a_sols = HashMap::new();
-    for &(sa_idx, kind) in tctx.cluster_sas {
-        if kind != CutoutKind::Mox271 {
-            continue;
-        }
-        let factors = crate::pin_tilt::build_sa_pin_factors_from_bundle(
-            tctx.map,
-            tctx.bundle,
-            &sa_power_w,
-            sa_idx,
-            tctx.mox_graph,
-            &qr_map,
-        );
-        let n_pins = tctx.mox_graph.n_pins;
-        let mut p_flat = vec![0.0_f64; n_pins * nz];
-        for p in 0..n_pins {
-            for iz in 0..nz {
-                p_flat[p * nz + iz] =
-                    (p_nodes[sa_idx * nz + iz] / usize_to_f64(n_pins)) * factors[p];
+    let mox_sas: Vec<usize> = tctx
+        .cluster_sas
+        .iter()
+        .filter_map(|&(sa_idx, kind)| (kind == CutoutKind::Mox271).then_some(sa_idx))
+        .collect();
+    let t2a_results: Vec<(usize, Vec<f64>, SubchannelAssemblySolution)> = mox_sas
+        .par_iter()
+        .map(|&sa_idx| {
+            let factors = crate::pin_tilt::build_sa_pin_factors_from_bundle(
+                tctx.map,
+                tctx.bundle,
+                &sa_power_w,
+                sa_idx,
+                tctx.mox_graph,
+                &qr_map,
+            );
+            let n_pins = tctx.mox_graph.n_pins;
+            let mut p_flat = vec![0.0_f64; n_pins * nz];
+            for p in 0..n_pins {
+                for iz in 0..nz {
+                    p_flat[p * nz + iz] =
+                        (p_nodes[sa_idx * nz + iz] / usize_to_f64(n_pins)) * factors[p];
+                }
             }
-        }
-        let sa = &tctx.map.assemblies[sa_idx];
-        let spec = build_mox_subchannel_spec(
-            sa.zone,
-            sa.orifice_zone,
-            tctx.mox_graph.clone(),
-            tctx.dz_m.to_vec(),
-            tctx.pin_mesh.clone(),
-        );
-        let sol = solve_subchannel_assembly_steady(
-            &spec,
-            &p_flat,
-            th.mdot_ch[sa_idx].get(),
-            668.15,
-            2.0e5,
-            &sub_cfg,
-        )
-        .map_err(|e| format!("t2a subchannel SA {sa_idx}: {e:?}"))?;
-        if sol.energy_balance_rel_err >= 1.0e-12 {
-            return Err(format!(
-                "Tier 2a enthalpy balance error {:.3e} >= 1e-12",
-                sol.energy_balance_rel_err
-            ));
-        }
+            let sa = &tctx.map.assemblies[sa_idx];
+            let spec = build_mox_subchannel_spec(
+                sa.zone,
+                sa.orifice_zone,
+                tctx.mox_graph.clone(),
+                tctx.dz_m.to_vec(),
+                tctx.pin_mesh.clone(),
+            );
+            let sol = solve_subchannel_assembly_steady(
+                &spec,
+                &p_flat,
+                th.mdot_ch[sa_idx].get(),
+                668.15,
+                2.0e5,
+                &sub_cfg,
+            )
+            .map_err(|e| format!("t2a subchannel SA {sa_idx}: {e:?}"))?;
+            if sol.energy_balance_rel_err >= 1.0e-12 {
+                return Err(format!(
+                    "Tier 2a enthalpy balance error {:.3e} >= 1e-12",
+                    sol.energy_balance_rel_err
+                ));
+            }
+            Ok((sa_idx, p_flat, sol))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut t1_pin_pwrs = HashMap::with_capacity(t2a_results.len());
+    let mut t2a_sols = HashMap::with_capacity(t2a_results.len());
+    for (sa_idx, p_flat, sol) in t2a_results {
         t1_pin_pwrs.insert(sa_idx, p_flat);
         t2a_sols.insert(sa_idx, sol);
     }
@@ -1224,9 +1369,9 @@ fn apply_cutout_subchannel_feedback(
     Ok((max_dtf, max_dtna))
 }
 
-// - structures section                                                               - //
+// - visualization context section                                                    - //
 
-/// Shared data passed when exporting per-cluster `M9` parity CSVs and publication SVGs.
+/// Shared data passed when exporting per-cluster pin-parity CSVs and publication SVGs.
 struct M9SvgsCtx<'a> {
     out_dir: &'a Path,
     cid: &'a str,
@@ -1241,7 +1386,7 @@ struct M9SvgsCtx<'a> {
     ng: usize,
 }
 
-// - functions section                                                                - //
+// - flux reduction helpers section                                                   - //
 
 /// Sums non-negative `SP3` scalar flux `phi_0 = u_0 - 2 u_2` over all energy groups for cell `c3`.
 fn cell_total_scalar_flux(flux: &FluxVec, n_cells: usize, ng: usize, c3: usize) -> f64 {
@@ -1253,10 +1398,10 @@ fn cell_total_scalar_flux(flux: &FluxVec, n_cells: usize, ng: usize, c3: usize) 
         .sum()
 }
 
-// - structures section                                                               - //
+// - parity field structures section                                                  - //
 
 /// Extracted 2D mid-plane field arrays, radial transect bins, and pin-power parity metrics for one
-/// `M9` cutout cluster.
+/// pin-cutout cluster.
 struct ClusterParityFields {
     reg_outline: Vec<usize>,
     flux_vals: Vec<f64>,
@@ -1268,16 +1413,16 @@ struct ClusterParityFields {
     max_diff_pct: f64,
 }
 
-// - constants section                                                                - //
+// - transect constants section                                                       - //
 
-/// Number of radial bins in the `M9` cluster transect plot.
+/// Number of radial bins in the cluster transect plot.
 const TRANSECT_BINS: usize = 28;
 /// Outer radial cutoff `[cm]` measured from the central `SCP` assembly for the transect plot.
 const TRANSECT_R_MAX_CM: f64 = 30.0;
 /// Area ratio converting homogenized `MOX-271` cell power to equivalent pin linear power.
 const MOX271_HOMOG_AREA_SCALE: f64 = (17.90 * 17.90) / (271.0 * 0.980 * 0.980);
 
-// - functions section                                                                - //
+// - cluster export and driver section                                                - //
 
 /// Accumulate `[tier1, tier3_homog, tier3_het]` pin linear powers (`W/cm`) into a radial bin.
 fn accumulate_transect_bin(
@@ -1422,9 +1567,10 @@ fn collect_cluster_parity_fields(
     let mut bin_sum = vec![[0.0_f64; 3]; TRANSECT_BINS];
     let mut bin_cnt = vec![0_usize; TRANSECT_BINS];
     let (mut sq_diff_sum, mut max_diff_pct, mut n_cmp_pins) = (0.0_f64, 0.0_f64, 0_usize);
-    let mut f_parity =
+    let mut f_parity = std::io::BufWriter::new(
         fs::File::create(sctx.out_dir.join(format!("m9_{}_pin_parity.csv", sctx.cid)))
-            .map_err(|e| format!("create pin_parity: {e}"))?;
+            .map_err(|e| format!("create pin_parity: {e}"))?,
+    );
     writeln!(
         f_parity,
         "sa_index,pin_idx,iz,r_from_scp_cm,t1_recon_w,t3_homog_w,t3_het_w,diff_het_vs_t1_pct"
@@ -1505,6 +1651,9 @@ fn collect_cluster_parity_fields(
     } else {
         0.0
     };
+    f_parity
+        .flush()
+        .map_err(|e| format!("flush pin_parity: {e}"))?;
     Ok(ClusterParityFields {
         reg_outline,
         flux_vals,
@@ -1565,7 +1714,7 @@ fn build_nonfuel_cutout_labels(sctx: &M9SvgsCtx<'_>) -> Vec<PolygonLabel<'static
 }
 
 /// Writes the four publication SVGs (flux map, pin power, residual, radial transect) for one
-/// `M9` cluster.
+/// cutout cluster.
 fn write_cluster_svgs(
     sctx: &M9SvgsCtx<'_>,
     nz: usize,
@@ -1586,46 +1735,7 @@ fn write_cluster_svgs(
         nz,
         sctx.ng
     );
-    write_mixed_polygon_heatmap_svg(
-        &sctx.out_dir.join(format!("m9_{}_flux_map.svg", sctx.cid)),
-        poly_mesh,
-        &pf.flux_vals,
-        Some(&pf.reg_outline),
-        &HeatmapSpec {
-            title: "Tier 3 Explicit Pin Total Scalar Flux",
-            subtitle: &sub_flux,
-            x_label: "x [cm]",
-            y_label: "y [cm]",
-            colorbar_label: "φ_{0} [a.u.]",
-            colormap: ColorMap::Viridis,
-            show_cell_edges: false,
-        },
-    )
-    .map_err(|e| format!("svg flux: {e}"))?;
-
     let nonfuel_labels = build_nonfuel_cutout_labels(sctx);
-
-    write_mixed_polygon_heatmap_svg_annotated(
-        &sctx
-            .out_dir
-            .join(format!("m9_{}_pin_power_map.svg", sctx.cid)),
-        poly_mesh,
-        &pf.pin_pwr_vals,
-        Some(&pf.reg_outline),
-        pwr_range,
-        &nonfuel_labels,
-        &HeatmapSpec {
-            title: "Tier 3 Coupled MOX Pin Linear Power",
-            subtitle: &sub_flux,
-            x_label: "x [cm]",
-            y_label: "y [cm]",
-            colorbar_label: "q' [W/cm]",
-            colormap: ColorMap::Inferno,
-            show_cell_edges: false,
-        },
-    )
-    .map_err(|e| format!("svg pin_power: {e}"))?;
-
     let res_abs_max = pf
         .pin_res_vals
         .iter()
@@ -1634,34 +1744,92 @@ fn write_cluster_svgs(
         .map(f64::abs)
         .fold(0.0_f64, f64::max)
         .max(1.0);
-    write_mixed_polygon_heatmap_svg_annotated(
-        &sctx
-            .out_dir
-            .join(format!("m9_{}_pin_residual_map.svg", sctx.cid)),
-        poly_mesh,
-        &pf.pin_res_vals,
-        Some(&pf.reg_outline),
-        Some((-res_abs_max, res_abs_max)),
-        &nonfuel_labels,
-        &HeatmapSpec {
-            title: "Tier 3 Heterog. vs. Tier 1 Recon Pin Difference",
-            subtitle: &sub_flux,
-            x_label: "x [cm]",
-            y_label: "y [cm]",
-            colorbar_label: "ΔP/P_{T1} [%]",
-            colormap: ColorMap::RdBu,
-            show_cell_edges: false,
-        },
-    )
-    .map_err(|e| format!("svg pin_res: {e}"))?;
 
-    write_radial_transect_svg(
-        &sctx
-            .out_dir
-            .join(format!("m9_{}_radial_transect.svg", sctx.cid)),
-        &pf.bin_sum,
-        &pf.bin_cnt,
-    )
+    let ((r_flux, r_pwr), (r_res, r_tr)) = rayon::join(
+        || {
+            rayon::join(
+                || {
+                    write_mixed_polygon_heatmap_svg(
+                        &sctx.out_dir.join(format!("m9_{}_flux_map.svg", sctx.cid)),
+                        poly_mesh,
+                        &pf.flux_vals,
+                        Some(&pf.reg_outline),
+                        &HeatmapSpec {
+                            title: "Tier 3 Explicit Pin Total Scalar Flux",
+                            subtitle: &sub_flux,
+                            x_label: "x [cm]",
+                            y_label: "y [cm]",
+                            colorbar_label: "φ_{0} [a.u.]",
+                            colormap: ColorMap::Viridis,
+                            show_cell_edges: false,
+                        },
+                    )
+                    .map_err(|e| format!("svg flux: {e}"))
+                },
+                || {
+                    write_mixed_polygon_heatmap_svg_annotated(
+                        &sctx
+                            .out_dir
+                            .join(format!("m9_{}_pin_power_map.svg", sctx.cid)),
+                        poly_mesh,
+                        &pf.pin_pwr_vals,
+                        Some(&pf.reg_outline),
+                        pwr_range,
+                        &nonfuel_labels,
+                        &HeatmapSpec {
+                            title: "Tier 3 Coupled MOX Pin Linear Power",
+                            subtitle: &sub_flux,
+                            x_label: "x [cm]",
+                            y_label: "y [cm]",
+                            colorbar_label: "q' [W/cm]",
+                            colormap: ColorMap::Inferno,
+                            show_cell_edges: false,
+                        },
+                    )
+                    .map_err(|e| format!("svg pin_power: {e}"))
+                },
+            )
+        },
+        || {
+            rayon::join(
+                || {
+                    write_mixed_polygon_heatmap_svg_annotated(
+                        &sctx
+                            .out_dir
+                            .join(format!("m9_{}_pin_residual_map.svg", sctx.cid)),
+                        poly_mesh,
+                        &pf.pin_res_vals,
+                        Some(&pf.reg_outline),
+                        Some((-res_abs_max, res_abs_max)),
+                        &nonfuel_labels,
+                        &HeatmapSpec {
+                            title: "Tier 3 Heterog. vs. Tier 1 Recon Pin Difference",
+                            subtitle: &sub_flux,
+                            x_label: "x [cm]",
+                            y_label: "y [cm]",
+                            colorbar_label: "ΔP/P_{T1} [%]",
+                            colormap: ColorMap::RdBu,
+                            show_cell_edges: false,
+                        },
+                    )
+                    .map_err(|e| format!("svg pin_res: {e}"))
+                },
+                || {
+                    write_radial_transect_svg(
+                        &sctx
+                            .out_dir
+                            .join(format!("m9_{}_radial_transect.svg", sctx.cid)),
+                        &pf.bin_sum,
+                        &pf.bin_cnt,
+                    )
+                },
+            )
+        },
+    );
+    r_flux?;
+    r_pwr?;
+    r_res?;
+    r_tr
 }
 
 /// Runs the full `Tier 1 -> Tier 3 Homog -> Tier 3 Het + Direct TH` Picard pipeline for one 7-SA
@@ -1759,27 +1927,32 @@ fn run_m9_cluster(
     let max_atom_cons_err =
         verify_all_atom_conservation(&setup.bundle, lut, base_2d.cutout_infos())?;
 
-    let tmp_3d =
-        PinCutoutHexZMesh::new(base_2d, z_edges.clone(), None, BoundaryCond::Vacuum)
-            .map_err(|e| format!("tmp PinCutoutHexZMesh: {e:?}"))?;
-    let regs_3d = build_cutout_regions_3d(
-        &tmp_3d,
-        &setup.map,
-        &ax_kinds,
-        opts.scp_ins,
-        opts.scp_ins,
-        0.0,
-        lut,
-        None,
-    )
-    .map_err(|e| format!("build_cutout_regions_3d: {e:?}"))?;
+    let (regs_3d, base_2d_final) = {
+        let tmp_3d =
+            PinCutoutHexZMesh::new(base_2d, z_edges.clone(), None, BoundaryCond::Vacuum)
+                .map_err(|e| format!("tmp PinCutoutHexZMesh: {e:?}"))?;
+        let regs_3d = build_cutout_regions_3d(
+            &tmp_3d,
+            &setup.map,
+            &ax_kinds,
+            opts.scp_ins,
+            opts.scp_ins,
+            0.0,
+            lut,
+            None,
+        )
+        .map_err(|e| format!("build_cutout_regions_3d: {e:?}"))?;
+        let base_2d_final = tmp_3d.base_2d().clone();
+        (regs_3d, base_2d_final)
+    };
     let mesh = PinCutoutHexZMesh::new(
-        tmp_3d.base_2d().clone(),
+        base_2d_final,
         z_edges,
-        Some(regs_3d.clone()),
+        Some(regs_3d),
         BoundaryCond::Vacuum,
     )
     .map_err(|e| format!("final PinCutoutHexZMesh: {e:?}"))?;
+    let regs_3d = mesh.cell_regions();
     check_pin_coord_alignment(&mesh, &setup.map, &mox_graph)?;
     let (_, indptr) = mesh
         .sa_assembly_partition_3d()
@@ -1798,21 +1971,18 @@ fn run_m9_cluster(
     let cmfd_cfg = CmfdConfig::default();
 
     // Stage 2: Tier 3 Homogenized-XS Ablation (isothermal)
-    let n_nodes = setup.map.assemblies.len() * mesh.nz();
+    let n_cells = mesh.num_cells();
     let rho_nom = SodiumFinkLeibowitz
         .density(Kelvin::new(720.0), Pascal::new(2.0e5))
         .map_err(|e| format!("na nom: {e:?}"))?;
-    let (te_iso, tn_iso, rn_iso) = fill_sa_cell_temps(
-        &mesh,
-        &vec![900.0_f64; n_nodes],
-        &vec![720.0_f64; n_nodes],
-        &vec![rho_nom; n_nodes],
-    );
+    let te_iso = vec![900.0_f64; n_cells];
+    let tn_iso = vec![720.0_f64; n_cells];
+    let rn_iso = vec![rho_nom; n_cells];
     let xs_hom = pack_cutout_macro_xs(
         &setup.bundle,
         lut,
         &mesh,
-        &regs_3d,
+        regs_3d,
         false,
         (&te_iso, &tn_iso, &rn_iso),
     )?;
@@ -1840,6 +2010,8 @@ fn run_m9_cluster(
         mesh.cell_volumes(),
         3.0e9,
     )?;
+    // Release homogenized 33G operator and XS field before allocating heterogeneous Stage 3 buffers
+    // so Stage 2 and Stage 3 full-cutout sparse matrices never coexist in peak RSS.
     drop(op_hom);
     drop(xs_hom);
 
@@ -1853,9 +2025,10 @@ fn run_m9_cluster(
         .values()
         .map(|s| s.energy_balance_rel_err)
         .fold(0.0_f64, f64::max);
-    let mut t3_final_flux = eig_hom.solution.flux.clone();
-    let mut t3_final_pwr = t3_hom_pwr.clone();
-    let mut t3_mox_sols = t1_ref.t2a_sols.clone();
+    let mut t3_final_flux_opt: Option<FluxVec> = None;
+    let mut t3_final_pwr_opt: Option<Vec<f64>> = None;
+    let mut t3_mox_sols: HashMap<usize, SubchannelAssemblySolution> =
+        HashMap::with_capacity(cluster_sas.len());
 
     if !opts.homogenized_cutout_xs {
         // Stage 3a: Heterogeneous Isothermal + Discrete Adjoint Parity
@@ -1863,7 +2036,7 @@ fn run_m9_cluster(
             &setup.bundle,
             lut,
             &mesh,
-            &regs_3d,
+            regs_3d,
             true,
             (&te_iso, &tn_iso, &rn_iso),
         )?;
@@ -1907,6 +2080,9 @@ fn run_m9_cluster(
             &partition,
         )?;
         adj_mismatch_pcm = (adj_het.solution.keff - k_tier3_het_iso).abs() * 1.0e5;
+        // Release the adjoint solution and isothermal XS field before entering coupled Picard solves.
+        drop(adj_het);
+        drop(xs_het_iso);
         if adj_mismatch_pcm >= 1.0e-5 {
             return Err(format!(
                 "cluster {cid} adjoint parity mismatch {adj_mismatch_pcm:.3e} pcm >= 1e-5 pcm"
@@ -1923,6 +2099,8 @@ fn run_m9_cluster(
         let mut prev_eig = (eig_het_iso.solution.flux, k_tier3_het_iso);
         let mut last_pwr =
             cell_powers_from_flux(&op_het_iso, &prev_eig.0, mesh.cell_volumes(), 3.0e9)?;
+        // Drop the isothermal operator before assembling per-iteration coupled Picard operators.
+        drop(op_het_iso);
         let bc = atome_data::CoreBoundaryInputs {
             t_in: vec![Kelvin::new(668.15); setup.map.assemblies.len()],
             mdot_core: KgPerS::new(16_400.0),
@@ -1931,6 +2109,26 @@ fn run_m9_cluster(
         };
         let mut sub_cfg = SubchannelConfig::default();
         sub_cfg.pin_cfg.check_melt = false;
+        // Pre-build static per-MOX subchannel geometry specs once outside the Picard loop.
+        let mox_specs: HashMap<usize, SubchannelAssemblySpec> = cluster_sas
+            .iter()
+            .filter_map(|&(sa_idx, kind)| {
+                if kind != CutoutKind::Mox271 {
+                    return None;
+                }
+                let sa = &setup.map.assemblies[sa_idx];
+                Some((
+                    sa_idx,
+                    build_mox_subchannel_spec(
+                        sa.zone,
+                        sa.orifice_zone,
+                        mox_graph.clone(),
+                        dz_m.clone(),
+                        pin_mesh.clone(),
+                    ),
+                ))
+            })
+            .collect();
 
         for iter in 0..params.max_picard {
             picard_iters = iter + 1;
@@ -1939,7 +2137,7 @@ fn run_m9_cluster(
                 &setup.bundle,
                 lut,
                 &mesh,
-                &regs_3d,
+                regs_3d,
                 true,
                 (&te_cur, &tn_cur, &rn_cur),
             )?;
@@ -1963,67 +2161,65 @@ fn run_m9_cluster(
             )?;
             let dk = (eig_p.solution.keff - prev_eig.1).abs();
             k_tier3_coupled = eig_p.solution.keff;
-            prev_eig = (eig_p.solution.flux.clone(), eig_p.solution.keff);
-            t3_final_flux = eig_p.solution.flux;
+            prev_eig = (eig_p.solution.flux, eig_p.solution.keff);
             last_pwr =
-                cell_powers_from_flux(&op_p, &t3_final_flux, mesh.cell_volumes(), 3.0e9)?;
+                cell_powers_from_flux(&op_p, &prev_eig.0, mesh.cell_volumes(), 3.0e9)?;
+            // Release full 3D SP3 operator & XS field before running core TH + parallel subchannels.
+            drop(op_p);
+            drop(xs_p);
 
             let p_nodes = aggregate_sa_layer_powers(&mesh, &last_pwr);
             let core_th = th_model
                 .solve_steady(&p_nodes, &bc)
                 .map_err(|e| format!("m9 picard core th: {e:?}"))?;
-            let bg_te: Vec<f64> = core_th.t_eff.iter().map(|t| t.get()).collect();
-            let bg_tn: Vec<f64> = core_th.t_na.iter().map(|t| t.get()).collect();
-            let bg_rn: Vec<f64> = core_th
-                .t_na
+            relax_sa_cell_temps_from_th(
+                &mesh,
+                &core_th.t_eff,
+                &core_th.t_na,
+                bc.p_out,
+                omega,
+                (&mut te_cur, &mut tn_cur, &mut rn_cur),
+            )?;
+
+            let mox_sas: Vec<usize> = cluster_sas
                 .iter()
-                .map(|t| SodiumFinkLeibowitz.density(*t, bc.p_out).unwrap_or(865.0))
+                .filter_map(|&(sa_idx, kind)| {
+                    (kind == CutoutKind::Mox271).then_some(sa_idx)
+                })
                 .collect();
-            let (te_next, tn_next, _) = fill_sa_cell_temps(&mesh, &bg_te, &bg_tn, &bg_rn);
-            for c3 in 0..mesh.num_cells() {
-                te_cur[c3] = omega * te_next[c3] + (1.0 - omega) * te_cur[c3];
-                tn_cur[c3] = omega * tn_next[c3] + (1.0 - omega) * tn_cur[c3];
-                rn_cur[c3] = SodiumFinkLeibowitz
-                    .density(Kelvin::new(tn_cur[c3]), bc.p_out)
-                    .map_err(|e| format!("bg na rho: {e:?}"))?;
-            }
+            let sub_sols: Vec<(usize, f64, SubchannelAssemblySolution)> = mox_sas
+                .par_iter()
+                .map(|&sa_idx| {
+                    let (pin_pwrs, perr) = extract_cutout_mox_pin_powers(
+                        &mesh,
+                        sa_idx,
+                        mox_graph.n_pins,
+                        &last_pwr,
+                    )?;
+                    let spec = &mox_specs[&sa_idx];
+                    let sol = solve_subchannel_assembly_steady(
+                        spec,
+                        &pin_pwrs,
+                        core_th.mdot_ch[sa_idx].get(),
+                        668.15,
+                        2.0e5,
+                        &sub_cfg,
+                    )
+                    .map_err(|e| format!("m9 picard subchannel SA {sa_idx}: {e:?}"))?;
+                    if sol.energy_balance_rel_err >= 1.0e-12 {
+                        return Err(format!(
+                            "Tier 3 enthalpy balance error {:.3e} >= 1e-12",
+                            sol.energy_balance_rel_err
+                        ));
+                    }
+                    Ok((sa_idx, perr, sol))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
 
             let mut max_dtf = 0.0_f64;
             let mut max_dtna = 0.0_f64;
-            for &(sa_idx, kind) in &cluster_sas {
-                if kind != CutoutKind::Mox271 {
-                    continue;
-                }
-                let (pin_pwrs, perr) = extract_cutout_mox_pin_powers(
-                    &mesh,
-                    sa_idx,
-                    mox_graph.n_pins,
-                    &last_pwr,
-                )?;
+            for (sa_idx, perr, sol) in sub_sols {
                 max_pin_power_cons_err = max_pin_power_cons_err.max(perr);
-                let sa = &setup.map.assemblies[sa_idx];
-                let spec = build_mox_subchannel_spec(
-                    sa.zone,
-                    sa.orifice_zone,
-                    mox_graph.clone(),
-                    dz_m.clone(),
-                    pin_mesh.clone(),
-                );
-                let sol = solve_subchannel_assembly_steady(
-                    &spec,
-                    &pin_pwrs,
-                    core_th.mdot_ch[sa_idx].get(),
-                    668.15,
-                    2.0e5,
-                    &sub_cfg,
-                )
-                .map_err(|e| format!("m9 picard subchannel SA {sa_idx}: {e:?}"))?;
-                if sol.energy_balance_rel_err >= 1.0e-12 {
-                    return Err(format!(
-                        "Tier 3 enthalpy balance error {:.3e} >= 1e-12",
-                        sol.energy_balance_rel_err
-                    ));
-                }
                 max_th_energy_bal_err =
                     max_th_energy_bal_err.max(sol.energy_balance_rel_err);
                 let (df, dna) = apply_cutout_subchannel_feedback(
@@ -2046,8 +2242,12 @@ fn run_m9_cluster(
                 break;
             }
         }
-        t3_final_pwr = last_pwr;
+        t3_final_flux_opt = Some(prev_eig.0);
+        t3_final_pwr_opt = Some(last_pwr);
     }
+
+    let t3_final_flux = t3_final_flux_opt.as_ref().unwrap_or(&eig_hom.solution.flux);
+    let t3_final_pwr = t3_final_pwr_opt.as_deref().unwrap_or(&t3_hom_pwr);
 
     let active_layers: Vec<usize> = ax_kinds
         .iter()
@@ -2068,22 +2268,24 @@ fn run_m9_cluster(
         iz_plot,
         t1_ref: &t1_ref,
         t3_hom_pwr: &t3_hom_pwr,
-        t3_het_flux: &t3_final_flux,
-        t3_het_pwr: &t3_final_pwr,
+        t3_het_flux: t3_final_flux,
+        t3_het_pwr: t3_final_pwr,
         ng,
     };
     let (pin_rms_diff_pct, pin_max_diff_pct) =
         export_cluster_pin_parity_and_svgs(&svgs_ctx)?;
 
     // Write per-SA comparison CSV
-    let mut f_sa = fs::File::create(out_dir.join(format!("m9_{cid}_sa_comparison.csv")))
-        .map_err(|e| format!("create sa_comparison: {e}"))?;
+    let mut f_sa = std::io::BufWriter::new(
+        fs::File::create(out_dir.join(format!("m9_{cid}_sa_comparison.csv")))
+            .map_err(|e| format!("create sa_comparison: {e}"))?,
+    );
     writeln!(
         f_sa,
         "sa_index,q,r,zone,t1_power_mw,t3_het_power_mw,t2a_t_fuel_max_k,t3_t_fuel_max_k,t2a_t_clad_in_max_k,t3_t_clad_in_max_k,t2a_t_na_out_max_k,t3_t_na_out_max_k,t3_th_bal_err"
     )
     .map_err(|e| format!("hdr sa_comparison: {e}"))?;
-    let t3_sa_nodes = aggregate_sa_layer_powers(&mesh, &t3_final_pwr);
+    let t3_sa_nodes = aggregate_sa_layer_powers(&mesh, t3_final_pwr);
     let nz = mesh.nz();
     let (mut t2a_tf, mut t3_tf) = (0.0_f64, 0.0_f64);
     let (mut t2a_tc, mut t3_tc) = (0.0_f64, 0.0_f64);
@@ -2100,7 +2302,7 @@ fn run_m9_cluster(
             * 1.0e-6;
         if kind == CutoutKind::Mox271 {
             let s2 = &t1_ref.t2a_sols[&sa_idx];
-            let s3 = &t3_mox_sols[&sa_idx];
+            let s3 = t3_mox_sols.get(&sa_idx).unwrap_or(s2);
             t2a_tf = t2a_tf.max(s2.t_fuel_peak_k);
             t3_tf = t3_tf.max(s3.t_fuel_peak_k);
             t2a_tc = t2a_tc.max(s2.t_clad_in_peak_k);
@@ -2122,6 +2324,8 @@ fn run_m9_cluster(
             .map_err(|e| format!("row nonfuel sa_comparison: {e}"))?;
         }
     }
+    f_sa.flush()
+        .map_err(|e| format!("flush sa_comparison: {e}"))?;
 
     let explicit_cutout_pins: usize = cluster_sas.iter().map(|(_, k)| k.n_pins()).sum();
     Ok(CutoutClusterSummary {
@@ -2205,7 +2409,7 @@ fn write_m9_summary_csv(
     Ok(())
 }
 
-/// Executes Milestone M9 (`Tier 3` local explicit pin-mesh cutout benchmark) with explicit
+/// Executes the Tier 3 local explicit pin-mesh cutout benchmark with explicit
 /// [`PinCutoutOpts`] and [`ComputeBackend`].
 ///
 /// # Errors
@@ -2260,7 +2464,7 @@ pub(crate) fn run_pin_cutout_bench_with_backend(
     Ok(summary)
 }
 
-/// Runs Milestone M9 (`pin-cutout-bench`) on CPU across both canonical 7-SA cutout clusters.
+/// Runs `pin-cutout-bench` on CPU across both canonical 7-SA cutout clusters.
 ///
 /// # Errors
 /// Returns `Err(String)` if any cluster solve or validation fails.
@@ -2277,12 +2481,12 @@ pub fn run_pin_cutout_bench(
     run_pin_cutout_bench_with_backend(&opts, out_dir, &mut ComputeBackend::Cpu)
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 
 /// Usage string printed on CLI argument errors for `atome-cli pin-cutout-bench`.
 const M9_USAGE: &str = "usage: atome-cli pin-cutout-bench <out_dir> [--cluster ring4-scp-7sa|outer-scp-dimep-7sa|both] [--precision fast|standard|fine|ultra|extreme] [--nz N] [--bg-subdiv hex1|tri1] [--scp-ins F] [--bundle <dir>] [--backend cpu|gpu] [--device N] [--ptx-cache <dir>] [--homogenized-cutout-xs]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses CLI options for `atome-cli pin-cutout-bench`, returning
 /// `(out_dir, opts, backend_name, device_ordinal, ptx_cache_dir)`.

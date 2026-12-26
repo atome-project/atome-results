@@ -10,12 +10,25 @@ The initial **`0.1.0`** release aligns with `atome-core 0.1.0` and `atome-nuclea
 | :--- | :--- | :--- | :--- |
 | **`0.1.0`** | **M10 + M15** | Ready for release | One-folder-per-reactor layout, domain-named outputs, `G4`/`A100`/`L4`/`M2` scorecard, unified Cargo workspace, standalone PDFs, and multi-job CI |
 | **`0.2.0`** | **M11** | In progress *(VPS OpenMC + optional H100)* | Multi-seed `JEFF-3.3` Superphénix continuous-energy `OpenMC` `C - E` completion & optional `H100` slot |
-| **`0.4.0`** | **M20** | Planned | Multi-reactor validation (`studies/pwr/vera/`, low-void `studies/sfr/astrid/`, `studies/msr/msre/`/`studies/lfr/`) vs. OpenMC CE |
-| **`0.6.0`** | **M25** | Planned | Self-contained native 2D/1D lattice parity benchmarks & 3-cycle burnup validation |
-| **`0.8.0`** | **M30** | Planned | Zero-Fortran / zero-OpenMC production parity regression and whole-plant transient studies |
-| **`1.0.0`** | **M35** | Planned | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + `GLLS`-assimilated compendium |
+| **`0.4.0`** | **M20** | Offline complete *(external CE pending)* | Multi-reactor validation (`studies/pwr/vera/`, low-void `studies/sfr/astrid/`, `studies/msr/msre/`) vs. OpenMC CE |
+| **`0.6.0`** | **M25** | Offline complete *(external parity pending)* | Self-contained native 2D/1D lattice parity harness & multi-cycle 180-nuclide burnup validation |
+| **`0.8.0`** | **M30** | Offline complete *(external parity pending)* | Whole-plant transients (`ebr2`, `phenix`), `--oracle` dual-oracle dashboard, `NJOY`-free parity script, and `atome-ndgen` rename sync |
+| **`1.0.0`** | **M35** | Offline complete *(external archives pending)* | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + CSR `GPT`/`GLLS` assimilation harness & report |
 
 Details and numeric pass/fail gates: [doc/ROADMAP.md](doc/ROADMAP.md) · [doc/ROADMAP-VALIDATION-THRESHOLDS.md](doc/ROADMAP-VALIDATION-THRESHOLDS.md).
+
+---
+
+## [Unreleased] — `dev/0.2.0` Offline Preparation (`M20`–`M35` + `atome-ndgen` Sync)
+
+### Added
+- **Reactor studies (`M20` / `M30`):** Added/upgraded runnable workspace models and standalone Typst reports for `studies/sfr/astrid/` (`astrid-model`, `main_astrid.pdf`), `studies/sfr/phenix/` (`phenix-model`, `main_phenix.pdf`), `studies/sfr/ebr2/` (`ebr2-model`, `main_ebr2.pdf`, `SHRT-17` / `SHRT-45R`), `studies/pwr/vera/` (`vera-model`, `main_vera.pdf`, `atome-sdk` `pwr` feature, VTU export unit test), and `studies/msr/msre/` (`msre-model`, `main_msre.pdf`, `atome-sdk` `msr` feature), bringing the root workspace to **7 crates** (`atome-sfr-bench` + **6** study models). Added `.cargo/config.toml{,.example}` patches for `atome-pwr` and `atome-msr` (keeping `0` unused-patch Cargo warnings).
+- **CLI runners & reports (`M25` / `M30` / `M35`):** Added `lattice-burnup-study` (`runners/sfr-bench/src/studies_m25.rs`), `--oracle openmc|atome-mc|dual` + `oracle-dashboard` (`runners/sfr-bench/src/oracle.rs`), `multilib-glls-study` (`runners/sfr-bench/src/studies_m35.rs`), `scripts/check_njoy_free_parity.sh` (`< 10 pcm` gate), `runners/sfr-bench/README.md`, and `benchmarks/main_m35_assimilation.typ`.
+- **`Makefile` & verification integration:** Expanded `test` to run all workspace unit tests (`109` active passing across all `7` crates + `7` ignored timing baselines), `33` workspace doc-tests (`19` runner + `14` across the `6` study models), `3` prototype integration tests, and all `6` study binaries (`--locked`); verified `6/6` live OxCaml↔Rust `cross_language` tests; upgraded `scripts/check_rust_style.sh` to enforce unique canonical 90-col section banners (`72` files, `507` banners, `0 UNSAFE`, `0` issues); expanded `docs` to all `9/9` Typst PDFs (`0` warnings, adding `docs-studies` and `docs-m35`); and added `check-njoy-free-parity`, `lattice-burnup-study`, `multilib-glls-study`, and `oracle-dashboard`.
+
+### Changed
+- Synced `atome-ndgen` `M11` package rename (`atome_service_a` → `atome-ndgen`) across `runners/sfr-bench/tests/cross_language.rs` (plus `reconr-check`/`inventory-info` test), `scripts/bench_1968.sh`, `scripts/colab.sh`, and `guide/main_guide.typ` (retaining `ATOME_SERVICE_A_BIN` fallback in shell scripts/tests).
+- External/hardware items remain honestly open: Sunday `JEFF-3.3` OpenMC + GPU campaign, live `H100`, `> 10 MB` GitHub Releases, post-`0.1.0` `crates.io` patch removal, and external nuclear-data archive runs (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`, `NJOY2016`, `OpenMC`, `atome-mc`).
 
 ---
 

@@ -34,27 +34,27 @@ use crate::benchmarks::spx_core::{
 };
 use crate::precision::{SimPrecision, parse_precision_flag};
 
-// - structures section                                                               - //
+// - options structures section                                                       - //
 
 /// Options for running [`run_spx_ce_bench_with_backend`].
 #[derive(Clone, Debug)]
 pub(crate) struct SpxCeBenchOpts {
     /// Superphénix commissioning presets to evaluate (`cmp`, `c1d`, `nominal`).
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Optional external `NuclearDataBundle` directory (`None` uses built-in synthetic v1.5).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Precision configuration (`fast | standard | fine | ultra | extreme`).
-    pub precision: SimPrecision,
+    pub(crate) precision: SimPrecision,
     /// Isothermal fuel and blanket temperature `[K]`.
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Isothermal sodium and structure temperature `[K]`.
-    pub t_na_k: f64,
+    pub(crate) t_na_k: f64,
     /// Optional root directory containing `<preset>/statepoint.*.h5` (or direct `statepoint.*.h5`).
-    pub openmc_dir: Option<PathBuf>,
+    pub(crate) openmc_dir: Option<PathBuf>,
     /// Whether to perform continuous partial-rod critical `SCP` insertion search per preset.
-    pub critical_search: bool,
+    pub(crate) critical_search: bool,
     /// Force homogeneous zero escape XS (`sigma_e = 0`) and unit `SPH = 1.0` (for `--mode hom` CE).
-    pub hom_ce: bool,
+    pub(crate) hom_ce: bool,
 }
 
 impl Default for SpxCeBenchOpts {
@@ -80,67 +80,67 @@ impl Default for SpxCeBenchOpts {
 #[derive(Clone, Debug)]
 pub(crate) struct PresetCeSummary {
     /// Preset tag (`cmp`, `c1d`, `nominal`).
-    pub preset: String,
+    pub(crate) preset: String,
     /// Active MOX subassembly count (`358`, `325`, or `376`).
-    pub n_mox_sas: usize,
+    pub(crate) n_mox_sas: usize,
     /// `DIMEP` diluent subassembly count (`18`, `51`, or `0`).
-    pub n_dimep_sas: usize,
+    pub(crate) n_dimep_sas: usize,
     /// Physical MOX fuel pin count.
-    pub n_mox_pins: usize,
+    pub(crate) n_mox_pins: usize,
     /// Physical radial blanket UO2 pin count.
-    pub n_rb_pins: usize,
+    pub(crate) n_rb_pins: usize,
     /// Unrodded all-rods-out `k_eff`.
-    pub k_aro: f64,
+    pub(crate) k_aro: f64,
     /// Full `21-SCP` all-rods-in `k_eff`.
-    pub k_ari: f64,
+    pub(crate) k_ari: f64,
     /// Full `21-SCP` reactivity insertion `(k_ari - k_aro) / (k_aro * k_ari) * 1e5` `[pcm]`.
-    pub drho_21scp_pcm: f64,
+    pub(crate) drho_21scp_pcm: f64,
     /// Inner 6-rod `SCP` curtain reactivity insertion `[pcm]`.
-    pub drho_scp_inner6_pcm: f64,
+    pub(crate) drho_scp_inner6_pcm: f64,
     /// Outer 15-rod `SCP` curtain reactivity insertion `[pcm]`.
-    pub drho_scp_outer15_pcm: f64,
+    pub(crate) drho_scp_outer15_pcm: f64,
     /// Backup 3-rod `SAC` curtain reactivity insertion `[pcm]`.
-    pub drho_sac3_pcm: f64,
+    pub(crate) drho_sac3_pcm: f64,
     /// Control-rod shadowing/interaction `drho_21scp - (drho_in6 + drho_out15)` `[pcm]`.
-    pub scp_shadowing_pcm: f64,
+    pub(crate) scp_shadowing_pcm: f64,
     /// Criticality search classification (`CRITICAL`, `SUBCRITICAL_ARO`, `SUPERCRITICAL_ARI`, `SKIPPED`).
-    pub crit_status: String,
+    pub(crate) crit_status: String,
     /// Critical `21-SCP` fractional insertion (`0.0..=1.0`).
-    pub crit_scp_ins_frac: f64,
+    pub(crate) crit_scp_ins_frac: f64,
     /// Critical `21-SCP` withdrawn height above bottom of active core `[cm]`.
-    pub crit_scp_height_cm: f64,
+    pub(crate) crit_scp_height_cm: f64,
     /// `k_eff` achieved at critical search stop.
-    pub k_at_crit: f64,
+    pub(crate) k_at_crit: f64,
     /// Matched `OpenMC` statepoint path (`N/A` if absent).
-    pub openmc_statepoint: String,
+    pub(crate) openmc_statepoint: String,
     /// `OpenMC` `k_combined` (`NaN` if absent).
-    pub openmc_k_eff: f64,
+    pub(crate) openmc_k_eff: f64,
     /// `OpenMC` 1-sigma `k_eff` uncertainty `[pcm]` (`NaN` if absent).
-    pub openmc_k_std_pcm: f64,
+    pub(crate) openmc_k_std_pcm: f64,
     /// `(k_atome_aro - k_openmc) * 1e5` `[pcm]` (`NaN` if absent).
-    pub ce_dk_pcm: f64,
+    pub(crate) ce_dk_pcm: f64,
     /// `(1/k_openmc - 1/k_atome_aro) * 1e5` `[pcm]` (`NaN` if absent).
-    pub ce_drho_pcm: f64,
+    pub(crate) ce_drho_pcm: f64,
     /// Normalized MOX subassembly fission power RMS difference `[%]` (`NaN` if absent).
-    pub mox_power_rms_pct: f64,
+    pub(crate) mox_power_rms_pct: f64,
     /// Normalized MOX subassembly fission power max `|diff|` `[%]` (`NaN` if absent).
-    pub mox_power_max_pct: f64,
+    pub(crate) mox_power_max_pct: f64,
     /// Inner-core MOX subassembly power RMS difference `[%]` (`NaN` if absent).
-    pub ic_power_rms_pct: f64,
+    pub(crate) ic_power_rms_pct: f64,
     /// Outer-core MOX subassembly power RMS difference `[%]` (`NaN` if absent).
-    pub oc_power_rms_pct: f64,
+    pub(crate) oc_power_rms_pct: f64,
     /// Internal `C3` 120-degree sector asymmetry RMS `[%]` on Atome MOX powers (`NaN` if absent).
-    pub atome_c3_asym_rms_pct: f64,
+    pub(crate) atome_c3_asym_rms_pct: f64,
     /// Internal `C3` 120-degree sector asymmetry RMS `[%]` on `OpenMC` MOX powers (`NaN` if absent).
-    pub openmc_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
     /// Maximum internal `C3` 120-degree sector asymmetry `[%]` on `OpenMC` MOX powers (`NaN` if absent).
-    pub openmc_c3_asym_max_pct: f64,
+    pub(crate) openmc_c3_asym_max_pct: f64,
     /// `C3`-folded MOX subassembly power `C - E` RMS `[%]` after averaging 120-degree `OpenMC` sectors (`NaN` if absent).
-    pub c3_folded_mox_rms_pct: f64,
+    pub(crate) c3_folded_mox_rms_pct: f64,
     /// Maximum `C3`-folded MOX subassembly power `C - E` difference `[%]` (`NaN` if absent).
-    pub c3_folded_mox_max_pct: f64,
+    pub(crate) c3_folded_mox_max_pct: f64,
     /// Preset wall time `[s]`.
-    pub wall_time_s: f64,
+    pub(crate) wall_time_s: f64,
 }
 
 /// `C3` rotational symmetry folding diagnostics (`[%]`) over active MOX assemblies.
@@ -156,36 +156,36 @@ struct C3FoldingMetrics {
 /// Relative assembly power comparison metrics between Atome and `OpenMC`.
 #[derive(Clone, Debug)]
 pub(crate) struct SaPowerComparison {
-    pub mox_rms_pct: f64,
-    pub mox_max_pct: f64,
-    pub ic_rms_pct: f64,
-    pub oc_rms_pct: f64,
-    pub atome_c3_asym_rms_pct: f64,
-    pub openmc_c3_asym_rms_pct: f64,
-    pub openmc_c3_asym_max_pct: f64,
-    pub c3_folded_mox_rms_pct: f64,
-    pub c3_folded_mox_max_pct: f64,
-    pub atome_norm: Vec<f64>,
-    pub openmc_norm: Vec<f64>,
-    pub diff_pct: Vec<f64>,
+    pub(crate) mox_rms_pct: f64,
+    pub(crate) mox_max_pct: f64,
+    pub(crate) ic_rms_pct: f64,
+    pub(crate) oc_rms_pct: f64,
+    pub(crate) atome_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_max_pct: f64,
+    pub(crate) c3_folded_mox_rms_pct: f64,
+    pub(crate) c3_folded_mox_max_pct: f64,
+    pub(crate) atome_norm: Vec<f64>,
+    pub(crate) openmc_norm: Vec<f64>,
+    pub(crate) diff_pct: Vec<f64>,
 }
 
 /// Full output returned by [`run_spx_ce_bench_with_backend`].
 #[derive(Clone, Debug)]
 pub(crate) struct SpxCeBenchSummary {
     /// Per-preset evaluation records.
-    pub presets: Vec<PresetCeSummary>,
+    pub(crate) presets: Vec<PresetCeSummary>,
     /// `C1D -> CMP` reactivity swing `[pcm]` if both presets ran (`NaN` otherwise).
-    pub drho_c1d_to_cmp_pcm: f64,
+    pub(crate) drho_c1d_to_cmp_pcm: f64,
     /// `CMP -> Nominal` reactivity swing `[pcm]` if both presets ran (`NaN` otherwise).
-    pub drho_cmp_to_nominal_pcm: f64,
+    pub(crate) drho_cmp_to_nominal_pcm: f64,
     /// Active XS evaluation mode label (`hom_ce` or `bundle_het`).
-    pub xs_mode: String,
+    pub(crate) xs_mode: String,
     /// Total wall time `[s]`.
-    pub wall_time_s: f64,
+    pub(crate) wall_time_s: f64,
 }
 
-// - functions section                                                                - //
+// - reactivity and bundle helpers section                                            - //
 
 /// Computes reactivity change `rho(k_after) - rho(k_before)` `[pcm]`.
 fn reactivity_diff_pcm(k_before: f64, k_after: f64) -> f64 {
@@ -598,7 +598,7 @@ pub(crate) fn write_power_comparison_outputs(
     .map_err(|e| format!("write svg '{}': {e}", svg_path.display()))
 }
 
-// - structures section                                                               - //
+// - openmc metrics structures section                                                - //
 
 /// `OpenMC` `CE` comparison metrics (`k_eff`, `C - E` reactivity `[pcm]`, `MOX` power diffs and
 /// `C3` folding asymmetry `[%]`), filled with `NaN` when no statepoint is supplied.
@@ -643,7 +643,7 @@ impl OpenMcEvalMetrics {
     }
 }
 
-// - functions section                                                                - //
+// - openmc evaluation helpers section                                                - //
 
 /// Loads the optional `OpenMC` statepoint, computes `k_eff` reactivity and `MOX` power `C - E`
 /// metrics, and exports per-preset power comparison artifacts when tallies match `map`.
@@ -688,7 +688,7 @@ fn evaluate_openmc_comparison(
     Ok(metrics)
 }
 
-// - structures section                                                               - //
+// - rod state structures section                                                     - //
 
 /// Solved `ARO`, `ARI`, inner-6, outer-15, `SAC-3`, and optional critical-`SCP` states for one
 /// preset.
@@ -704,7 +704,7 @@ struct RodStatesOut {
     k_crit: f64,
 }
 
-// - functions section                                                                - //
+// - scorecard runner section                                                         - //
 
 /// Solves `ARO`, `ARI`, inner-6, outer-15, `SAC-3`, and optional critical `SCP` insertion states
 /// for a single Superphénix preset.
@@ -1061,7 +1061,7 @@ pub(crate) fn run_spx_ce_bench_with_backend(
 /// Usage string printed on CLI argument errors for `atome-cli spx-ce-bench`.
 const SPX_CE_USAGE: &str = "usage: atome-cli spx-ce-bench <out_dir> [--presets cmp,c1d,nominal|all] [--bundle <dir>] [--openmc-dir <dir>] [--precision fast|standard|fine|ultra|extreme] [--t-fuel <K>] [--t-na <K>] [--hom-ce] [--no-crit] [--backend cpu|gpu] [--device N] [--ptx-cache <dir>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses CLI options for `atome-cli spx-ce-bench`, returning
 /// `(out_dir, opts, backend_name, device_ordinal, ptx_cache_dir)`.
@@ -1071,7 +1071,7 @@ fn parse_spx_ce_args(
     let dir = args.get(2).ok_or_else(|| SPX_CE_USAGE.to_owned())?;
     let mut prec = SimPrecision::standard();
     let mut i = 3_usize;
-    let mut rest = Vec::new();
+    let mut rest = Vec::with_capacity(args.len().saturating_sub(3));
     while i < args.len() {
         if parse_precision_flag(args, &mut i, &mut prec)? {
             continue;

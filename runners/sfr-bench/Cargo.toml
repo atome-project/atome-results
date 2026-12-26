@@ -11,7 +11,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Superphenix, Phenix, and OECD/NEA SFR benchmark runner consuming atome-core and atome-nuclear"
+description = "Superphenix, Phenix, OECD/NEA SFR, lattice/burnup, dual-oracle, and multi-library GLLS benchmark CLI consuming atome-core and atome-nuclear"
 
 
 # - features section                                                                   - #

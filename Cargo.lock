@@ -18,6 +18,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "astrid-model"
+version = "0.1.0"
+dependencies = [
+ "atome-sdk",
+]
+
+[[package]]
 name = "atome-cuda"
 version = "0.1.0"
 dependencies = [
@@ -91,6 +98,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-msr"
+version = "0.1.0"
+dependencies = [
+ "atome-data",
+ "atome-mesh",
+ "atome-neutronics",
+ "atome-th",
+ "thiserror",
+]
+
+[[package]]
 name = "atome-neutronics"
 version = "0.1.0"
 dependencies = [
@@ -112,6 +130,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-pwr"
+version = "0.1.0"
+dependencies = [
+ "atome-data",
+ "atome-mesh",
+ "atome-neutronics",
+ "atome-th",
+ "thiserror",
+]
+
+[[package]]
 name = "atome-sdk"
 version = "0.1.0"
 dependencies = [
@@ -120,8 +149,10 @@ dependencies = [
  "atome-io",
  "atome-kernel",
  "atome-mesh",
+ "atome-msr",
  "atome-neutronics",
  "atome-nuclear-kernel",
+ "atome-pwr",
  "atome-sfr",
  "atome-th",
  "atome-uq",
@@ -457,6 +488,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ebr2-model"
+version = "0.1.0"
+dependencies = [
+ "atome-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -732,6 +772,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "msre-model"
+version = "0.1.0"
+dependencies = [
+ "atome-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -789,6 +838,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "phenix-model"
+version = "0.1.0"
+dependencies = [
+ "atome-sdk",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1213,6 +1271,15 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vera-model"
+version = "0.1.0"
+dependencies = [
+ "atome-sdk",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "version_check"

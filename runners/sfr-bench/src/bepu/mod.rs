@@ -2,6 +2,8 @@
 
 //! Uncertainty quantification and zero-surrogate coupled BEPU drivers.
 
+// - modules section                                                                  - //
+
 pub(crate) mod atg_screen;
 pub(crate) mod ensemble;
 pub(crate) mod figures;

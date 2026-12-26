@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone `M0` (formal contract & runtime kernel gates) and `M1` (nuclear data SHA-256,
-//! analytic `k_inf`, Bondarenko `^238U` / `^56Fe` Doppler monotonicity, pin form-factor check).
+//! Formal kernel contract verification (Creusot proof & Kani harness inventory plus runtime
+//! kernel gates) and nuclear-data bundle validation (SHA-256 integrity, analytic `k_inf`,
+//! Bondarenko `^238U` / `^56Fe` Doppler monotonicity, and pin form-factor checks).
 //!
 //! Writes `m0_m1_summary.csv` and `run_meta.csv` under the target output directory.
 
@@ -248,7 +249,7 @@ fn check_doppler_capture_ratio(
     Ok(ratio)
 }
 
-/// Runs Milestone `M0` formal contract checks + Milestone `M1` bundle verification into `out_dir`
+/// Runs formal kernel contract checks and nuclear-data bundle verification into `out_dir`
 /// using explicit `backend`.
 ///
 /// # Errors
@@ -292,22 +293,20 @@ pub(crate) fn run_verify_contracts_with_backend(
     let wall_time_s = dur.as_secs_f64();
     let mut f = fs::File::create(out_dir.join("m0_m1_summary.csv"))
         .map_err(|e| format!("create csv: {e}"))?;
+    let n_nuclides = bundle.nuclides().len();
     writeln!(f, "metric,value").map_err(|e| format!("hdr: {e}"))?;
-    for (k, v) in [
-        ("creusot_proofs", creusot_proofs.to_string()),
-        ("kani_harnesses", kani_harnesses.to_string()),
-        ("library_id", manifest.library_id.clone()),
-        ("schema_version", manifest.schema_version.clone()),
-        ("n_groups", manifest.num_groups.to_string()),
-        ("n_nuclides", bundle.nuclides().len().to_string()),
-        ("kinf_parity_err", format!("{kinf_parity_err:.6e}")),
-        ("u238_doppler_ratio", format!("{u238_doppler_ratio:.6}")),
-        ("fe56_doppler_ratio", format!("{fe56_doppler_ratio:.6}")),
-        ("pin_ff_mean_err", format!("{pin_ff_mean_err:.6e}")),
-        ("wall_time_s", format!("{wall_time_s:.4}")),
-    ] {
-        writeln!(f, "{k},{v}").map_err(|e| format!("row {k}: {e}"))?;
-    }
+    writeln!(f, "creusot_proofs,{creusot_proofs}")
+        .and_then(|()| writeln!(f, "kani_harnesses,{kani_harnesses}"))
+        .and_then(|()| writeln!(f, "library_id,{}", manifest.library_id))
+        .and_then(|()| writeln!(f, "schema_version,{}", manifest.schema_version))
+        .and_then(|()| writeln!(f, "n_groups,{}", manifest.num_groups))
+        .and_then(|()| writeln!(f, "n_nuclides,{n_nuclides}"))
+        .and_then(|()| writeln!(f, "kinf_parity_err,{kinf_parity_err:.6e}"))
+        .and_then(|()| writeln!(f, "u238_doppler_ratio,{u238_doppler_ratio:.6}"))
+        .and_then(|()| writeln!(f, "fe56_doppler_ratio,{fe56_doppler_ratio:.6}"))
+        .and_then(|()| writeln!(f, "pin_ff_mean_err,{pin_ff_mean_err:.6e}"))
+        .and_then(|()| writeln!(f, "wall_time_s,{wall_time_s:.4}"))
+        .map_err(|e| format!("row write: {e}"))?;
 
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -332,7 +331,7 @@ pub(crate) fn run_verify_contracts_with_backend(
     })
 }
 
-/// Runs Milestone `M0` formal contract checks + Milestone `M1` bundle verification on CPU into
+/// Runs formal kernel contract checks and nuclear-data bundle verification on CPU into
 /// `out_dir`.
 ///
 /// # Errors

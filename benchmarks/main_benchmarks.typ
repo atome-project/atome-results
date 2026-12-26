@@ -10,7 +10,7 @@
   metadata-line: [ATOME-BENCH-01 (v1.2) · Multi-Architecture Performance, Oracle Parity & 5-Tier Precision Pareto (`make docs-bench`)],
   authors: ("Ugo Gosso",),
   abstract: [
-    This benchmark report compares hardware efficiency, memory throughput, CPU-oracle numerical parity, and multi-tier precision-vs-speed scaling across the Apple M2 CPU baseline and four Google Colab NVIDIA CUDA (`--features cuda`, `cudarc >= 0.19.10`) slots of `scripts/colab.sh`: *L4 Ada* (`sm_89`, `24 GB GDDR6`), *A100 Ampere* (`sm_80`, `40/80 GB HBM2e`, native 1:2 FP64), *G4 Blackwell* (RTX PRO 6000, `sm_120`, `96 GB GDDR7`, FP64 at 1:64 of the FP32 rate, partly offset by narrowed `f32` preconditioning), and *H100 Hopper* (`sm_90`, `80 GB HBM3`, `3.35 TB/s`), which has not run yet: its columns read _Pending_. The `t4` slot (`sm_75`) only validates and has no column. Cross-GPU tables auto-populate from `docs/results_gpu/{l4,a100,g4,h100}/`, whose slots ran different code versions (Section 1), Section 5 presents the complete 5-tier Pareto analysis (`fast` $arrow.r$ `standard` $arrow.r$ `fine` $arrow.r$ `ultra` $arrow.r$ `extreme`) on G4 Blackwell across all `14` stages (`M0`--`M8c`) from `docs/results_gpu/g4_tiers/`, quantifying wall-clock speedups alongside discretization accuracy gains relative to `extreme`, and Section 6 documents high-capacity multi-lane (`61.37`--`72.72 GiB`, `< 80 GB` H100-compatible) `93`-replica `22`-nuclide `JEFF-3.3` BEPU scaling across Regime A (`32`-lane Tier 2b GPU TH) and Regime B (`59`-lane concurrent SP3), plus Blackwell `f32`/`f64` preconditioner ablation and Nsight Compute (`ncu`) DRAM/L2 hardware counters. Authoritative physics derivations and primary `M0`--`M8c` verification results live in `ATOME-REPORT-01` (`main_results.pdf`), and novice schematic walkthroughs live in `ATOME-GUIDE-01` (`main_guide.pdf`).
+    This benchmark report compares hardware efficiency, memory throughput, CPU-oracle numerical parity, and multi-tier precision-vs-speed scaling across the Apple M2 CPU baseline and four Google Colab NVIDIA CUDA (`--features cuda`, `cudarc >= 0.19.10`) slots of `scripts/colab.sh`: *L4 Ada* (`sm_89`, `24 GB GDDR6`), *A100 Ampere* (`sm_80`, `40/80 GB HBM2e`, native 1:2 FP64), *G4 Blackwell* (RTX PRO 6000, `sm_120`, `96 GB GDDR7`, FP64 at 1:64 of the FP32 rate, partly offset by narrowed `f32` preconditioning), and *H100 Hopper* (`sm_90`, `80 GB HBM3`, `3.35 TB/s`), which has not run yet: its columns read _Pending_. The `t4` slot (`sm_75`) only validates and has no column. Cross-GPU tables auto-populate from `benchmarks/results_gpu/{l4,a100,g4,h100}/`, whose slots ran different code versions (Section 1), Section 5 presents the complete 5-tier Pareto analysis (`fast` $arrow.r$ `standard` $arrow.r$ `fine` $arrow.r$ `ultra` $arrow.r$ `extreme`) on G4 Blackwell across all `14` stages (`M0`--`M8c`) from `benchmarks/results_gpu/g4_tiers/`, quantifying wall-clock speedups alongside discretization accuracy gains relative to `extreme`, and Section 6 documents high-capacity multi-lane (`61.37`--`72.72 GiB`, `< 80 GB` H100-compatible) `93`-replica `22`-nuclide `JEFF-3.3` BEPU scaling across Regime A (`32`-lane Tier 2b GPU TH) and Regime B (`59`-lane concurrent SP3), plus Blackwell `f32`/`f64` preconditioner ablation and Nsight Compute (`ncu`) DRAM/L2 hardware counters. Authoritative physics derivations and primary `M0`--`M8c` verification results live in `ATOME-REPORT-01` (`main_results.pdf`), and novice schematic walkthroughs live in `ATOME-GUIDE-01` (`main_guide.pdf`).
   ],
   nomenclature: none,
   compact-layout: true,
@@ -134,7 +134,7 @@
 
 = Hardware Provenance & Architecture Matrix
 
-The CUDA backend compiles five self-contained CUDA C++20 kernel sources (`sp3_bsr_kernels.cu`, `cmfd_resident.cu`, `cram16_batched.cu`, `subchannel_th.cu`, `atg_int8_kernels.cu`) at run time with NVRTC for `compute_{major}{minor}` (`sm_89` on Colab L4 Ada, `sm_80` on Colab A100 Ampere, `sm_120` on Colab G4 Blackwell, `sm_90` on Colab H100 Hopper) behind `--no-default-features --features cuda`, isolated from the pure-Rust CPU build. The slots are not one code version: the A100 slot (`docs/results_gpu/a100/`) reflects the `2026-12-22` `extreme`-tier Waves 2--4 + Production ATG + Option A-v2 run (`commit cf5bb95` on `NVIDIA A100-SXM4-80GB`, `48/48` GPU unit + `19/19` emulation tests passing, all `14` `M0`--`M8c` stages `OK`, plus refreshed `93`-replica `m8c_jeff33` and `80 GB` `a100_hero` Regimes A & B; `m9_bench` remains from the earlier A100 session), the L4 slot (`docs/results_gpu/l4/`) reflects the `2026-12-22` `extreme`-tier Waves 2--4 + Production ATG + Option A-v2 run (`commit d12a3e8`, `48/48` GPU unit + `19/19` emulation tests passing, `failed_steps: none`), and the G4 slot (`docs/results_gpu/g4/`) reflects the `2026-12-22` Waves 2--4 + Production ATG run (`commit f73ae60`, `60/60` GPU tests passing; `docs/results_gpu/g4_tiers/` from `2026-12-13`, `M9` Tier 3 updated `2026-12-17` on the coupled 10-region `1968G -> 33G` library). The `h100` slot holds placeholders until its first run, and the `t4` validation slot (`sm_75`, 16 GB; REVIEW §19.8, §21.9) is not tabulated. Continuous observables are formatted in normalized scientific notation with coherent significant figures while discrete counts and pass/fail flags remain exact integers or text.
+The CUDA backend compiles five self-contained CUDA C++20 kernel sources (`sp3_bsr_kernels.cu`, `cmfd_resident.cu`, `cram16_batched.cu`, `subchannel_th.cu`, `atg_int8_kernels.cu`) at run time with NVRTC for `compute_{major}{minor}` (`sm_89` on Colab L4 Ada, `sm_80` on Colab A100 Ampere, `sm_120` on Colab G4 Blackwell, `sm_90` on Colab H100 Hopper) behind `--no-default-features --features cuda`, isolated from the pure-Rust CPU build. The slots are not one code version: the A100 slot (`benchmarks/results_gpu/a100/`) reflects the `2026-12-22` `extreme`-tier Waves 2--4 + Production ATG + Option A-v2 run (`commit cf5bb95` on `NVIDIA A100-SXM4-80GB`, `48/48` GPU unit + `19/19` emulation tests passing, all `14` `M0`--`M8c` stages `OK`, plus refreshed `93`-replica `m8c_jeff33` and `80 GB` `a100_hero` Regimes A & B; `m9_bench` remains from the earlier A100 session), the L4 slot (`benchmarks/results_gpu/l4/`) reflects the `2026-12-22` `extreme`-tier Waves 2--4 + Production ATG + Option A-v2 run (`commit d12a3e8`, `48/48` GPU unit + `19/19` emulation tests passing, `failed_steps: none`), and the G4 slot (`benchmarks/results_gpu/g4/`) reflects the `2026-12-22` Waves 2--4 + Production ATG run (`commit f73ae60`, `60/60` GPU tests passing; `benchmarks/results_gpu/g4_tiers/` from `2026-12-13`, `M9` Tier 3 updated `2026-12-17` on the coupled 10-region `1968G -> 33G` library). The `h100` slot holds placeholders until its first run, and the `t4` validation slot (`sm_75`, 16 GB; REVIEW §19.8, §21.9) is not tabulated. Continuous observables are formatted in normalized scientific notation with coherent significant figures while discrete counts and pass/fail flags remain exact integers or text.
 
 #figure(
   block[
@@ -169,7 +169,7 @@ The CUDA backend compiles five self-contained CUDA C++20 kernel sources (`sp3_bs
       },
     )
   ],
-  caption: [Cross-architecture hardware provenance comparing M2 CPU baselines (`docs/results/` and `docs/results_gpu/subchannel_zoom/run_meta.csv`) against Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) `M8b` runs.],
+  caption: [Cross-architecture hardware provenance comparing M2 CPU baselines (`studies/sfr/superphenix/results/` and `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) against Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) `M8b` runs.],
 ) <tab:bench-hw-provenance>
 
 #v(4pt)
@@ -216,7 +216,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [Side-by-side 4-suite CPU-oracle parity gates across Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) read from `docs/results_gpu/{l4,a100,g4,h100}/gpu_oracle_parity.csv`.],
+  caption: [Side-by-side 4-suite CPU-oracle parity gates across Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) read from `benchmarks/results_gpu/{l4,a100,g4,h100}/gpu_oracle_parity.csv`.],
 ) <tab:bench-oracle-parity>
 
 = M8b Multi-GPU Performance, Memory & Throughput Scorecard
@@ -369,7 +369,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [Full-core `M8b` GPU benchmark comparison across Google Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) populated from `docs/results_gpu/{l4,a100,g4,h100}/gpu_core_summary.csv`.],
+  caption: [Full-core `M8b` GPU benchmark comparison across Google Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) populated from `benchmarks/results_gpu/{l4,a100,g4,h100}/gpu_core_summary.csv`.],
 ) <tab:bench-m8b-compare>
 
 = Precision Scaling & Full M0--M8c Suite Wall Times
@@ -431,7 +431,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [CPU (#raw(cpu-tier)) preset (`docs/results/precision_config.csv`) vs. GPU parameterized precision configurations read from `docs/results_gpu/{l4,a100,g4,h100}/precision_config.csv`.],
+  caption: [CPU (#raw(cpu-tier)) preset (`studies/sfr/superphenix/results/precision_config.csv`) vs. GPU parameterized precision configurations read from `benchmarks/results_gpu/{l4,a100,g4,h100}/precision_config.csv`.],
 ) <tab:bench-precision-config>
 
 #let cpu-viz-meta = csv("../studies/sfr/superphenix/results/viz_demo/run_meta.csv").at(1)
@@ -491,7 +491,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [Full `M0`--`M8c` pipeline timing comparison between M2 CPU baselines (`docs/results/*/run_meta.csv` & `docs/results_gpu/subchannel_zoom/run_meta.csv`) and complete CUDA suite runs (`docs/results_gpu/{l4,a100,g4,h100}/gpu_suite_timings.csv`). `m8c_scurve` is the batched pass only; `m8c_transient` runs on the host CPU.],
+  caption: [Full `M0`--`M8c` pipeline timing comparison between M2 CPU baselines (`studies/sfr/superphenix/results/*/run_meta.csv` & `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) and complete CUDA suite runs (`benchmarks/results_gpu/{l4,a100,g4,h100}/gpu_suite_timings.csv`). `m8c_scurve` is the batched pass only; `m8c_transient` runs on the host CPU.],
 ) <tab:bench-m0-m8-suite>
 
 #let g4-m8c-cell(stage, target-s, target-label) = {
@@ -514,7 +514,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
 
 = Precision-Tier Pareto Study: Speed vs. Accuracy (`fast` $arrow.r$ `extreme` on G4 Blackwell)
 
-To quantify what each precision tier buys in physical accuracy and what it costs in runtime and energy on the Superphénix `CMP` core layout (`data/core_maps/superphenix_919.json` @garcia2019), all five preset tiers (`fast`, `standard`, `fine`, `ultra`, `extreme`) were executed end-to-end across all `14` stages (`M0`--`M8c`: `11` deterministic `M0`--`M8b` stages plus the `3` `M8c` stages, the batched S-curve and the steady and transient BEPU) on the same *NVIDIA RTX PRO 6000 Blackwell (`sm_120`, `96 GB GDDR7`)* runtime (`docs/results_gpu/g4_tiers/`). Below we measure discretization convergence relative to the `extreme` reference across criticality, Doppler feedback, fuel/cladding peak temperatures, depletion, kinetics, and transient time-integration error.
+To quantify what each precision tier buys in physical accuracy and what it costs in runtime and energy on the Superphénix `CMP` core layout (`data/core_maps/superphenix_919.json` @garcia2019), all five preset tiers (`fast`, `standard`, `fine`, `ultra`, `extreme`) were executed end-to-end across all `14` stages (`M0`--`M8c`: `11` deterministic `M0`--`M8b` stages plus the `3` `M8c` stages, the batched S-curve and the steady and transient BEPU) on the same *NVIDIA RTX PRO 6000 Blackwell (`sm_120`, `96 GB GDDR7`)* runtime (`benchmarks/results_gpu/g4_tiers/`). Below we measure discretization convergence relative to the `extreme` reference across criticality, Doppler feedback, fuel/cladding peak temperatures, depletion, kinetics, and transient time-integration error.
 
 #let g4t-list = (
   ("fast", "Fast"),
@@ -623,7 +623,7 @@ The `M8c` stages are not part of that convergence study. From `standard` up they
       },
     )
   ],
-  caption: [Five-tier `G4 Blackwell` (`sm_120`) mesh/tolerance scaling, `M8b` sub-stage breakdown (`SP3 Conf1+Adj+Pins` / `33G 1G-odCMFD` / `117,493`-pin Tier 2b TH; `fast` runs `33G` on `Hex1 × 8L` whereas `standard`--`extreme` all evaluate the fixed `Tri(1) × 40L` `220,560 × 33G` full core), full `14`-stage (`M0`--`M8c`) suite wall time, total GPU energy, and `M8b` peak VRAM in MiB (`docs/results_gpu/g4_tiers/`).],
+  caption: [Five-tier `G4 Blackwell` (`sm_120`) mesh/tolerance scaling, `M8b` sub-stage breakdown (`SP3 Conf1+Adj+Pins` / `33G 1G-odCMFD` / `117,493`-pin Tier 2b TH; `fast` runs `33G` on `Hex1 × 8L` whereas `standard`--`extreme` all evaluate the fixed `Tri(1) × 40L` `220,560 × 33G` full core), full `14`-stage (`M0`--`M8c`) suite wall time, total GPU energy, and `M8b` peak VRAM in MiB (`benchmarks/results_gpu/g4_tiers/`).],
 ) <tab:bench-pareto-scale>
 
 #figure(
@@ -887,11 +887,11 @@ The `M8c` stages are not part of that convergence study. From `standard` up they
 
 = High-Capacity Multi-Lane BEPU Scaling (Blackwell G4 & 80 GB A100)
 
-With `94.97 GiB` (`101.97 GB`) GDDR7 VRAM, Colab G4 (`NVIDIA RTX PRO 6000 Blackwell`, `sm_120`) clears two `93`-replica simultaneous two-sided `95/95` Wilks i.i.d. SRS `22`-nuclide `JEFF-3.3` `33G` coupled BEPU workloads at #sci(hero-a-tel.at(14), sig: 4) and #sci(hero-b-tel.at(14), sig: 4) GiB (#sci(hero-a-tel.at(15), sig: 4) and #sci(hero-b-tel.at(15), sig: 4) GB; #sci(str(100.0 * float(hero-a-tel.at(14)) / float(hero-a-tel.at(10))), sig: 3)% and #sci(str(100.0 * float(hero-b-tel.at(14)) / float(hero-b-tel.at(10))), sig: 3)% utilization). Wave 3 compact BSR packing and `odCMFD` work-buffer aliasing compressed peak VRAM from `80.37`--`87.56 GiB` down into an `80 GB` H100-compatible envelope without host swapping, while Wave 4 (direct `CompactSp3` assembly on precomputed `C18` slots, `O(n_states)` `StateScatter` deduplication, `SharedResidentGeom`, double-buffered streaming, and active-lane Picard filtering) accelerated Regime A by `1.95x` (`622.1 -> 319.7 s`, Tier 2b TH `90.5 -> 75.5 s`) and Regime B by `2.12x` (`244.8 -> 115.6 s`), cutting single-core real `JEFF-3.3` `spx33g_sp3` setup to `60.9 ms` and total solve time to `748.5 ms` (`docs/results_gpu/g4/atg_prod_micro/`, `758.7 ms` in `gpu_core_summary.csv`, @tab:g4-hero-scaling):
+With `94.97 GiB` (`101.97 GB`) GDDR7 VRAM, Colab G4 (`NVIDIA RTX PRO 6000 Blackwell`, `sm_120`) clears two `93`-replica simultaneous two-sided `95/95` Wilks i.i.d. SRS `22`-nuclide `JEFF-3.3` `33G` coupled BEPU workloads at #sci(hero-a-tel.at(14), sig: 4) and #sci(hero-b-tel.at(14), sig: 4) GiB (#sci(hero-a-tel.at(15), sig: 4) and #sci(hero-b-tel.at(15), sig: 4) GB; #sci(str(100.0 * float(hero-a-tel.at(14)) / float(hero-a-tel.at(10))), sig: 3)% and #sci(str(100.0 * float(hero-b-tel.at(14)) / float(hero-b-tel.at(10))), sig: 3)% utilization). Wave 3 compact BSR packing and `odCMFD` work-buffer aliasing compressed peak VRAM from `80.37`--`87.56 GiB` down into an `80 GB` H100-compatible envelope without host swapping, while Wave 4 (direct `CompactSp3` assembly on precomputed `C18` slots, `O(n_states)` `StateScatter` deduplication, `SharedResidentGeom`, double-buffered streaming, and active-lane Picard filtering) accelerated Regime A by `1.95x` (`622.1 -> 319.7 s`, Tier 2b TH `90.5 -> 75.5 s`) and Regime B by `2.12x` (`244.8 -> 115.6 s`), cutting single-core real `JEFF-3.3` `spx33g_sp3` setup to `60.9 ms` and total solve time to `748.5 ms` (`benchmarks/results_gpu/g4/atg_prod_micro/`, `758.7 ms` in `gpu_core_summary.csv`, @tab:g4-hero-scaling):
 
 - *Concurrent 59-Lane Launch (Regime B):* Packing `59` coupled `Tri(1) × 20L × 33G` replicas (`110,280 × 33G × 2` moments = `429.4M` live SP3 unknowns) into batch 1 and the remaining `34` into batch 2 completes all #hero-b-tel.at(4) replicas in #sci(hero-b-tel.at(18), sig: 4) s (#sci(str(float(hero-b-tel.at(18)) / float(hero-b-tel.at(4))), sig: 3) s/replica; #sci(hero-b-tel.at(19), sig: 4) s neutronics, #sci(hero-b-tel.at(20), sig: 3) s Tier 1 TH, $|Delta k| = #sci(hero-b-par.at(4), sig: 3)$).
 - *Full `237,318`-Subchannel Tier 2b BEPU (Regime A):* Scaling up to `Tri(1) × 40L × 33G` (`220,560` SP3 cells/replica across #hero-a-tel.at(6) concurrent lanes $times$ #hero-a-tel.at(7) batches) paired with #hero-a-tel.at(16)-core/chunk GPU Tier 2b wire-wrapped subchannel TH (`237,318` subchannels & `117,493` pins per replica) finishes in #sci(hero-a-tel.at(18), sig: 4) s (#sci(str(float(hero-a-tel.at(18)) / float(hero-a-tel.at(4))), sig: 3) s/replica; #sci(str(float(hero-a-tel.at(18)) / float(jeff33-summary.at(3))), sig: 3)$times$ the Tier 1 `JEFF-3.3` baseline wall time of #sci(jeff33-summary.at(3), sig: 4) s despite resolving every subchannel across all #hero-a-tel.at(4) replicas, with $|Delta k| = #sci(hero-a-par.at(4), sig: 3)$).
-- *Live `80 GB` HBM2e Envelope Proof (`NVIDIA A100-SXM4-80GB`, `79.25 GiB` usable):* Running both `93`-replica regimes directly on an `80 GB` A100 (`docs/results_gpu/a100/a100_hero/`) validates the `< 80 GB` envelope live on silicon without host swapping: Regime A peaks at #sci(a100-hero-a-tel.at(14), sig: 4) GiB (#sci(a100-hero-a-tel.at(15), sig: 4) GB, `th_chunk_cores = `#a100-hero-a-tel.at(16)) and Regime B peaks at #sci(a100-hero-b-tel.at(14), sig: 4) GiB (#sci(a100-hero-b-tel.at(15), sig: 4) GB), both with `0/93` failures and Wilks bounds identical to G4 to `0.1 K` (`T_f95 = 3,075.2 K` / `2,994.4 K`). On `1:2`-FP64 Ampere, Regime A's Tier 2b GPU TH runs *`2.29×` faster than G4* (#sci(a100-hero-a-tel.at(20), sig: 4) s vs. #sci(hero-a-tel.at(20), sig: 4) s) despite Colab A100's slower `2.20 GHz` Xeon / `4.4 GB/s` PCIe Gen3 host dominating neutronics wall time.
+- *Live `80 GB` HBM2e Envelope Proof (`NVIDIA A100-SXM4-80GB`, `79.25 GiB` usable):* Running both `93`-replica regimes directly on an `80 GB` A100 (`benchmarks/results_gpu/a100/a100_hero/`) validates the `< 80 GB` envelope live on silicon without host swapping: Regime A peaks at #sci(a100-hero-a-tel.at(14), sig: 4) GiB (#sci(a100-hero-a-tel.at(15), sig: 4) GB, `th_chunk_cores = `#a100-hero-a-tel.at(16)) and Regime B peaks at #sci(a100-hero-b-tel.at(14), sig: 4) GiB (#sci(a100-hero-b-tel.at(15), sig: 4) GB), both with `0/93` failures and Wilks bounds identical to G4 to `0.1 K` (`T_f95 = 3,075.2 K` / `2,994.4 K`). On `1:2`-FP64 Ampere, Regime A's Tier 2b GPU TH runs *`2.29×` faster than G4* (#sci(a100-hero-a-tel.at(20), sig: 4) s vs. #sci(hero-a-tel.at(20), sig: 4) s) despite Colab A100's slower `2.20 GHz` Xeon / `4.4 GB/s` PCIe Gen3 host dominating neutronics wall time.
 
 #figure(
   block[
@@ -940,12 +940,12 @@ With `94.97 GiB` (`101.97 GB`) GDDR7 VRAM, Colab G4 (`NVIDIA RTX PRO 6000 Blackw
       [#sci(a100-hero-b-par.at(5), sig: 3)],
     )
   ],
-  caption: [High-capacity multi-lane BEPU scaling across `NVIDIA RTX PRO 6000 Blackwell` (`94.97 GiB` GDDR7, `docs/results_gpu/g4/g4_hero/`) and `NVIDIA A100-SXM4-80GB` (`79.25 GiB` HBM2e, `docs/results_gpu/a100/a100_hero/`) vs. the standard-lane G4 `M8c JEFF-3.3` Tier 1 baseline (`N = 93` i.i.d. SRS, `0/93` failed).],
+  caption: [High-capacity multi-lane BEPU scaling across `NVIDIA RTX PRO 6000 Blackwell` (`94.97 GiB` GDDR7, `benchmarks/results_gpu/g4/g4_hero/`) and `NVIDIA A100-SXM4-80GB` (`79.25 GiB` HBM2e, `benchmarks/results_gpu/a100/a100_hero/`) vs. the standard-lane G4 `M8c JEFF-3.3` Tier 1 baseline (`N = 93` i.i.d. SRS, `0/93` failed).],
 ) <tab:g4-hero-scaling>
 
 == Preconditioner Ablation and Nsight Compute (`ncu`) Hardware Counters
 
-Two targeted Blackwell `sm_120` micro-benchmarks (`docs/results_gpu/g4/{precond_ablation,ncu_spmv}/`, `CUDA 13.0`, driver `580.82.07`) validate our mixed-precision preconditioner and bandwidth-bound roofline claims directly on hardware:
+Two targeted Blackwell `sm_120` micro-benchmarks (`benchmarks/results_gpu/g4/{precond_ablation,ncu_spmv}/`, `CUDA 13.0`, driver `580.82.07`) validate our mixed-precision preconditioner and bandwidth-bound roofline claims directly on hardware:
 
 #figure(
   block[
@@ -973,7 +973,7 @@ Two targeted Blackwell `sm_120` micro-benchmarks (`docs/results_gpu/g4/{precond_
       },
     )
   ],
-  caption: [Block-Jacobi preconditioner ablation (`f32` vs. `f64`, `docs/results_gpu/g4/precond_ablation/precond_ablation.csv`) on `NVIDIA RTX PRO 6000 Blackwell` (`220,560` cells, $k_"eff" = 1.0280096888$ for both): `diag_inv_f32` saves `128.0 MiB` (`-3.8%`) VRAM, `-4.2%` 1G PCG time, and `-2.7%` 33G fine-PCG time with `0.0000 pcm` eigenvalue difference.],
+  caption: [Block-Jacobi preconditioner ablation (`f32` vs. `f64`, `benchmarks/results_gpu/g4/precond_ablation/precond_ablation.csv`) on `NVIDIA RTX PRO 6000 Blackwell` (`220,560` cells, $k_"eff" = 1.0280096888$ for both): `diag_inv_f32` saves `128.0 MiB` (`-3.8%`) VRAM, `-4.2%` 1G PCG time, and `-2.7%` 33G fine-PCG time with `0.0000 pcm` eigenvalue difference.],
 ) <tab:g4-precond-ablation>
 
 - *Standalone `33G` BSR `SpMV` (`sp3_bsr2x2_spmv_f64`, `ncu_spmv.csv`):* `1.29 TB/s` hardware DRAM throughput (`81.03%` of `1,597 GB/s` GDDR7 pin peak at `12.46 GHz` DRAM clock) in `39.74 µs`/launch (`ID=1`: `1.26 TB/s` / `78.77%` in `40.93 µs`), vs. only `30.0%` SM compute throughput (`40` regs/thread, `65.3%` achieved occupancy, `70.0%` L1/TEX and `28.7%` L2 hit rates).

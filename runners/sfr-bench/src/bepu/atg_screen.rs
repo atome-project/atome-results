@@ -10,8 +10,8 @@
 //! tolerance bounds).
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::fs;
+use std::io::{BufWriter, Write as _};
 use std::path::Path;
 use std::time::Instant;
 
@@ -61,51 +61,51 @@ pub(crate) struct DualRidgeFit {
 
 /// Summary metrics emitted by `atg_screen_summary.csv`.
 #[derive(Clone, Debug)]
-pub(crate) struct AtgScreenSummary {
+struct AtgScreenSummary {
     /// Total replicas screened (`N_total`).
-    pub(crate) total_replicas: usize,
+    total_replicas: usize,
     /// Exact pilot replicas solved in Stage 1.
-    pub(crate) pilot_replicas: usize,
+    pilot_replicas: usize,
     /// Additional extreme candidates verified with exact full-rank solves in Stage 3.
-    pub(crate) verified_extra: usize,
+    verified_extra: usize,
     /// Total exact full-rank solves executed (`pilot + verified_extra`).
-    pub(crate) total_exact: usize,
+    total_exact: usize,
     /// ATG-selected mode permutation for the pilot nodal-power tensor.
-    pub(crate) tt_perm: Vec<usize>,
+    tt_perm: Vec<usize>,
     /// Realized interior TT bond ranks.
-    pub(crate) tt_ranks: Vec<usize>,
+    tt_ranks: Vec<usize>,
     /// Pilot TT compression ratio (`dense / compressed`).
-    pub(crate) tt_compression_ratio: f64,
+    tt_compression_ratio: f64,
     /// `true` iff pilot TT beat the `0.85x` anti-bloat gate.
-    pub(crate) tt_accepted: bool,
+    tt_accepted: bool,
     /// Eckart-Young tail bound on the pilot TT compression.
-    pub(crate) tt_eckart_young: f64,
+    tt_eckart_young: f64,
     /// Analytic LOO RMS on `k_hot` `[pcm]`.
-    pub(crate) loo_rms_k_pcm: f64,
+    loo_rms_k_pcm: f64,
     /// Analytic LOO RMS on `T_fuel,peak` `[K]`.
-    pub(crate) loo_rms_tfuel_k: f64,
+    loo_rms_tfuel_k: f64,
     /// Exact zero-surrogate one-sided 95/95 upper `T_fuel,peak` `[K]`.
-    pub(crate) exact_t_f95_upper_k: Option<f64>,
+    exact_t_f95_upper_k: Option<f64>,
     /// `true` iff the reported Wilks upper bound came from an exact full-rank solve.
-    pub(crate) wilks_bound_exact: bool,
+    wilks_bound_exact: bool,
     /// Exact zero-surrogate two-sided 95/95 `T_fuel,peak` `[K]`.
     #[allow(
         dead_code,
         reason = "retained in summary struct matching G4HeroRegimeSummary"
     )]
-    pub(crate) exact_t_f95_two_sided_k: Option<(f64, f64)>,
+    exact_t_f95_two_sided_k: Option<(f64, f64)>,
     /// Exact standard deviation of `k_hot` across the unbiased SRS pilot `[pcm]`.
-    pub(crate) pilot_k_std_pcm: f64,
+    pilot_k_std_pcm: f64,
     /// Standard deviation of `k_hot` across the full merged `N_total` vector `[pcm]`.
-    pub(crate) exact_k_std_pcm: f64,
+    exact_k_std_pcm: f64,
     /// Stage 1 pilot wall time `[s]`.
-    pub(crate) pilot_wall_s: f64,
+    pilot_wall_s: f64,
     /// Stage 2 TT analysis + dual ridge screening wall time `[s]`.
-    pub(crate) screen_wall_s: f64,
+    screen_wall_s: f64,
     /// Stage 3 exact tail-verification wall time `[s]`.
-    pub(crate) verify_wall_s: f64,
+    verify_wall_s: f64,
     /// End-to-end wall time `[s]`.
-    pub(crate) total_wall_s: f64,
+    total_wall_s: f64,
 }
 
 // - functions section                                                                - //
@@ -113,7 +113,7 @@ pub(crate) struct AtgScreenSummary {
 /// Fits dual Gram ridge regression `y_hat = y_bar + K_* (K + lambda I)^(-1) (y - y_bar)`
 /// on pilot rows `pilot_idx`, tuning `lambda` by analytic leave-one-out CV.
 /// Works seamlessly even when input dimensionality `p >> n_pilot`.
-pub(crate) fn fit_dual_ridge_loo(
+fn fit_dual_ridge_loo(
     inputs: &[Vec<f64>],
     pilot_idx: &[usize],
     y_pilot: &[f64],
@@ -157,18 +157,21 @@ pub(crate) fn fit_dual_ridge_loo(
         inv_stds[j] = if sd > 1.0e-12 { 1.0 / sd } else { 0.0 };
     }
     let scale = 1.0 / usize_to_f64(p_dim).sqrt();
-    let std_row = |idx: usize| -> Vec<f64> {
-        (0..p_dim)
-            .map(|j| (inputs[idx][j] - means[j]) * inv_stds[j] * scale)
-            .collect()
-    };
-    let xp: Vec<Vec<f64>> = pilot_idx.iter().map(|&i| std_row(i)).collect();
+    let mut xp = Vec::with_capacity(n_p * p_dim);
+    for &idx in pilot_idx {
+        let row = &inputs[idx];
+        for j in 0..p_dim {
+            xp.push((row[j] - means[j]) * inv_stds[j] * scale);
+        }
+    }
 
     // Form pilot Gram matrix K = X_p X_p^T (n_p x n_p).
     let mut gram = vec![0.0_f64; n_p * n_p];
     for i in 0..n_p {
+        let xi = &xp[i * p_dim..(i + 1) * p_dim];
         for j in i..n_p {
-            let dot: f64 = xp[i].iter().zip(&xp[j]).map(|(a, b)| a * b).sum();
+            let xj = &xp[j * p_dim..(j + 1) * p_dim];
+            let dot: f64 = xi.iter().zip(xj).map(|(a, b)| a * b).sum();
             gram[i * n_p + j] = dot;
             gram[j * n_p + i] = dot;
         }
@@ -187,11 +190,11 @@ pub(crate) fn fit_dual_ridge_loo(
     let mut best_lambda = RIDGE_LAMBDAS[2];
     let mut best_loo = f64::INFINITY;
     let mut best_alpha = vec![0.0_f64; n_p];
+    let mut alpha = vec![0.0_f64; n_p];
+    let inv_n_p = 1.0 / usize_to_f64(n_p);
 
     for &lam in &RIDGE_LAMBDAS {
-        let mut alpha = vec![0.0_f64; n_p];
         let mut loo_sq = 0.0_f64;
-        let inv_n_p = 1.0 / usize_to_f64(n_p);
         for i in 0..n_p {
             // Centered intercept contributes +1/n_p to the true hat matrix diagonal H_ii.
             let mut h_ii = inv_n_p;
@@ -214,14 +217,14 @@ pub(crate) fn fit_dual_ridge_loo(
         if loo_rms < best_loo {
             best_loo = loo_rms;
             best_lambda = lam;
-            best_alpha = alpha;
+            std::mem::swap(&mut best_alpha, &mut alpha);
         }
     }
 
     // Primal weights w = X_p^T alpha allow O(p) scoring per remaining replica.
     let mut w = vec![0.0_f64; p_dim];
-    for (i, row) in xp.iter().enumerate() {
-        let ai = best_alpha[i];
+    for (i, &ai) in best_alpha.iter().enumerate() {
+        let row = &xp[i * p_dim..(i + 1) * p_dim];
         for (wj, &xij) in w.iter_mut().zip(row) {
             *wj += ai * xij;
         }
@@ -242,65 +245,78 @@ pub(crate) fn fit_dual_ridge_loo(
     }
 }
 
-/// Solves a dense linear system `A x = b` via Gaussian elimination with partial pivoting.
-fn solve_dense_linear(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
+/// Solves a dense linear system `A x = b` (`A` flat row-major `m x m`) via Gaussian
+/// elimination with partial pivoting.
+fn solve_dense_linear(a: &[f64], b: &[f64]) -> Vec<f64> {
     let m = b.len();
-    let mut mat: Vec<Vec<f64>> = a
-        .iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let mut ext = Vec::with_capacity(m + 1);
-            ext.extend_from_slice(row);
-            ext.push(b[i]);
-            ext
-        })
-        .collect();
+    let stride = m + 1;
+    let mut mat = Vec::with_capacity(m * stride);
+    for (i, &bi) in b.iter().enumerate() {
+        mat.extend_from_slice(&a[i * m..(i + 1) * m]);
+        mat.push(bi);
+    }
+    let mut piv_row = Vec::with_capacity(stride);
     for i in 0..m {
         let mut piv_r = i;
-        let mut piv_abs = mat[i][i].abs();
-        for (r, row) in mat.iter().enumerate().skip(i + 1) {
-            let av = row[i].abs();
+        let mut piv_abs = mat[i * stride + i].abs();
+        for r in (i + 1)..m {
+            let av = mat[r * stride + i].abs();
             if av > piv_abs {
                 piv_abs = av;
                 piv_r = r;
             }
         }
-        mat.swap(i, piv_r);
-        let piv = mat[i][i];
+        if piv_r != i {
+            for c in i..stride {
+                mat.swap(i * stride + c, piv_r * stride + c);
+            }
+        }
+        let piv = mat[i * stride + i];
         if piv.abs() < 1.0e-18 {
             return vec![0.0_f64; m];
         }
-        for cell in mat[i].iter_mut().take(m + 1).skip(i) {
+        for cell in &mut mat[i * stride + i..(i + 1) * stride] {
             *cell /= piv;
         }
-        let piv_row = mat[i].clone();
-        for (r, row) in mat.iter_mut().enumerate() {
+        piv_row.clear();
+        piv_row.extend_from_slice(&mat[i * stride + i..(i + 1) * stride]);
+        for r in 0..m {
             if r != i {
-                let f = row[i];
-                for (dst, &pv) in row.iter_mut().zip(&piv_row).take(m + 1).skip(i) {
+                let f = mat[r * stride + i];
+                for (dst, &pv) in mat[r * stride + i..(r + 1) * stride]
+                    .iter_mut()
+                    .zip(&piv_row)
+                {
                     *dst -= f * pv;
                 }
             }
         }
     }
-    (0..m).map(|i| mat[i][m]).collect()
+    (0..m).map(|i| mat[i * stride + m]).collect()
 }
 
-/// Builds linear (or quadratic interaction) basis features over selected standardized columns.
-fn build_subset_features(row: &[f64], cols: &[usize], quad: bool) -> Vec<f64> {
-    let mut z = Vec::with_capacity(1 + cols.len() + cols.len() * cols.len());
-    z.push(1.0);
+/// Writes linear (or quadratic interaction) basis features over selected standardized columns
+/// into the reusable buffer `out`.
+#[inline]
+fn write_subset_features(out: &mut Vec<f64>, row: &[f64], cols: &[usize], quad: bool) {
+    out.clear();
+    out.push(1.0);
     for &j in cols {
-        z.push(row[j]);
+        out.push(row[j]);
     }
     if quad {
         for a in 0..cols.len() {
             for b in a..cols.len() {
-                z.push(row[cols[a]] * row[cols[b]]);
+                out.push(row[cols[a]] * row[cols[b]]);
             }
         }
     }
-    z
+}
+
+/// Returns the basis dimension produced by [`write_subset_features`].
+#[inline]
+fn subset_feature_dim(k: usize, quad: bool) -> usize {
+    1 + k + if quad { k * (k + 1) / 2 } else { 0 }
 }
 
 /// Fits a correlation-screened (linear or quadratic) ridge regression on `train_rows` and
@@ -368,24 +384,28 @@ fn fit_predict_screened_subset(
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let chosen: Vec<usize> = ranked.iter().take(k_feat.min(p)).map(|&(_, j)| j).collect();
 
-    let std_tr: Vec<Vec<f64>> = train_rows
-        .iter()
-        .map(|r| (0..p).map(|j| (r[j] - means[j]) * inv_s[j]).collect())
-        .collect();
-    let m_dim = build_subset_features(&std_tr[0], &chosen, quad).len();
-    let mut a_mat = vec![vec![0.0_f64; m_dim]; m_dim];
+    let mut std_tr = Vec::with_capacity(n * p);
+    for r in train_rows {
+        for j in 0..p {
+            std_tr.push((r[j] - means[j]) * inv_s[j]);
+        }
+    }
+    let m_dim = subset_feature_dim(chosen.len(), quad);
+    let mut a_mat = vec![0.0_f64; m_dim * m_dim];
     let mut b_vec = vec![0.0_f64; m_dim];
-    for (sr, &y) in std_tr.iter().zip(y_train) {
-        let z = build_subset_features(sr, &chosen, quad);
-        for (row_i, &zi) in z.iter().enumerate() {
+    let mut z_buf = Vec::with_capacity(m_dim);
+    for (i, &y) in y_train.iter().enumerate() {
+        write_subset_features(&mut z_buf, &std_tr[i * p..(i + 1) * p], &chosen, quad);
+        for (row_i, &zi) in z_buf.iter().enumerate() {
             b_vec[row_i] += zi * y;
-            for (col_j, &zj) in z.iter().enumerate() {
-                a_mat[row_i][col_j] += zi * zj;
+            let a_row = &mut a_mat[row_i * m_dim..(row_i + 1) * m_dim];
+            for (dst, &zj) in a_row.iter_mut().zip(&z_buf) {
+                *dst += zi * zj;
             }
         }
     }
-    for (d, row) in a_mat.iter_mut().enumerate().take(m_dim).skip(1) {
-        row[d] += lam;
+    for d in 1..m_dim {
+        a_mat[d * m_dim + d] += lam;
     }
     let beta = solve_dense_linear(&a_mat, &b_vec);
 
@@ -395,8 +415,8 @@ fn fit_predict_screened_subset(
         for j in 0..p {
             std_ev[j] = (er[j] - means[j]) * inv_s[j];
         }
-        let z = build_subset_features(&std_ev, &chosen, quad);
-        let p_val: f64 = beta.iter().zip(&z).map(|(w, v)| w * v).sum();
+        write_subset_features(&mut z_buf, &std_ev, &chosen, quad);
+        let p_val: f64 = beta.iter().zip(&z_buf).map(|(w, v)| w * v).sum();
         preds.push(p_val);
     }
     preds
@@ -434,11 +454,14 @@ pub(crate) fn fit_screened_ridge_honest_loo(
     let mut best_loo = full_fit.loo_rms;
     let mut best_cfg: Option<(usize, bool, f64)> = None;
 
+    let mut tr_x = Vec::with_capacity(n_p - 1);
+    let mut tr_y = Vec::with_capacity(n_p - 1);
+
     for &(k_feat, quad, lam) in &CANDIDATES {
         let mut sq = 0.0_f64;
         for hold in 0..n_p {
-            let mut tr_x = Vec::with_capacity(n_p - 1);
-            let mut tr_y = Vec::with_capacity(n_p - 1);
+            tr_x.clear();
+            tr_y.clear();
             for i in 0..n_p {
                 if i != hold {
                     tr_x.push(x_pilot[i]);
@@ -561,15 +584,15 @@ fn analyze_and_compress_pilot_powers(
     else {
         return (vec![0, 1, 2], Vec::new(), 1.0, false, 0.0, None);
     };
-    let m = comp.manifest().clone();
-    (
-        m.perm,
-        m.ranks,
+    let m = comp.manifest();
+    let (perm, ranks, ratio, accepted, ey) = (
+        m.perm.clone(),
+        m.ranks.clone(),
         m.compression_ratio,
         m.accepted_tt,
         m.eckart_young_bound,
-        Some(comp),
-    )
+    );
+    (perm, ranks, ratio, accepted, ey, Some(comp))
 }
 
 /// Computes exact sample mean & std (N-1) over finite values.
@@ -614,7 +637,7 @@ pub(super) fn run_single_regime_atg_screened(
     fs::create_dir_all(out_dir)
         .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     let core: G4HeroCore = build_g4_hero_core(opts, regime, backend)?;
-    let design = prepare_ensemble_design(&core, opts.replicas, opts.seed)?;
+    let mut design = prepare_ensemble_design(&core, opts.replicas, opts.seed)?;
     let n_tot = opts.replicas;
     let lanes = opts
         .lanes
@@ -723,17 +746,21 @@ pub(super) fn run_single_regime_atg_screened(
     let mut verified_count = 0_usize;
     let mut run_exact_batch = |batch_idx: &[usize],
                                role: &mut [&'static str],
-                               exact_row_map: &mut [Option<Vec<f64>>]|
+                               exact_row_map: &mut [Option<Vec<f64>>],
+                               edits: &mut [Vec<crate::bepu::steady::NdEdit>],
+                               inputs: &mut [Vec<f64>]|
      -> Result<(), String> {
         if batch_idx.is_empty() {
             return Ok(());
         }
-        let c_edits: Vec<_> =
-            batch_idx.iter().map(|&i| design.edits[i].clone()).collect();
+        let c_edits: Vec<_> = batch_idx
+            .iter()
+            .map(|&i| std::mem::take(&mut edits[i]))
+            .collect();
         let c_closures: Vec<_> = batch_idx.iter().map(|&i| design.closures[i]).collect();
         let c_inputs: Vec<_> = batch_idx
             .iter()
-            .map(|&i| design.inputs[i].clone())
+            .map(|&i| std::mem::take(&mut inputs[i]))
             .collect();
         let mut solver = G4HeroBatchSolver {
             core: &core,
@@ -771,7 +798,13 @@ pub(super) fn run_single_regime_atg_screened(
         }
         Ok(())
     };
-    run_exact_batch(&cand_idx, &mut role, &mut exact_row_map)?;
+    run_exact_batch(
+        &cand_idx,
+        &mut role,
+        &mut exact_row_map,
+        &mut design.edits,
+        &mut design.inputs,
+    )?;
 
     // Stage 3b: Safety closure — verify any unverified replica whose +3*LOO interval
     // could still cross the provisional exact Wilks upper or lower bound.
@@ -795,7 +828,13 @@ pub(super) fn run_single_regime_atg_screened(
             closure_idx.push(i);
         }
     }
-    run_exact_batch(&closure_idx, &mut role, &mut exact_row_map)?;
+    run_exact_batch(
+        &closure_idx,
+        &mut role,
+        &mut exact_row_map,
+        &mut design.edits,
+        &mut design.inputs,
+    )?;
     let verify_wall_s = t_verify.elapsed().as_secs_f64();
 
     let mut failed = 0_usize;
@@ -937,66 +976,102 @@ fn write_atg_screen_artifacts(
     fit_t: &DualRidgeFit,
     exact_rows: &[Option<Vec<f64>>],
 ) -> Result<(), String> {
-    let mut sum_csv = String::from(
-        "total_replicas,pilot_replicas,verified_extra,total_exact,exact_frac,tt_perm,tt_ranks,tt_ratio,tt_accepted,tt_ey_bound,loo_rms_k_pcm,loo_rms_tfuel_k,pilot_k_std_pcm,exact_k_std_pcm,exact_t_f95_upper_k,wilks_bound_exact,pilot_wall_s,screen_wall_s,verify_wall_s,total_wall_s\n",
-    );
-    let perm_s: Vec<String> = s.tt_perm.iter().map(ToString::to_string).collect();
-    let rank_s: Vec<String> = s.tt_ranks.iter().map(ToString::to_string).collect();
-    let exact_frac = usize_to_f64(s.total_exact) / usize_to_f64(s.total_replicas.max(1));
-    let _ = writeln!(
-        sum_csv,
-        "{},{},{},{},{:.4},\"[{}]\",\"[{}]\",{:.3},{},{:.3e},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.4},{:.3},{:.3}",
-        s.total_replicas,
-        s.pilot_replicas,
-        s.verified_extra,
-        s.total_exact,
-        exact_frac,
-        perm_s.join(" "),
-        rank_s.join(" "),
-        s.tt_compression_ratio,
-        s.tt_accepted,
-        s.tt_eckart_young,
-        s.loo_rms_k_pcm,
-        s.loo_rms_tfuel_k,
-        s.pilot_k_std_pcm,
-        s.exact_k_std_pcm,
-        s.exact_t_f95_upper_k
-            .map_or_else(|| "NA".to_owned(), |v| format!("{v:.3}")),
-        s.wilks_bound_exact,
-        s.pilot_wall_s,
-        s.screen_wall_s,
-        s.verify_wall_s,
-        s.total_wall_s
-    );
-    fs::write(out_dir.join("atg_screen_summary.csv"), sum_csv)
+    let mut buf = fs::File::create(out_dir.join("atg_screen_summary.csv"))
+        .map(BufWriter::new)
+        .map_err(|e| format!("create atg_screen_summary.csv: {e}"))?;
+    {
+        writeln!(
+            buf,
+            "total_replicas,pilot_replicas,verified_extra,total_exact,exact_frac,tt_perm,tt_ranks,tt_ratio,tt_accepted,tt_ey_bound,loo_rms_k_pcm,loo_rms_tfuel_k,pilot_k_std_pcm,exact_k_std_pcm,exact_t_f95_upper_k,wilks_bound_exact,pilot_wall_s,screen_wall_s,verify_wall_s,total_wall_s"
+        )
+        .map_err(|e| format!("write atg_screen_summary.csv hdr: {e}"))?;
+        let exact_frac =
+            usize_to_f64(s.total_exact) / usize_to_f64(s.total_replicas.max(1));
+        write!(
+            buf,
+            "{},{},{},{},{:.4},\"[",
+            s.total_replicas,
+            s.pilot_replicas,
+            s.verified_extra,
+            s.total_exact,
+            exact_frac
+        )
         .map_err(|e| format!("write atg_screen_summary.csv: {e}"))?;
-
-    let mut rep_csv = String::from(
-        "replica,role,pred_k_hot,pred_t_fuel_peak_k,exact_k_hot,exact_t_fuel_peak_k",
-    );
-    for name in OUTPUTS.iter().skip(2) {
-        let _ = write!(rep_csv, ",exact_{name}");
-    }
-    rep_csv.push('\n');
-    for i in 0..s.total_replicas {
-        let _ = write!(
-            rep_csv,
-            "{},{},{:.9},{:.3}",
-            i, role[i], fit_k.preds[i], fit_t.preds[i]
-        );
-        if let Some(row) = &exact_rows[i] {
-            for &v in row {
-                let _ = write!(rep_csv, ",{v:.9}");
+        for (i, v) in s.tt_perm.iter().enumerate() {
+            if i > 0 {
+                write!(buf, " ").map_err(|e| format!("write: {e}"))?;
             }
-        } else {
-            for _ in OUTPUTS {
-                rep_csv.push_str(",NA");
-            }
+            write!(buf, "{v}").map_err(|e| format!("write: {e}"))?;
         }
-        rep_csv.push('\n');
+        write!(buf, "]\",\"[").map_err(|e| format!("write: {e}"))?;
+        for (i, v) in s.tt_ranks.iter().enumerate() {
+            if i > 0 {
+                write!(buf, " ").map_err(|e| format!("write: {e}"))?;
+            }
+            write!(buf, "{v}").map_err(|e| format!("write: {e}"))?;
+        }
+        writeln!(
+            buf,
+            "]\",{:.3},{},{:.3e},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.4},{:.3},{:.3}",
+            s.tt_compression_ratio,
+            s.tt_accepted,
+            s.tt_eckart_young,
+            s.loo_rms_k_pcm,
+            s.loo_rms_tfuel_k,
+            s.pilot_k_std_pcm,
+            s.exact_k_std_pcm,
+            s.exact_t_f95_upper_k
+                .map_or_else(|| "NA".to_owned(), |v| format!("{v:.3}")),
+            s.wilks_bound_exact,
+            s.pilot_wall_s,
+            s.screen_wall_s,
+            s.verify_wall_s,
+            s.total_wall_s
+        )
+        .map_err(|e| format!("write atg_screen_summary.csv row: {e}"))?;
+        buf.flush()
+            .map_err(|e| format!("flush atg_screen_summary.csv: {e}"))?;
     }
-    fs::write(out_dir.join("atg_screen_replicas.csv"), rep_csv)
-        .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))
+
+    let mut rep_w = fs::File::create(out_dir.join("atg_screen_replicas.csv"))
+        .map(BufWriter::new)
+        .map_err(|e| format!("create atg_screen_replicas.csv: {e}"))?;
+    {
+        write!(
+            rep_w,
+            "replica,role,pred_k_hot,pred_t_fuel_peak_k,exact_k_hot,exact_t_fuel_peak_k"
+        )
+        .map_err(|e| format!("write atg_screen_replicas.csv hdr: {e}"))?;
+        for name in OUTPUTS.iter().skip(2) {
+            write!(rep_w, ",exact_{name}")
+                .map_err(|e| format!("write atg_screen_replicas.csv hdr: {e}"))?;
+        }
+        writeln!(rep_w).map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+        for i in 0..s.total_replicas {
+            write!(
+                rep_w,
+                "{},{},{:.9},{:.3}",
+                i, role[i], fit_k.preds[i], fit_t.preds[i]
+            )
+            .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+            if let Some(row) = &exact_rows[i] {
+                for &v in row {
+                    write!(rep_w, ",{v:.9}")
+                        .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+                }
+            } else {
+                for _ in OUTPUTS {
+                    write!(rep_w, ",NA")
+                        .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+                }
+            }
+            writeln!(rep_w).map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+        }
+        rep_w
+            .flush()
+            .map_err(|e| format!("flush atg_screen_replicas.csv: {e}"))?;
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------ //

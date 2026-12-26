@@ -2,6 +2,8 @@
 
 //! GPU kernel benchmarks, SHA-256 CPU-oracle verification, profiling, and report assets.
 
+// - modules section                                                                  - //
+
 #[cfg(feature = "cuda")]
 pub(crate) mod bench;
 pub(crate) mod oracle;

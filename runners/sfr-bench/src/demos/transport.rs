@@ -34,7 +34,7 @@ use crate::precision::{PrecisionTier, SimPrecision};
 /// Scalar flux `phi_0`, second angular moment `phi_2`, and derived flux gradient fields.
 type Sp3Fields = (Vec<f64>, Vec<f64>, Vec<f64>);
 
-// - functions section                                                                - //
+// - fixed source viz demo section                                                    - //
 /// Assembles and solves a 1-group fixed-source `SP3` problem on `mesh` using `backend`.
 fn solve_sp3_fixed_source(
     mesh: &dyn GeometryEngine,
@@ -402,8 +402,23 @@ pub(crate) fn demo_two_group_hexz_xs(regions: &[usize]) -> MacroXsField {
     let mut inv_vel = Vec::with_capacity(n_cells * ng);
     let mut sig_s0_cells = Vec::with_capacity(n_cells);
 
+    let s0_inner = std::sync::Arc::new(CsrMatrixF64 {
+        n_rows: 2,
+        n_cols: 2,
+        indptr: vec![0, 1, 3],
+        indices: vec![0, 0, 1],
+        values: vec![0.155, 0.018, 0.285],
+    });
+    let s0_outer = std::sync::Arc::new(CsrMatrixF64 {
+        n_rows: 2,
+        n_cols: 2,
+        indptr: vec![0, 1, 3],
+        indices: vec![0, 0, 1],
+        values: vec![0.175, 0.020, 0.330],
+    });
+
     for &reg in regions {
-        let (st, s00, s10, s11, dd0, dd2, nsf, ksf, beta) = match reg {
+        let (st, s00, s10, s11, dd0, dd2, nsf, ksf, beta, s0_mat) = match reg {
             0 => (
                 [0.18, 0.32],
                 0.155,
@@ -414,6 +429,7 @@ pub(crate) fn demo_two_group_hexz_xs(regions: &[usize]) -> MacroXsField {
                 [0.0085, 0.0155],
                 [2.0e-12, 3.8e-12],
                 0.0036,
+                &s0_inner,
             ),
             _ => (
                 [0.20, 0.35],
@@ -425,6 +441,7 @@ pub(crate) fn demo_two_group_hexz_xs(regions: &[usize]) -> MacroXsField {
                 [0.0020, 0.0032],
                 [4.5e-13, 7.2e-13],
                 0.0060,
+                &s0_outer,
             ),
         };
         sig_t.extend_from_slice(&st);
@@ -441,13 +458,7 @@ pub(crate) fn demo_two_group_hexz_xs(regions: &[usize]) -> MacroXsField {
         chi_d.extend_from_slice(&[0.70, 0.30]);
         beta_i.push(beta);
         inv_vel.extend_from_slice(&[5.0e-9, 5.0e-8]);
-        sig_s0_cells.push(std::sync::Arc::new(CsrMatrixF64 {
-            n_rows: 2,
-            n_cols: 2,
-            indptr: vec![0, 1, 3],
-            indices: vec![0, 0, 1],
-            values: vec![s00, s10, s11],
-        }));
+        sig_s0_cells.push(std::sync::Arc::clone(s0_mat));
     }
 
     MacroXsField::from_cell_arrays(
@@ -659,18 +670,17 @@ pub(crate) fn run_solve_eigen_demo_with_config(
         .iter()
         .map(|c| usize::from(!(c.q == 0 && c.r == 0)))
         .collect();
-    let bc = BoundaryCond::Vacuum;
     let base_2d = Hex2dMesh::new(
         &coords,
         &hex_regions,
         18.0,
         HexSubdivision::Tri(tri_k),
         None,
-        bc.clone(),
+        BoundaryCond::Vacuum,
     )
     .map_err(|e| format!("Hex2dMesh error: {e:?}"))?;
     let z_edges = uniform_edges(120.0, nz);
-    let mesh = HexZMesh::new(base_2d, z_edges.clone(), None, bc)
+    let mesh = HexZMesh::new(base_2d, z_edges, None, BoundaryCond::Vacuum)
         .map_err(|e| format!("HexZMesh error: {e:?}"))?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
 
@@ -720,7 +730,7 @@ pub(crate) fn run_solve_eigen_demo_with_config(
     let solve_dur = t0.elapsed();
 
     let fields = collect_eigen_cell_fields(&op, &norm_flux.0, &adj.flux.0);
-    export_eigen_demo_outputs(out_dir, &mesh, &z_edges, &fields, prec)?;
+    export_eigen_demo_outputs(out_dir, &mesh, mesh.z_edges(), &fields, prec)?;
 
     write_kinetics_csv(
         &out_dir.join("kinetics.csv"),
@@ -755,7 +765,7 @@ struct EigenCellFields {
     power_density: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - eigenvalue demo section                                                          - //
 fn collect_eigen_cell_fields(
     op: &MultiGroupOperator,
     norm_flux: &[f64],

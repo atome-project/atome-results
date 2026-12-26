@@ -41,7 +41,7 @@ use super::{DemoScale, uniform_edges, write_vtk_mesh};
 use crate::backend::ComputeBackend;
 use crate::precision::{PrecisionTier, SimPrecision};
 
-// - structures section                                                               - //
+// - nuclide spec structures section                                                  - //
 #[derive(Clone, Copy)]
 struct DemoThNucSpec {
     zai: u32,
@@ -55,7 +55,7 @@ struct DemoThNucSpec {
     capt_grid: [f64; 4],
 }
 
-// - functions section                                                                - //
+// - bundle builders section                                                          - //
 fn demo_th_rx_names() -> (Vec<String>, Vec<String>) {
     let rx_names = vec![
         "total".to_string(),
@@ -145,22 +145,22 @@ fn make_demo_th_nuclide(n_rx: usize, n_rx_ss: usize, spec: DemoThNucSpec) -> Nuc
         nu_prompt: vec![0.9965 * spec.nu[0], 0.9965 * spec.nu[1]],
         nu_delayed: vec![0.0035 * spec.nu[0], 0.0035 * spec.nu[1]],
         decay_branching: DecayBranching {
-            mode_id: vec![],
-            target_zais: vec![],
-            branching_ratios: vec![],
+            mode_id: Vec::new(),
+            target_zais: Vec::new(),
+            branching_ratios: Vec::new(),
         },
         transmutation_branching: TransmutationBranching {
-            rx_id: vec![],
-            target_zais: vec![],
-            isomeric_ratios: vec![],
+            rx_id: Vec::new(),
+            target_zais: Vec::new(),
+            isomeric_ratios: Vec::new(),
         },
         fission_yields: FissionYields {
-            incident_energies_ev: vec![],
-            product_zais: vec![],
-            indep_yields: vec![],
-            cum_yields: vec![],
-            sf_product_zais: vec![],
-            sf_yields: vec![],
+            incident_energies_ev: Vec::new(),
+            product_zais: Vec::new(),
+            indep_yields: Vec::new(),
+            cum_yields: Vec::new(),
+            sf_product_zais: Vec::new(),
+            sf_yields: Vec::new(),
         },
     }
 }
@@ -169,7 +169,7 @@ fn make_demo_th_nuclide(n_rx: usize, n_rx_ss: usize, spec: DemoThNucSpec) -> Nuc
     clippy::too_many_lines,
     reason = "synthetic TH demo bundle builder slightly exceeds 120 lines after 80-col wrapping"
 )]
-/// Builds the synthetic 2-group `M3` thermal-hydraulics `NuclearDataBundle` and ordered `ZAI` list.
+/// Builds the synthetic 2-group thermal-hydraulics `NuclearDataBundle` and ordered `ZAI` list.
 pub(crate) fn demo_th_bundle() -> Result<(NuclearDataBundle, Vec<u32>), String> {
     let temps = vec![600.0_f64, 1500.0];
     let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
@@ -326,7 +326,7 @@ type CellStateVecs = (Vec<Vec<f64>>, Vec<Vec<f64>>);
 /// Iteration snapshot `(k_eff, t_fuel_max_k, t_clad_max_k, t_na_out_k, rel_err)`.
 type IterSnap = (f64, f64, f64, f64, f64);
 
-// - structures section                                                               - //
+// - coupler context structures section                                               - //
 /// Shared mesh, EOS, XS, `TH`, mapper, expansion, and solver context for Anderson-Picard `TH` coupling.
 struct ThCouplerCtx<'a, 'b> {
     base_mesh: &'a RzMesh,
@@ -384,7 +384,7 @@ pub(crate) struct ThScaleSpec {
     pub(crate) show_cell_edges: bool,
 }
 
-// - functions section                                                                - //
+// - coupling solver helpers section                                                  - //
 /// Extracts `ThScaleSpec` directly from a `SimPrecision` tier configuration.
 fn th_scale_spec_from_prec(prec: &SimPrecision) -> ThScaleSpec {
     ThScaleSpec {
@@ -412,6 +412,7 @@ pub(crate) fn th_demo_scale_spec(scale: DemoScale) -> ThScaleSpec {
 /// 3-zone graded radial blanket inlet orifice loss coefficients (`K_orif`)
 /// matching Superphenix's inner-to-outer blanket flow grading
 /// (`9.2 -> 7.1 -> 2.9 kg/s/SA`, Garcia-Cervantes Table 8.1), smoothly generalized for `n_rb >= 3`.
+#[inline]
 pub(crate) fn rb_orifice_loss_k(rb_idx: usize, n_rb: usize) -> f64 {
     if n_rb <= 2 {
         if rb_idx == 0 { 280.0 } else { 1400.0 }
@@ -569,6 +570,7 @@ fn run_th_coupler(
     m_aa: usize,
 ) -> Result<(atome_th::CoupledSteadySolution, Vec<IterSnap>), String> {
     let mut work_mesh = ctx.base_mesh.clone();
+    let mut eps_z_buf = vec![0.0_f64; ctx.n_z];
     let mut iter_snaps: Vec<IterSnap> = Vec::new();
     let fine_th = ctx.n_z >= 20;
     let temp_tol = if fine_th {
@@ -630,7 +632,8 @@ fn run_th_coupler(
             )?;
 
             work_mesh.clone_from(ctx.base_mesh);
-            work_mesh.apply_expansion(strains.eps_r, &vec![strains.eps_z; ctx.n_z])?;
+            eps_z_buf.fill(strains.eps_z);
+            work_mesh.apply_expansion(strains.eps_r, &eps_z_buf)?;
 
             let (dens, temps) = build_th_cell_state(
                 ctx.regions,
@@ -658,9 +661,9 @@ fn run_th_coupler(
                 .borrow_mut()
                 .solve_eigen_rz_op(&op, ctx.neut, ctx.tol, guess)
                 .map_err(atome_th::ThError::NonConverged)?;
-            last_eig = Some((flux.clone(), keff));
             let phi = normalize_power(&op, &flux, ctx.p_th_w)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+            last_eig = Some((flux, keff));
             let q_cells = extract_th_q_cells(&op, &phi.0);
             let p_nodes = ctx
                 .mapper
@@ -892,22 +895,22 @@ fn write_th_channels_csv(
     )
     .map_err(|e| format!("write channels header: {e}"))?;
     for (c, &zone_name) in ch_zone_names.iter().enumerate() {
-        let sl = c * n_z..(c + 1) * n_z;
-        let p_mw: f64 = p_final_nodes[sl.clone()].iter().sum::<f64>() * 1.0e-6;
+        let (start, end) = (c * n_z, (c + 1) * n_z);
+        let p_mw: f64 = p_final_nodes[start..end].iter().sum::<f64>() * 1.0e-6;
         let t_out_c = th_final.t_na[c * n_z + n_z - 1].get();
-        let te_max = th_final.t_eff[sl.clone()]
+        let te_max = th_final.t_eff[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let tf_max = th_final.t_fuel_max[sl.clone()]
+        let tf_max = th_final.t_fuel_max[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let tc_max = th_final.t_clad_outer[sl.clone()]
+        let tc_max = th_final.t_clad_outer[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let mb = th_final.boiling_margin[sl]
+        let mb = th_final.boiling_margin[start..end]
             .iter()
             .map(|v| v.get())
             .fold(f64::INFINITY, f64::min);
@@ -1019,7 +1022,7 @@ fn export_th_summary_and_channels(
     )
 }
 
-// - structures section                                                               - //
+// - mesh structures section                                                          - //
 /// Cold `RZ` mesh plus its radial/axial edge arrays and region maps for the `TH` demo.
 pub(crate) struct ThDemoMesh {
     pub(crate) mesh: RzMesh,
@@ -1029,7 +1032,7 @@ pub(crate) struct ThDemoMesh {
     pub(crate) z_edges: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - mesh builders section                                                            - //
 pub(crate) fn build_th_demo_mesh_with_spec(
     spec: ThScaleSpec,
 ) -> Result<ThDemoMesh, String> {
@@ -1175,7 +1178,7 @@ fn decompose_th_feedbacks(
     })
 }
 
-// - structures section                                                               - //
+// - final state structures section                                                   - //
 struct ThFinalState {
     final_mesh: RzMesh,
     p_final_nodes: Vec<f64>,
@@ -1185,7 +1188,7 @@ struct ThFinalState {
     feedbacks: ThFeedbackDecomp,
 }
 
-// - functions section                                                                - //
+// - demo export and driver section                                                   - //
 fn finalize_th_demo_state(
     ctx: &ThCouplerCtx<'_, '_>,
     sol_aa: &atome_th::CoupledSteadySolution,
@@ -1268,7 +1271,7 @@ pub(crate) fn run_th_demo_with_config(
     let (ch_specs, ch_zone_names) =
         build_th_demo_channels_with_spec(&r_edges, &ring_regs, &dz_m, spec)?;
     let th_model =
-        MultiChannelThModel::try_new(ch_specs, vec![], ThModelConfig::verification())
+        MultiChannelThModel::try_new(ch_specs, Vec::new(), ThModelConfig::verification())
             .map_err(|e| format!("MultiChannelThModel: {e:?}"))?;
     let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
         .map_err(|e| format!("ThSpatialMapper: {e:?}"))?;

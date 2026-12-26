@@ -112,6 +112,20 @@ fn apply_atome_log_env(spec: &str, cfg: &mut LogConfig) {
 ///
 /// Returns an error message when a logging flag is missing its value or carries an
 /// unrecognized level/format token.
+/// # Examples
+///
+/// ```
+/// use atome_sfr_bench::logging::{LogFormat, parse_global_log_args};
+///
+/// let args: Vec<String> = ["--log-level", "warn", "--log-format=json", "spx-bench"]
+///     .into_iter()
+///     .map(str::to_owned)
+///     .collect();
+/// let (cfg, rest) = parse_global_log_args(&args).expect("valid log flags");
+/// assert_eq!(cfg.filter, "warn");
+/// assert_eq!(cfg.format, LogFormat::Json);
+/// assert_eq!(rest, vec!["spx-bench"]);
+/// ```
 pub fn parse_global_log_args(
     args: &[String],
 ) -> Result<(LogConfig, Vec<String>), String> {

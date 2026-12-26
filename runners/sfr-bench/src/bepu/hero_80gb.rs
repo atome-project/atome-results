@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Flagship `G4` (`> 80 GiB` VRAM) `M8c` steady-state `BEPU` coupled driver (`atome-cli bepu-hero`).
+//! Flagship `G4` (`> 80 GiB` VRAM) steady-state `BEPU` coupled driver (`atome-cli bepu-hero`).
 //!
 //! Runs 3D full-core `919`-SA `33`-group `SP3` streaming batched `1G-odCMFD` coupled to
 //! full-core Tier 2b GPU subchannel + pin `TDMA` (`RegimeA`: `Tri(1) x 40L`, `220,560` cells,
@@ -43,7 +43,7 @@ use rayon::prelude::*;
 
 use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::{
-    CoupledStart, SpxBepuOut, SpxCoupledOut, SpxNzSegs, SpxSolveCtx, bepu_out,
+    CoupledStart, SpxBepuOut, SpxNzSegs, SpxSolveCtx, bepu_out,
     build_builtin_spx_ecco33_bundle, build_spx_hex_z_mesh, load_spx_core_map,
     pack_spx_macro_xs, pack_spx_macro_xs_with_provider, resolve_spx_region_indices,
     run_spx_coupled_th_full, solve_spx_eig_state,
@@ -78,7 +78,7 @@ const GIB_F64: f64 = 1_073_741_824.0;
 const P_TH_CORE_W: f64 = 3.0e9;
 
 // - enumerations section                                                             - //
-/// Execution regime for the G4 flagship M8c simulation.
+/// Execution regime for the G4 flagship BEPU simulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum G4HeroRegime {
     /// `Tri(1) x 40L` (`220,560` cells) x `33G`, `32` lanes (`2` batches), full-core Tier 2b TH.
@@ -108,7 +108,7 @@ impl G4HeroRegime {
     }
 }
 
-// - structures section                                                               - //
+// - cli options structures section                                                   - //
 /// Parsed CLI options for `atome-cli bepu-hero`.
 #[derive(Clone, Debug)]
 pub(crate) struct G4HeroOpts {
@@ -184,7 +184,7 @@ pub(crate) struct G4HeroRegimeSummary {
     pub(crate) nominal: SpxBepuOut,
 }
 
-// - functions section                                                                - //
+// - cli parsing helpers section                                                      - //
 /// Consumes the argument following `flag` and advances `i` by two.
 fn next_arg<'a>(
     args: &'a [String],
@@ -215,7 +215,7 @@ fn parse_regimes(val: &str) -> Result<Vec<G4HeroRegime>, String> {
 ///
 /// # Errors
 /// Returns an explanatory usage error on missing `<out_dir>`, unknown flags, or invalid values.
-pub(crate) fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
+fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
     let out = args.get(2).ok_or_else(|| HERO_USAGE.to_owned())?;
     let mut opts = G4HeroOpts::new(Path::new(out), &SimPrecision::standard());
     let mut i = 3_usize;
@@ -351,7 +351,7 @@ fn regime_grid(
     }
 }
 
-// - structures section                                                               - //
+// - hero core structures section                                                     - //
 /// Shared geometry, baseline `TH` model, solver config, and nominal state reused by all replicas
 /// within one [`G4HeroRegime`].
 pub(super) struct G4HeroCore {
@@ -411,7 +411,7 @@ impl G4HeroCore {
     }
 }
 
-// - functions section                                                                - //
+// - hero core builders section                                                       - //
 /// Loads the nuclear-data bundle, builds the regime mesh and `TH` model, and solves the cold
 /// nominal coupled state for `regime`.
 pub(super) fn build_g4_hero_core(
@@ -508,6 +508,8 @@ pub(super) fn build_g4_hero_core(
         backend,
     )?;
     let nominal_out = bepu_out(&nom.out)?;
+    drop(op_iso);
+    drop(phi_iso);
     backend.release_sp3_cache();
 
     let replica_tol = EigenTol {
@@ -565,16 +567,15 @@ fn extract_ksf_node_g(
     Ok(ksf_node_g)
 }
 
-// - structures section                                                               - //
-/// Core-power normalization result: cell power densities `[W/cm^3]`, nodal powers `[W]`, and
-/// radially integrated assembly powers `[W]`.
+// - power normalization structures section                                           - //
+/// Core-power normalization result: nodal powers `[W]` and radially integrated assembly
+/// powers `[W]`.
 struct NormalizedPower {
-    q_cells: Vec<f64>,
     p_nodes_w: Vec<f64>,
     sa_power_w: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - power normalization helpers section                                              - //
 /// Normalizes an `SP3` flux vector to [`P_TH_CORE_W`] using compact nodal `ksf_node_g` and
 /// projects cell power densities onto the `TH` nodal grid.
 #[allow(
@@ -631,7 +632,6 @@ fn normalize_and_project_power(
         .map(|sa| p_nodes_w[sa * nz..(sa + 1) * nz].iter().sum())
         .collect();
     Ok(NormalizedPower {
-        q_cells: raw_q,
         p_nodes_w,
         sa_power_w,
     })
@@ -737,15 +737,37 @@ fn build_lane_xs_op(
     Ok((xs, op))
 }
 
-// - structures section                                                               - //
-/// Borrowed per-lane nuclear-data bundles, prebuilt XS providers, and nodal `TH` feedback
-/// vectors for one batch.
+// - lane state structures section                                                    - //
+/// Borrowed per-lane nuclear-data bundles, prebuilt XS providers, and flat nodal `TH` feedback
+/// vectors (`[lane * node_stride .. (lane + 1) * node_stride]`) for one batch.
 struct LaneStateVec<'a> {
     bundles: &'a [NuclearDataBundle],
     providers: &'a [BondarenkoXsProvider<'a>],
-    t_eff: &'a [Vec<f64>],
-    t_na: &'a [Vec<f64>],
-    rho_na: &'a [Vec<f64>],
+    t_eff: &'a [f64],
+    t_na: &'a [f64],
+    rho_na: &'a [f64],
+    node_stride: usize,
+}
+
+impl LaneStateVec<'_> {
+    // functions
+    #[inline]
+    fn t_eff_lane(&self, lane: usize) -> &[f64] {
+        let start = lane * self.node_stride;
+        &self.t_eff[start..start + self.node_stride]
+    }
+
+    #[inline]
+    fn t_na_lane(&self, lane: usize) -> &[f64] {
+        let start = lane * self.node_stride;
+        &self.t_na[start..start + self.node_stride]
+    }
+
+    #[inline]
+    fn rho_na_lane(&self, lane: usize) -> &[f64] {
+        let start = lane * self.node_stride;
+        &self.rho_na[start..start + self.node_stride]
+    }
 }
 
 /// Tracks GPU VRAM high-water marks `[bytes]` across batch setup, active solve, and teardown.
@@ -768,20 +790,23 @@ impl VramTracker {
         used
     }
 
+    #[inline]
     pub(super) fn total_gib(&self) -> f64 {
         usize_to_f64(self.total) / GIB_F64
     }
 
+    #[inline]
     pub(super) fn peak_gib(&self) -> f64 {
         usize_to_f64(self.peak) / GIB_F64
     }
 
+    #[inline]
     pub(super) fn peak_gb(&self) -> f64 {
         usize_to_f64(self.peak) / 1.0e9
     }
 }
 
-// - functions section                                                                - //
+// - streaming batched solver section                                                 - //
 /// Runs CPU streaming batched `1G-odCMFD` over `HostStreamingBackend` and populates per-lane
 /// compact `ksf_nodes_g` tables.
 #[allow(
@@ -805,9 +830,9 @@ fn solve_cmfd_batch_cpu(
             core,
             &lanes.bundles[orig_l],
             &lanes.providers[orig_l],
-            &lanes.t_eff[orig_l],
-            &lanes.t_na[orig_l],
-            &lanes.rho_na[orig_l],
+            lanes.t_eff_lane(orig_l),
+            lanes.t_na_lane(orig_l),
+            lanes.rho_na_lane(orig_l),
             PrecondKind::Ic0,
             false,
         )?;
@@ -886,9 +911,9 @@ fn solve_cmfd_batch_cuda(
                     core,
                     &lanes.bundles[orig_l],
                     &lanes.providers[orig_l],
-                    &lanes.t_eff[orig_l],
-                    &lanes.t_na[orig_l],
-                    &lanes.rho_na[orig_l],
+                    lanes.t_eff_lane(orig_l),
+                    lanes.t_na_lane(orig_l),
+                    lanes.rho_na_lane(orig_l),
                     PrecondKind::BlockJacobi,
                     use_compact,
                 )
@@ -939,9 +964,9 @@ fn solve_cmfd_batch_cuda(
                     core,
                     &lanes.bundles[orig_l],
                     &lanes.providers[orig_l],
-                    &lanes.t_eff[orig_l],
-                    &lanes.t_na[orig_l],
-                    &lanes.rho_na[orig_l],
+                    lanes.t_eff_lane(orig_l),
+                    lanes.t_na_lane(orig_l),
+                    lanes.rho_na_lane(orig_l),
                     PrecondKind::BlockJacobi,
                     false,
                 )
@@ -987,7 +1012,7 @@ fn solve_lane_th_tier1(
     let th = th_model
         .solve_steady_with_guess(&power.p_nodes_w, &core.bc, Some(prev_th))
         .map_err(|e| format!("tier1 th: {e:?}"))?;
-    let th_energy_bal_rel_err = steady_energy_balance_rel_error(&th, &power.p_nodes_w)
+    let _th_energy_bal_rel_err = steady_energy_balance_rel_error(&th, &power.p_nodes_w)
         .map_err(|e| format!("tier1 energy bal: {e:?}"))?;
     let n_hex = core.map.assemblies.len();
     let nz = core.mesh.nz();
@@ -1019,33 +1044,32 @@ fn solve_lane_th_tier1(
         &mask_mox,
     )
     .map_err(|e| format!("paired peak pins: {e:?}"))?;
-    let mdot_tot: f64 = th.mdot_ch.iter().map(|m| m.get()).sum();
-    let mdot_rb: f64 = core
-        .map
-        .assemblies
-        .iter()
-        .enumerate()
-        .filter(|&(_, sa)| sa.zone == AssemblyZone::RadialBlanket)
-        .map(|(c, _)| th.mdot_ch[c].get())
-        .sum();
     let t_na_out_max_k = (0..n_hex)
         .map(|c| th.t_na[c * nz + nz - 1].get())
         .fold(0.0_f64, f64::max);
-    let out = bepu_out(&SpxCoupledOut {
+    let min_boil_margin_k = th
+        .boiling_margin
+        .iter()
+        .map(|v| v.get())
+        .fold(f64::INFINITY, f64::min);
+    let peak_pin_w = recon.pin_powers_w.iter().copied().fold(0.0_f64, f64::max);
+    let solidus = atome_th::MoxFuelSpec::oxide_sfr_inner()
+        .solidus_temp()
+        .map_err(|e| format!("MOX solidus: {e:?}"))?
+        .get();
+    let out = SpxBepuOut {
+        melt_margin_k: solidus - pk.global_t_fuel_peak_k,
         k_hot,
-        q_w_cm3: power.q_cells.clone(),
-        sa_power_w: power.sa_power_w.clone(),
-        th: th.clone(),
-        th_energy_bal_rel_err,
-        rb_flow_frac_pct: 100.0 * mdot_rb / mdot_tot,
+        t_fuel_peak_k: pk.global_t_fuel_peak_k,
+        t_clad_inner_peak_k: pk.global_t_clad_inner_peak_k,
         t_na_out_max_k,
-        recon,
-        pk,
-    })?;
+        min_boil_margin_k,
+        peak_pin_w,
+    };
     Ok((th, out))
 }
 
-// - structures section                                                               - //
+// - tier 2b metadata structures section                                              - //
 /// Homogeneous Tier 2b subchannel specification paired with its core assembly indices.
 #[cfg(feature = "cuda")]
 struct Tier2bGroupMeta {
@@ -1053,7 +1077,7 @@ struct Tier2bGroupMeta {
     sa_indices: Vec<usize>,
 }
 
-// - functions section                                                                - //
+// - tier 2b spec builders section                                                    - //
 /// Builds the homogeneous `MOX` (271-pin) and radial blanket (91-pin) Tier 2b subchannel specs
 /// and core assembly index lists.
 #[cfg(feature = "cuda")]
@@ -1175,7 +1199,7 @@ fn auto_size_th_chunk_cores(
     ))
 }
 
-// - structures section                                                               - //
+// - tier 2b chunk structures section                                                 - //
 /// Packed host buffers for one replica chunk of a homogeneous Tier 2b GPU subchannel solve.
 #[cfg(feature = "cuda")]
 struct Tier2bChunkInputs {
@@ -1186,7 +1210,7 @@ struct Tier2bChunkInputs {
     peak_pin_core: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - tier 2b chunk drivers section                                                    - //
 /// Packs per-pin axial powers `[W]` directly in coalesced `[sa_slot][iz][pin]` device layout,
 /// assembly flows `[kg/s]`, inlet temperatures `[K]`, and closure scales for replicas `range`
 /// of one homogeneous SA group in parallel across assemblies.
@@ -1225,36 +1249,40 @@ fn pack_tier2b_chunk_inputs(
         .zip(cl_sa.par_iter_mut())
         .zip(sa_pk_pins.par_iter_mut())
         .enumerate()
-        .for_each(|(sa_slot, (((pwr_sa, m_slot), c_slot), pk_slot))| {
-            let local_k = sa_slot / n_sa_core;
-            let local_sa_idx = sa_slot % n_sa_core;
-            let k = start_k + local_k;
-            let orig_l = active_lanes[k];
-            let sa_idx = meta.sa_indices[local_sa_idx];
-            let factors = crate::pin_tilt::build_sa_pin_factors_from_bundle(
-                &core.map,
-                &bundles[orig_l],
-                &powers[k].sa_power_w,
-                sa_idx,
-                &meta.spec.graph,
-                qr_map,
-            );
-            let sa_ax = &powers[k].p_nodes_w[sa_idx * nz..(sa_idx + 1) * nz];
-            let mut pin_tots = vec![0.0_f64; n_pins];
-            for (iz, &pn) in sa_ax.iter().enumerate() {
-                let scale_iz = inv_pins * pn;
-                let row = &mut pwr_sa[iz * n_pins..(iz + 1) * n_pins];
-                for ((dst, &pf), ptot) in row.iter_mut().zip(&factors).zip(&mut pin_tots)
-                {
-                    let q = pf * scale_iz;
-                    *dst = q;
-                    *ptot += q;
+        .for_each_init(
+            || vec![0.0_f64; n_pins],
+            |pin_tots, (sa_slot, (((pwr_sa, m_slot), c_slot), pk_slot))| {
+                let local_k = sa_slot / n_sa_core;
+                let local_sa_idx = sa_slot % n_sa_core;
+                let k = start_k + local_k;
+                let orig_l = active_lanes[k];
+                let sa_idx = meta.sa_indices[local_sa_idx];
+                let factors = crate::pin_tilt::build_sa_pin_factors_from_bundle(
+                    &core.map,
+                    &bundles[orig_l],
+                    &powers[k].sa_power_w,
+                    sa_idx,
+                    &meta.spec.graph,
+                    qr_map,
+                );
+                let sa_ax = &powers[k].p_nodes_w[sa_idx * nz..(sa_idx + 1) * nz];
+                pin_tots.fill(0.0);
+                for (iz, &pn) in sa_ax.iter().enumerate() {
+                    let scale_iz = inv_pins * pn;
+                    let row = &mut pwr_sa[iz * n_pins..(iz + 1) * n_pins];
+                    for ((dst, &pf), ptot) in
+                        row.iter_mut().zip(&factors).zip(pin_tots.iter_mut())
+                    {
+                        let q = pf * scale_iz;
+                        *dst = q;
+                        *ptot += q;
+                    }
                 }
-            }
-            *pk_slot = pin_tots.into_iter().fold(0.0_f64, f64::max);
-            *m_slot = th_fields[k].mdot_ch[sa_idx].get();
-            *c_slot = closures[orig_l];
-        });
+                *pk_slot = pin_tots.iter().copied().fold(0.0_f64, f64::max);
+                *m_slot = th_fields[k].mdot_ch[sa_idx].get();
+                *c_slot = closures[orig_l];
+            },
+        );
 
     let peak_pin_core: Vec<f64> = (0..n_chunk)
         .map(|local_k| {
@@ -1511,15 +1539,8 @@ fn solve_batch_th_tier2b_gpu(
     Ok((th_next, outs, th_chunk_cores))
 }
 
-/// Maximum element-wise absolute difference between equal-length slices `a` and `b`.
-fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| (x - y).abs())
-        .fold(0.0_f64, f64::max)
-}
-
 /// Relative `L2` difference `||a - b||_2 / ||b||_2` (returns `0.0` when `||b||_2 == 0`).
+#[inline]
 fn rel_l2_diff(a: &[f64], b: &[f64]) -> f64 {
     let mut num = 0.0_f64;
     let mut den = 0.0_f64;
@@ -1579,7 +1600,7 @@ fn run_replica0_parity(
     Ok((k_batched - sol.solution.keff).abs())
 }
 
-// - structures section                                                               - //
+// - hero batch solver structures section                                             - //
 /// `BatchSolver` adapter executing Picard-coupled batched `1G-odCMFD` and `TH` across replica
 /// lanes while tracking VRAM and timing totals.
 pub(super) struct G4HeroBatchSolver<'a> {
@@ -1611,14 +1632,16 @@ struct BatchPrep {
 }
 
 /// Per-lane Picard iteration state, previous iterates, and convergence flags for one batch.
+/// Nodal arrays are stored flat in `[lane * n_nodes .. (lane + 1) * n_nodes]` layout.
 struct BatchPicardState {
-    t_eff: Vec<Vec<f64>>,
-    t_na: Vec<Vec<f64>>,
-    rho_na: Vec<Vec<f64>>,
+    n_nodes: usize,
+    t_eff: Vec<f64>,
+    t_na: Vec<f64>,
+    rho_na: Vec<f64>,
     th_fields: Vec<ThField>,
     prev_fluxes: Vec<FluxVec>,
     prev_ks: Vec<f64>,
-    prev_p_nodes: Vec<Vec<f64>>,
+    prev_p_nodes: Vec<f64>,
     final_outs: Vec<Option<SpxBepuOut>>,
     converged: Vec<bool>,
     r0_last_guess: Option<(FluxVec, f64)>,
@@ -1629,16 +1652,23 @@ impl BatchPicardState {
     /// Initializes all `b_len` lanes from `core`'s nominal coupled state.
     fn new(core: &G4HeroCore, b_len: usize) -> Self {
         let n_nodes = core.map.assemblies.len() * core.mesh.nz();
-        let nom_te: Vec<f64> = core.nominal_th.t_eff.iter().map(|v| v.get()).collect();
-        let nom_tn: Vec<f64> = core.nominal_th.t_na.iter().map(|v| v.get()).collect();
+        let mut t_eff = Vec::with_capacity(b_len * n_nodes);
+        let mut t_na = Vec::with_capacity(b_len * n_nodes);
+        let mut rho_na = Vec::with_capacity(b_len * n_nodes);
+        for _ in 0..b_len {
+            t_eff.extend(core.nominal_th.t_eff.iter().map(|v| v.get()));
+            t_na.extend(core.nominal_th.t_na.iter().map(|v| v.get()));
+            rho_na.extend_from_slice(&core.nominal_th.rho_na);
+        }
         Self {
-            t_eff: vec![nom_te; b_len],
-            t_na: vec![nom_tn; b_len],
-            rho_na: vec![core.nominal_th.rho_na.clone(); b_len],
+            n_nodes,
+            t_eff,
+            t_na,
+            rho_na,
             th_fields: vec![core.nominal_th.clone(); b_len],
             prev_fluxes: vec![core.nominal_flux.clone(); b_len],
             prev_ks: vec![core.nominal_k; b_len],
-            prev_p_nodes: vec![vec![0.0_f64; n_nodes]; b_len],
+            prev_p_nodes: vec![0.0_f64; b_len * n_nodes],
             final_outs: vec![None; b_len],
             converged: vec![false; b_len],
             r0_last_guess: None,
@@ -1655,28 +1685,40 @@ impl BatchPicardState {
         th_next: Vec<ThField>,
         outs: &[SpxBepuOut],
     ) -> bool {
+        let ns = self.n_nodes;
         for (local_l, (flux_l, th_l)) in proj.fluxes.into_iter().zip(th_next).enumerate()
         {
             let orig_l = active_lanes[local_l];
-            let te_new: Vec<f64> = th_l.t_eff.iter().map(|v| v.get()).collect();
-            let tn_new: Vec<f64> = th_l.t_na.iter().map(|v| v.get()).collect();
+            let base = orig_l * ns;
+            let end = base + ns;
             let dk = (proj.k_hots[local_l] - self.prev_ks[orig_l]).abs();
-            let dt_eff = max_abs_diff(&te_new, &self.t_eff[orig_l]);
-            let dt_na = max_abs_diff(&tn_new, &self.t_na[orig_l]);
+            let mut dt_eff = 0.0_f64;
+            for (dst, src) in self.t_eff[base..end].iter_mut().zip(&th_l.t_eff) {
+                let v = src.get();
+                dt_eff = dt_eff.max((v - *dst).abs());
+                *dst = v;
+            }
+            let mut dt_na = 0.0_f64;
+            for (dst, src) in self.t_na[base..end].iter_mut().zip(&th_l.t_na) {
+                let v = src.get();
+                dt_na = dt_na.max((v - *dst).abs());
+                *dst = v;
+            }
             let dp_rel = if iter == 0 {
                 1.0
             } else {
-                rel_l2_diff(&proj.powers[local_l].p_nodes_w, &self.prev_p_nodes[orig_l])
+                rel_l2_diff(
+                    &proj.powers[local_l].p_nodes_w,
+                    &self.prev_p_nodes[base..end],
+                )
             };
             self.converged[orig_l] =
                 dk < 1.0e-6 && dt_eff < 0.2 && dt_na < 0.1 && dp_rel < 1.0e-4;
-            self.t_eff[orig_l] = te_new;
-            self.t_na[orig_l] = tn_new;
-            self.rho_na[orig_l].clone_from(&th_l.rho_na);
+            self.rho_na[base..end].copy_from_slice(&th_l.rho_na);
             self.th_fields[orig_l] = th_l;
             self.prev_fluxes[orig_l] = flux_l;
             self.prev_ks[orig_l] = proj.k_hots[local_l];
-            self.prev_p_nodes[orig_l].clone_from(&proj.powers[local_l].p_nodes_w);
+            self.prev_p_nodes[base..end].copy_from_slice(&proj.powers[local_l].p_nodes_w);
             self.final_outs[orig_l] = Some(outs[local_l]);
         }
         self.converged.iter().all(|&c| c)
@@ -1909,6 +1951,7 @@ impl G4HeroBatchSolver<'_> {
                     t_eff: &st.t_eff,
                     t_na: &st.t_na,
                     rho_na: &st.rho_na,
+                    node_stride: st.n_nodes,
                 };
                 self.solve_cmfd_dispatch(
                     &lane_vecs,
@@ -1931,6 +1974,7 @@ impl G4HeroBatchSolver<'_> {
             }
 
             let proj = self.project_cmfd_solutions(first, sols, &ksf_nodes_g.borrow())?;
+            drop(ksf_nodes_g);
             let t_th = Instant::now();
             let (th_next, outs) = self.solve_th_dispatch(
                 &prep,
@@ -1969,10 +2013,11 @@ impl G4HeroBatchSolver<'_> {
             && first == 0
             && let Some((ref g_phi, g_k)) = st.r0_last_guess
         {
+            let ns = st.n_nodes;
             let abs_dk = run_replica0_parity(
                 self.core,
                 &prep.bundles[0],
-                (&st.t_eff[0], &st.t_na[0], &st.rho_na[0]),
+                (&st.t_eff[..ns], &st.t_na[..ns], &st.rho_na[..ns]),
                 (g_phi, g_k),
                 st.prev_ks[0],
                 self.backend,
@@ -1980,6 +2025,8 @@ impl G4HeroBatchSolver<'_> {
             self.parity_abs_dk = Some((st.prev_ks[0], st.prev_ks[0] - abs_dk, abs_dk));
             self.backend.release_sp3_cache();
         }
+        drop(providers);
+        drop(prep);
 
         let mut rows = Vec::with_capacity(b_len);
         for (l, opt) in st.final_outs.into_iter().enumerate() {
@@ -2024,7 +2071,7 @@ pub(super) struct EnsembleDesign {
     pub(super) closures: Vec<ClosureScales>,
 }
 
-// - functions section                                                                - //
+// - ensemble execution driver section                                                - //
 /// Samples nuclear-data edits (covariance or synthetic) and `TH` closure multipliers for
 /// `replicas` using `seed`.
 pub(super) fn prepare_ensemble_design(
@@ -2051,8 +2098,9 @@ pub(super) fn prepare_ensemble_design(
             .collect(),
         NdModel::Covariance(_) => Vec::new(),
     };
-    let n_cl = closure_params().len();
-    params.extend(closure_params());
+    let cl_params = closure_params();
+    let n_cl = cl_params.len();
+    params.extend(cl_params.iter().cloned());
     let design = Design::new(seed, replicas, params, Scheme::Random);
     let sampled = design.multipliers().map_err(|e| e.to_string())?;
     let phi_g = core.core_group_flux();
@@ -2070,7 +2118,7 @@ pub(super) fn prepare_ensemble_design(
             }
         })
         .collect();
-    names.extend(closure_params().iter().map(|p| p.name.clone()));
+    names.extend(cl_params.into_iter().map(|p| p.name));
     for (row, m) in inputs.iter_mut().zip(&sampled) {
         row.extend_from_slice(&m[n_synth..n_synth + n_cl]);
     }
@@ -2140,8 +2188,8 @@ pub(super) fn write_g4_hero_outputs(
     fs::write(out_dir.join("g4_hero_telemetry.csv"), telem)
         .map_err(|e| format!("write g4_hero_telemetry.csv: {e}"))?;
 
-    let mut rep = String::new();
-    let _ = writeln!(rep, "Atome M8c G4-Hero Simulation Report");
+    let mut rep = String::with_capacity(768);
+    let _ = writeln!(rep, "Atome BEPU G4-Hero Simulation Report");
     let _ = writeln!(rep, "regime: {}", s.regime.as_str());
     let _ = writeln!(
         rep,
@@ -2215,8 +2263,8 @@ pub(super) fn check_strict_g4_pre(
     Ok(0.0)
 }
 
-/// Solves a 1-lane coupled Tier 2b GPU nominal for Regime A (fixes Catch #3 nominal mismatch
-/// and directly benchmarks Feat 4 row 2: full-core coupled Tier 2b steady-state solve).
+/// Solves a 1-lane coupled Tier 2b GPU nominal for Regime A so both nominal and ensemble
+/// outputs share the same full-core coupled Tier 2b steady-state physics.
 pub(super) fn solve_regime_a_tier2b_nominal(
     core: &G4HeroCore,
     backend: &mut ComputeBackend,
@@ -2251,7 +2299,7 @@ pub(super) fn solve_regime_a_tier2b_nominal(
         melt_margin_k: r[6],
     };
     println!(
-        "[m8c_g4_hero] Regime A coupled Tier 2b nominal (Feat 4 row 2): k_hot={:.6} T_fuel,peak={:.1} K wall={:.2}s (neut={:.2}s, th={:.2}s, peak_vram={:.2} GiB)",
+        "[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot={:.6} T_fuel,peak={:.1} K wall={:.2}s (neut={:.2}s, th={:.2}s, peak_vram={:.2} GiB)",
         nom2b.k_hot,
         nom2b.t_fuel_peak_k,
         nom_wall,
@@ -2329,7 +2377,8 @@ fn run_single_regime(
             neutronics_s: 0.0,
             th_s: 0.0,
             parity_abs_dk: None,
-            capture_nodal_powers: Some(vec![Vec::new(); opts.replicas]),
+            capture_nodal_powers: (opts.replicas >= 2)
+                .then(|| vec![Vec::new(); opts.replicas]),
         };
         let mut run = run_ensemble(&design.names, design.inputs, &mut solver)
             .map_err(|e| e.to_string())?;
@@ -2375,12 +2424,14 @@ fn run_single_regime(
                     }
                 }
             }
+            drop(captured_powers);
             if let Ok(comp) = compress_flux_trajectory_atg(
                 &tensor,
                 &[n_bins, nz, n_r],
                 1.0e-4,
                 Some(23),
             ) {
+                drop(tensor);
                 fs::write(out_dir.join("nodal_power.atgtt"), comp.to_bytes())
                     .map_err(|e| format!("write nodal_power.atgtt: {e}"))?;
                 fs::write(
@@ -2442,7 +2493,7 @@ fn run_single_regime(
     Ok(summary)
 }
 
-/// Runs the G4 flagship M8c steady-state BEPU simulation on `backend` into `opts.out_dir`.
+/// Runs the G4 flagship steady-state BEPU simulation on `backend` into `opts.out_dir`.
 ///
 /// # Errors
 /// Returns an error if strict G4 hardware checks fail, setup fails, or solving fails.

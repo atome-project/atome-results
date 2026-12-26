@@ -100,7 +100,7 @@ fn demo_deplete_nuclide(
     }
 }
 
-/// Builds the synthetic 2-group `M2` depletion `NuclearDataBundle` (`U238`, `Pu239`, `Pu240`, `Na23`, `Fe56`).
+/// Builds the synthetic 2-group depletion `NuclearDataBundle` (`U238`, `Pu239`, `Pu240`).
 pub(crate) fn demo_deplete_bundle() -> Result<NuclearDataBundle, String> {
     let temps = vec![300.0_f64, 1200.0_f64];
     let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
@@ -220,11 +220,12 @@ pub(crate) fn pack_zone_macro_xs(
     temps: &[f64],
 ) -> Result<MacroXsField, String> {
     let mut by_reg = Vec::with_capacity(dens.len());
-    for z in 0..dens.len() {
-        let t = vec![temps[z]; chain.len()];
+    let mut t = vec![0.0_f64; chain.len()];
+    for (z, d_z) in dens.iter().enumerate() {
+        t.fill(temps[z]);
         by_reg.push(
             provider
-                .evaluate_cell_macro_xs(z, chain, &dens[z], &t, None)
+                .evaluate_cell_macro_xs(z, chain, d_z, &t, None)
                 .map_err(|e| format!("XS zone {z}: {e:?}"))?,
         );
     }
@@ -296,8 +297,8 @@ fn solve_deplete_state(
             .solve_eigen_rz(ctx.mesh, &xs, &op, ctx.neut, ctx.tol, guess)?;
         (k, f)
     };
-    *last_eig.borrow_mut() = Some((flux.clone(), keff));
     let phi = normalize_power(&op, &flux, p_th).map_err(|e| format!("power: {e:?}"))?;
+    *last_eig.borrow_mut() = Some((flux, keff));
     let mut zf = vec![vec![0.0_f64; 2]; 2];
     let mut cell_power = Vec::with_capacity(ctx.mesh.num_cells());
     for (c, (&r, &v)) in ctx
@@ -430,10 +431,14 @@ fn run_deplete_burnup_cycle(
         if step == 0 {
             out.k_boc = keff;
             out.br_boc = bm.br;
-            out.boc_power = Some(cell_power.clone());
+            if n_steps == 0 {
+                out.eoc_power = Some(cell_power.clone());
+            }
+            out.boc_power = Some(cell_power);
+        } else if step == n_steps {
+            out.eoc_power = Some(cell_power);
         }
         out.k_eoc = keff;
-        out.eoc_power = Some(cell_power);
         out.keff_pts.push((t_days, keff));
         out.ibg_pts.push((t_days, bm.ibg));
         out.ebg_pts.push((t_days, bm.ebg));

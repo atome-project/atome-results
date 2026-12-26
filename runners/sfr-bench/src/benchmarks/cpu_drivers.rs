@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! M10 Feat 2 full-scale 3D 33-group Superphénix CPU benchmark drivers:
+//! Full-scale 3D 33-group Superphénix CPU benchmark drivers:
 //!
 //! - `deplete-3d-bench`: 919-SA full-core 3D 33-group coupled `SP3` (FVM + 1G-CMFD or Trigonal-Z
 //!   NEM) + 919-channel `MultiChannelThModel` + `CE/LI` predictor-corrector `CRAM-16` depletion
@@ -15,6 +15,7 @@ use crate::spx_presets::{SpxCorePreset, build_spx_core_channels};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -113,6 +114,9 @@ const IDX_SM150: usize = 25;
 const IDX_FP_START: usize = 26;
 /// Minimum supported nuclide count in the stiff Bateman chain (actinides + `Xe`/`Sm` + 4 lumped FP slots).
 const MIN_DEPLETION_NUCLIDES: usize = 30;
+/// Upper bound on cached single-column transient `MacroXsField` entries to prevent unbounded
+/// retention across drifting temperature histories.
+const MAX_TRANSIENT_XS_CACHE: usize = 2_048;
 
 /// Mapping from each of the 8 [`ACTINIDE_ZAIS`] entries to its Bateman state index.
 const ACTINIDE_STATE_SLOTS: [usize; 8] = [
@@ -132,7 +136,7 @@ const ACTINIDE_FALLBACK_XS_B: [(f64, f64, f64); 8] = [
     (1.85, 0.27, 0.001),  // Am-241
 ];
 
-// - enumerations section                                                             - //
+// - depletion solver enum section                                                    - //
 /// Neutronics solver choice for `deplete-3d-bench`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Deplete3dSolver {
@@ -152,7 +156,7 @@ impl Deplete3dSolver {
     }
 }
 
-/// M10 Feat 2 Trigonal-Z NEM convergence tier (`--tol precision|basic`, `NEM_TOL=` in `make`).
+/// Trigonal-Z NEM convergence tier (`--tol precision|basic`, `NEM_TOL=` in `make`).
 ///
 /// Measured on the synthetic SPX `Tri(1)` x 18 steady state against a `1e-10` reference
 /// (2026-12-16): `Precision` reproduces k to all 9 printed digits and every cell power to
@@ -218,38 +222,38 @@ impl SolverTolTier {
     }
 }
 
-// - structures section                                                               - //
+// - depletion options section                                                        - //
 /// Runtime options for `deplete-3d-bench`.
 #[derive(Clone, Debug)]
 pub(crate) struct Deplete3dOpts {
     /// Optional external `NuclearDataBundle` directory (`None` uses built-in 33G ECCO33 bundle).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Superphénix core loading preset (`cmp`, `c1d`, or `nominal`).
-    pub preset: SpxCorePreset,
+    pub(crate) preset: SpxCorePreset,
     /// Lateral hex subdivision (`hex1` or `tri1`).
-    pub subdivision: HexSubdivision,
+    pub(crate) subdivision: HexSubdivision,
     /// Total axial layers (`18` canonical Superphénix default).
-    pub nz: usize,
+    pub(crate) nz: usize,
     /// Number of CE/LI predictor-corrector burnup steps (`20..=40`, default `20`).
-    pub n_steps: usize,
+    pub(crate) n_steps: usize,
     /// Total cycle irradiation length `[EFPD]` (default `300.0`).
-    pub total_efpd: f64,
+    pub(crate) total_efpd: f64,
     /// Explicit nuclide count in the stiff CRAM-16 Bateman chain (`150..=300`, default `200`).
-    pub n_nuclides: usize,
+    pub(crate) n_nuclides: usize,
     /// Neutronics solver backend (`fvm` or `nem`).
-    pub solver: Deplete3dSolver,
+    pub(crate) solver: Deplete3dSolver,
     /// Fuel and clad radial pin shells `(n_fuel, n_clad)`.
-    pub pin_shells: (usize, usize),
+    pub(crate) pin_shells: (usize, usize),
     /// Fast smoke mode flag (smaller mesh/steps when not overridden).
-    pub fast: bool,
+    pub(crate) fast: bool,
     /// NEM convergence tier (`--tol precision|basic`; the FVM solver keeps its own tolerances).
-    pub tol: SolverTolTier,
+    pub(crate) tol: SolverTolTier,
     /// Use CUDA GPU backend (`--backend gpu`; requires `--features cuda`).
-    pub use_gpu: bool,
+    pub(crate) use_gpu: bool,
     /// CUDA device ordinal (`--device N`, default `0`).
-    pub device: usize,
+    pub(crate) device: usize,
     /// NVRTC PTX disk cache directory (`--ptx-cache <dir>`).
-    pub ptx_cache: PathBuf,
+    pub(crate) ptx_cache: PathBuf,
 }
 
 impl Default for Deplete3dOpts {
@@ -278,58 +282,58 @@ impl Default for Deplete3dOpts {
 #[derive(Clone, Debug)]
 pub(crate) struct Deplete3dSummary {
     /// Library identifier from bundle manifest.
-    pub library_id: String,
+    pub(crate) library_id: String,
     /// Number of energy groups.
-    pub n_groups: usize,
+    pub(crate) n_groups: usize,
     /// Total 3D neutronics cells.
-    pub n_cells: usize,
+    pub(crate) n_cells: usize,
     /// Number of independently depleted fuel/blanket assembly zones.
-    pub n_zones: usize,
+    pub(crate) n_zones: usize,
     /// Number of nuclides per Bateman zone.
-    pub n_nuclides: usize,
+    pub(crate) n_nuclides: usize,
     /// Number of CE/LI burnup steps completed.
-    pub n_steps: usize,
+    pub(crate) n_steps: usize,
     /// Total 3D neutronics flux solves executed (`1 + 2 * n_steps`).
-    pub n_flux_solves: usize,
+    pub(crate) n_flux_solves: usize,
     /// BOC effective multiplication factor.
-    pub k_boc: f64,
+    pub(crate) k_boc: f64,
     /// EOC effective multiplication factor.
-    pub k_eoc: f64,
+    pub(crate) k_eoc: f64,
     /// Reactivity swing `(1/k_boc - 1/k_eoc) * 1e5` `[pcm]`.
-    pub drho_swing_pcm: f64,
+    pub(crate) drho_swing_pcm: f64,
     /// Core-average final discharge burnup `[GWd/tHM]`.
-    pub burnup_eoc_gwd_thm: f64,
+    pub(crate) burnup_eoc_gwd_thm: f64,
     /// Final breeding ratio (`Pu-239 + Pu-241` production / destruction).
-    pub br_eoc: f64,
+    pub(crate) br_eoc: f64,
     /// BOC fissile plutonium inventory (`Pu-239 + Pu-241`) `[kg]`.
-    pub fissile_pu_boc_kg: f64,
+    pub(crate) fissile_pu_boc_kg: f64,
     /// EOC fissile plutonium inventory (`Pu-239 + Pu-241`) `[kg]`.
-    pub fissile_pu_eoc_kg: f64,
+    pub(crate) fissile_pu_eoc_kg: f64,
     /// Peak fuel centerline temperature at EOC `[K]`.
-    pub t_fuel_max_eoc_k: f64,
+    pub(crate) t_fuel_max_eoc_k: f64,
     /// Peak cladding temperature at EOC `[K]`.
-    pub t_clad_max_eoc_k: f64,
+    pub(crate) t_clad_max_eoc_k: f64,
     /// Peak sodium outlet temperature at EOC `[K]`.
-    pub t_na_out_max_eoc_k: f64,
+    pub(crate) t_na_out_max_eoc_k: f64,
     /// Maximum relative heavy+FP atom-conservation error across all steps.
-    pub max_atom_bal_err: f64,
+    pub(crate) max_atom_bal_err: f64,
     /// Total end-to-end depletion wall time `[s]`.
-    pub wall_time_s: f64,
+    pub(crate) wall_time_s: f64,
     /// Cumulative XS packing wall time `[s]`.
-    pub xs_time_s: f64,
+    pub(crate) xs_time_s: f64,
     /// Cumulative 3D neutronics assembly + eigensolve wall time `[s]`.
-    pub neut_time_s: f64,
+    pub(crate) neut_time_s: f64,
     /// Cumulative 919-channel TH wall time `[s]`.
-    pub th_time_s: f64,
+    pub(crate) th_time_s: f64,
     /// Cumulative shielded micro-XS + Bateman + CRAM-16 wall time `[s]`.
-    pub cram_time_s: f64,
-    /// Feat 2 depletion speed gate (`wall_time_s <= 300 s`).
-    pub pass_gate: bool,
+    pub(crate) cram_time_s: f64,
+    /// Depletion speed gate (`wall_time_s <= 300 s`).
+    pub(crate) pass_gate: bool,
     /// Convergence tier label (see [`convergence_label`]).
-    pub convergence: String,
+    pub(crate) convergence: String,
 }
 
-// - enumerations section                                                             - //
+// - transient scenario enum section                                                  - //
 /// Transient scenario selection for `transient-3d-bench`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Transient3dScenario {
@@ -341,32 +345,32 @@ pub(crate) enum Transient3dScenario {
     Both,
 }
 
-// - structures section                                                               - //
+// - transient options section                                                        - //
 /// Runtime options for `transient-3d-bench`.
 #[derive(Clone, Debug)]
 pub(crate) struct Transient3dOpts {
     /// Optional external `NuclearDataBundle` directory (`None` uses built-in 33G ECCO33 bundle).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Superphénix core loading preset (`cmp`, `c1d`, or `nominal`).
-    pub preset: SpxCorePreset,
+    pub(crate) preset: SpxCorePreset,
     /// Lateral hex subdivision (`hex1` or `tri1`).
-    pub subdivision: HexSubdivision,
+    pub(crate) subdivision: HexSubdivision,
     /// Total axial layers (`18` canonical Superphénix default).
-    pub nz: usize,
+    pub(crate) nz: usize,
     /// Scenario selection (`crw`, `ulof`, or `both`).
-    pub scenario: Transient3dScenario,
+    pub(crate) scenario: Transient3dScenario,
     /// Physical transient duration `[s]` (default `100.0`).
-    pub t_end_s: f64,
+    pub(crate) t_end_s: f64,
     /// Fuel and clad radial pin shells `(n_fuel, n_clad)`.
-    pub pin_shells: (usize, usize),
+    pub(crate) pin_shells: (usize, usize),
     /// Fast smoke mode flag.
-    pub fast: bool,
+    pub(crate) fast: bool,
     /// Use CUDA GPU backend (`--backend gpu`; requires `--features cuda`).
-    pub use_gpu: bool,
+    pub(crate) use_gpu: bool,
     /// CUDA device ordinal (`--device N`, default `0`).
-    pub device: usize,
+    pub(crate) device: usize,
     /// NVRTC PTX disk cache directory (`--ptx-cache <dir>`).
-    pub ptx_cache: PathBuf,
+    pub(crate) ptx_cache: PathBuf,
 }
 
 impl Default for Transient3dOpts {
@@ -392,71 +396,71 @@ impl Default for Transient3dOpts {
 #[derive(Clone, Debug)]
 pub(crate) struct Transient3dScenarioSummary {
     /// Scenario label (`crw` or `ulof`).
-    pub scenario: String,
+    pub(crate) scenario: String,
     /// Physical simulated duration `[s]`.
-    pub t_end_s: f64,
+    pub(crate) t_end_s: f64,
     /// PCQM transient leg wall time `[s]` (excluding steady-state HFP initialization).
-    pub pcqm_wall_s: f64,
+    pub(crate) pcqm_wall_s: f64,
     /// Real-time factor `t_end_s / pcqm_wall_s` (`> 1.0` means faster than real time).
-    pub realtime_factor: f64,
+    pub(crate) realtime_factor: f64,
     /// Cumulative XS evaluation time inside the PCQM leg `[s]`.
-    pub xs_time_s: f64,
+    pub(crate) xs_time_s: f64,
     /// Number of XS field evaluations inside the PCQM leg.
-    pub xs_calls: u64,
+    pub(crate) xs_calls: u64,
     /// Accepted PCQM macro-steps.
-    pub n_steps: usize,
+    pub(crate) n_steps: usize,
     /// Rejected PCQM macro-steps.
-    pub n_rejections: usize,
+    pub(crate) n_rejections: usize,
     /// Total inner TH-neutronics Picard iterations.
-    pub total_picard_iters: usize,
+    pub(crate) total_picard_iters: usize,
     /// Total space-time GMRES/BiCGSTAB linear iterations.
-    pub total_krylov_iters: usize,
+    pub(crate) total_krylov_iters: usize,
     /// Peak relative thermal power `max(P(t) / P_0)`.
-    pub peak_power_rel: f64,
+    pub(crate) peak_power_rel: f64,
     /// Final relative thermal power `P(t_end) / P_0`.
-    pub final_power_rel: f64,
+    pub(crate) final_power_rel: f64,
     /// Peak reactivity inserted `[pcm]`.
-    pub peak_rho_pcm: f64,
+    pub(crate) peak_rho_pcm: f64,
     /// Final reactivity `[pcm]`.
-    pub final_rho_pcm: f64,
+    pub(crate) final_rho_pcm: f64,
     /// Peak fuel centerline temperature `[K]`.
-    pub peak_t_fuel_k: f64,
+    pub(crate) peak_t_fuel_k: f64,
     /// Peak cladding outer temperature `[K]`.
-    pub peak_t_clad_k: f64,
+    pub(crate) peak_t_clad_k: f64,
     /// Peak sodium outlet temperature `[K]`.
-    pub peak_t_na_out_k: f64,
+    pub(crate) peak_t_na_out_k: f64,
     /// Minimum sodium boiling margin across all channels and steps `[K]`.
-    pub min_boil_margin_k: f64,
+    pub(crate) min_boil_margin_k: f64,
     /// Effective delayed neutron fraction `beta_eff` `[pcm]` at HFP steady state.
-    pub beta_eff_pcm: f64,
+    pub(crate) beta_eff_pcm: f64,
     /// Prompt neutron generation time `Lambda` `[us]` at HFP steady state.
-    pub lambda_gen_us: f64,
+    pub(crate) lambda_gen_us: f64,
     /// Solver phase breakdown `[xs, asm, prec_build, cmfd_build, gmres_a, gmres_m, gmres_cmfd, prk, th]` `[s]`.
-    pub phase_secs: [f64; 9],
+    pub(crate) phase_secs: [f64; 9],
 }
 
 /// Overall output of `transient-3d-bench`.
 #[derive(Clone, Debug)]
 pub(crate) struct Transient3dBenchSummary {
     /// Library identifier from bundle manifest.
-    pub library_id: String,
+    pub(crate) library_id: String,
     /// Number of energy groups.
-    pub n_groups: usize,
+    pub(crate) n_groups: usize,
     /// Total 3D neutronics cells.
-    pub n_cells: usize,
+    pub(crate) n_cells: usize,
     /// Steady HFP + adjoint initialization wall time `[s]`.
-    pub init_wall_s: f64,
+    pub(crate) init_wall_s: f64,
     /// Initial HFP critical-reference eigenvalue `k_0`.
-    pub k0_hfp: f64,
+    pub(crate) k0_hfp: f64,
     /// Per-scenario transient summaries.
-    pub scenarios: Vec<Transient3dScenarioSummary>,
+    pub(crate) scenarios: Vec<Transient3dScenarioSummary>,
 }
 
 // ---------------------------------------------------------------------------
 // Shared Superphénix 3D Helpers
 // ---------------------------------------------------------------------------
 
-// - functions section                                                                - //
+// - cli and hardware helpers section                                                 - //
 /// Parses `--subdivision` labels (`hex1`, `tri1`, `tri2`) into `HexSubdivision`.
 /// Resolves the default NVRTC PTX disk cache directory (`ATOME_PTX_CACHE_DIR` or `export/ptx_cache`).
 fn default_ptx_cache_dir() -> PathBuf {
@@ -834,7 +838,7 @@ fn max_teff_diff_k(a: &ThField, b: &ThField) -> f64 {
 // Driver 1: Full-Core 3D 33G Coupled Depletion (`deplete-3d-bench`)
 // ---------------------------------------------------------------------------
 
-// - structures section                                                               - //
+// - bateman chain structures section                                                 - //
 /// Precomputed sparsity and decay constants for a stiff `n_nuclides` fast-spectrum Bateman chain.
 struct BatemanChainSpec {
     n_nuclides: usize,
@@ -867,7 +871,7 @@ struct ZoneActinideRates {
     phi_tot: f64,
 }
 
-// - functions section                                                                - //
+// - bateman chain builders section                                                   - //
 /// Constructs the `n_nuclides`-species Bateman chain specification and computes its shared AMD ordering.
 fn build_bateman_chain_spec(n_nuclides: usize) -> Result<BatemanChainSpec, String> {
     if n_nuclides < MIN_DEPLETION_NUCLIDES {
@@ -932,12 +936,17 @@ fn build_bateman_chain_spec(n_nuclides: usize) -> Result<BatemanChainSpec, Strin
     })
 }
 
-fn push_transition(rows: &mut [Vec<(usize, f64)>], src: usize, dst: usize, rate: f64) {
+fn push_transition(
+    triplets: &mut Vec<(usize, usize, f64)>,
+    src: usize,
+    dst: usize,
+    rate: f64,
+) {
     if rate <= 0.0 {
         return;
     }
-    rows[src].push((src, -rate));
-    rows[dst].push((src, rate));
+    triplets.push((src, src, -rate));
+    triplets.push((dst, src, rate));
 }
 
 #[allow(
@@ -949,23 +958,24 @@ fn build_zone_bateman_csr_raw(
     fp_params: &[(f64, f64, f64)],
     zr: &ZoneActinideRates,
 ) -> Result<CsrMatrixF64, String> {
-    let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::with_capacity(6); n_nuclides];
+    let mut triplets: Vec<(usize, usize, f64)> =
+        Vec::with_capacity(n_nuclides.saturating_mul(6));
     let ln2 = std::f64::consts::LN_2;
     let phi_b = zr.phi_tot * BARN_TO_CM2;
 
     // Helper for fission -> explicit Xe/Sm precursors + structured FP chains (conserves 2 FPs/fission
     // while removing 1 actinide atom).
-    let add_fission = |rows: &mut [Vec<(usize, f64)>], src: usize, rf: f64| {
+    let add_fission = |triplets: &mut Vec<(usize, usize, f64)>, src: usize, rf: f64| {
         if rf <= 0.0 {
             return;
         }
-        rows[src].push((src, -rf));
-        rows[IDX_TE135].push((src, 0.032 * rf));
-        rows[IDX_I135].push((src, 0.032 * rf));
-        rows[IDX_ND149].push((src, 0.013 * rf));
+        triplets.push((src, src, -rf));
+        triplets.push((IDX_TE135, src, 0.032 * rf));
+        triplets.push((IDX_I135, src, 0.032 * rf));
+        triplets.push((IDX_ND149, src, 0.013 * rf));
         for (k, &(_, _, y)) in fp_params.iter().enumerate() {
             if y > 0.0 {
-                rows[IDX_FP_START + k].push((src, y * rf));
+                triplets.push((IDX_FP_START + k, src, y * rf));
             }
         }
     };
@@ -980,118 +990,155 @@ fn build_zone_bateman_csr_raw(
     let (c_am241, f_am241, _) = zr.rates[7];
 
     // Uranium + Neptunium chains
-    push_transition(&mut rows, IDX_U235, IDX_U236, c_u235);
-    add_fission(&mut rows, IDX_U235, f_u235);
-    push_transition(&mut rows, IDX_U236, IDX_U237, 0.45 * phi_b);
-    add_fission(&mut rows, IDX_U236, 0.09 * phi_b);
-    push_transition(&mut rows, IDX_U237, IDX_NP237, ln2 / (6.75 * SEC_PER_DAY));
+    push_transition(&mut triplets, IDX_U235, IDX_U236, c_u235);
+    add_fission(&mut triplets, IDX_U235, f_u235);
+    push_transition(&mut triplets, IDX_U236, IDX_U237, 0.45 * phi_b);
+    add_fission(&mut triplets, IDX_U236, 0.09 * phi_b);
+    push_transition(
+        &mut triplets,
+        IDX_U237,
+        IDX_NP237,
+        ln2 / (6.75 * SEC_PER_DAY),
+    );
 
-    push_transition(&mut rows, IDX_U238, IDX_U239, c_u238);
-    push_transition(&mut rows, IDX_U238, IDX_U237, n2n_u238);
-    add_fission(&mut rows, IDX_U238, f_u238);
-    push_transition(&mut rows, IDX_U239, IDX_NP239, ln2 / (23.45 * 60.0));
-    push_transition(&mut rows, IDX_NP239, IDX_PU239, ln2 / (2.356 * SEC_PER_DAY));
-    push_transition(&mut rows, IDX_NP239, IDX_PU240, 1.2 * phi_b);
-    push_transition(&mut rows, IDX_NP237, IDX_PU238, 1.5 * phi_b);
-    add_fission(&mut rows, IDX_NP237, 0.30 * phi_b);
+    push_transition(&mut triplets, IDX_U238, IDX_U239, c_u238);
+    push_transition(&mut triplets, IDX_U238, IDX_U237, n2n_u238);
+    add_fission(&mut triplets, IDX_U238, f_u238);
+    push_transition(&mut triplets, IDX_U239, IDX_NP239, ln2 / (23.45 * 60.0));
+    push_transition(
+        &mut triplets,
+        IDX_NP239,
+        IDX_PU239,
+        ln2 / (2.356 * SEC_PER_DAY),
+    );
+    push_transition(&mut triplets, IDX_NP239, IDX_PU240, 1.2 * phi_b);
+    push_transition(&mut triplets, IDX_NP237, IDX_PU238, 1.5 * phi_b);
+    add_fission(&mut triplets, IDX_NP237, 0.30 * phi_b);
 
     // Plutonium chains
-    push_transition(&mut rows, IDX_PU238, IDX_PU239, c_pu238);
+    push_transition(&mut triplets, IDX_PU238, IDX_PU239, c_pu238);
     push_transition(
-        &mut rows,
+        &mut triplets,
         IDX_PU238,
         IDX_ACT_SINK,
         ln2 / (87.7 * 365.25 * SEC_PER_DAY),
     );
-    add_fission(&mut rows, IDX_PU238, f_pu238);
+    add_fission(&mut triplets, IDX_PU238, f_pu238);
 
-    push_transition(&mut rows, IDX_PU239, IDX_PU240, c_pu239);
-    push_transition(&mut rows, IDX_PU239, IDX_PU238, n2n_pu239);
-    add_fission(&mut rows, IDX_PU239, f_pu239);
+    push_transition(&mut triplets, IDX_PU239, IDX_PU240, c_pu239);
+    push_transition(&mut triplets, IDX_PU239, IDX_PU238, n2n_pu239);
+    add_fission(&mut triplets, IDX_PU239, f_pu239);
 
-    push_transition(&mut rows, IDX_PU240, IDX_PU241, c_pu240);
-    push_transition(&mut rows, IDX_PU240, IDX_PU239, n2n_pu240);
-    add_fission(&mut rows, IDX_PU240, f_pu240);
+    push_transition(&mut triplets, IDX_PU240, IDX_PU241, c_pu240);
+    push_transition(&mut triplets, IDX_PU240, IDX_PU239, n2n_pu240);
+    add_fission(&mut triplets, IDX_PU240, f_pu240);
 
-    push_transition(&mut rows, IDX_PU241, IDX_PU242, c_pu241);
+    push_transition(&mut triplets, IDX_PU241, IDX_PU242, c_pu241);
     push_transition(
-        &mut rows,
+        &mut triplets,
         IDX_PU241,
         IDX_AM241,
         ln2 / (14.35 * 365.25 * SEC_PER_DAY),
     );
-    add_fission(&mut rows, IDX_PU241, f_pu241);
+    add_fission(&mut triplets, IDX_PU241, f_pu241);
 
-    push_transition(&mut rows, IDX_PU242, IDX_AM243, c_pu242);
-    add_fission(&mut rows, IDX_PU242, f_pu242);
+    push_transition(&mut triplets, IDX_PU242, IDX_AM243, c_pu242);
+    add_fission(&mut triplets, IDX_PU242, f_pu242);
 
     // Minor actinides (Am-241, Am-242m, Am-243, Cm-242, Cm-244)
-    push_transition(&mut rows, IDX_AM241, IDX_CM242, 0.85 * c_am241);
-    push_transition(&mut rows, IDX_AM241, IDX_AM242M, 0.15 * c_am241);
+    push_transition(&mut triplets, IDX_AM241, IDX_CM242, 0.85 * c_am241);
+    push_transition(&mut triplets, IDX_AM241, IDX_AM242M, 0.15 * c_am241);
     push_transition(
-        &mut rows,
+        &mut triplets,
         IDX_AM241,
         IDX_NP237,
         ln2 / (432.2 * 365.25 * SEC_PER_DAY),
     );
-    add_fission(&mut rows, IDX_AM241, f_am241);
+    add_fission(&mut triplets, IDX_AM241, f_am241);
 
-    push_transition(&mut rows, IDX_AM242M, IDX_AM243, 0.60 * phi_b);
+    push_transition(&mut triplets, IDX_AM242M, IDX_AM243, 0.60 * phi_b);
     push_transition(
-        &mut rows,
+        &mut triplets,
         IDX_AM242M,
         IDX_CM242,
         ln2 / (141.0 * 365.25 * SEC_PER_DAY),
     );
-    add_fission(&mut rows, IDX_AM242M, 3.2 * phi_b);
+    add_fission(&mut triplets, IDX_AM242M, 3.2 * phi_b);
 
-    push_transition(&mut rows, IDX_AM243, IDX_CM244, 1.5 * phi_b);
-    add_fission(&mut rows, IDX_AM243, 0.20 * phi_b);
-
-    push_transition(&mut rows, IDX_CM242, IDX_PU238, ln2 / (162.8 * SEC_PER_DAY));
-    add_fission(&mut rows, IDX_CM242, 0.55 * phi_b);
+    push_transition(&mut triplets, IDX_AM243, IDX_CM244, 1.5 * phi_b);
+    add_fission(&mut triplets, IDX_AM243, 0.20 * phi_b);
 
     push_transition(
-        &mut rows,
+        &mut triplets,
+        IDX_CM242,
+        IDX_PU238,
+        ln2 / (162.8 * SEC_PER_DAY),
+    );
+    add_fission(&mut triplets, IDX_CM242, 0.55 * phi_b);
+
+    push_transition(
+        &mut triplets,
         IDX_CM244,
         IDX_PU240,
         ln2 / (18.1 * 365.25 * SEC_PER_DAY),
     );
-    push_transition(&mut rows, IDX_CM244, IDX_ACT_SINK, 0.70 * phi_b);
-    add_fission(&mut rows, IDX_CM244, 0.40 * phi_b);
+    push_transition(&mut triplets, IDX_CM244, IDX_ACT_SINK, 0.70 * phi_b);
+    add_fission(&mut triplets, IDX_CM244, 0.40 * phi_b);
 
     // Explicit Xe-135 & Sm-149 fission-product poison chains
-    push_transition(&mut rows, IDX_TE135, IDX_I135, ln2 / 19.0);
-    push_transition(&mut rows, IDX_I135, IDX_XE135, ln2 / (6.57 * 3_600.0));
+    push_transition(&mut triplets, IDX_TE135, IDX_I135, ln2 / 19.0);
+    push_transition(&mut triplets, IDX_I135, IDX_XE135, ln2 / (6.57 * 3_600.0));
     push_transition(
-        &mut rows,
+        &mut triplets,
         IDX_XE135,
         IDX_CS135,
         ln2 / (9.14 * 3_600.0) + 1.5 * phi_b,
     );
-    push_transition(&mut rows, IDX_ND149, IDX_PM149, ln2 / (1.73 * 3_600.0));
-    push_transition(&mut rows, IDX_PM149, IDX_SM149, ln2 / (53.08 * 3_600.0));
-    push_transition(&mut rows, IDX_SM149, IDX_SM150, 2.2 * phi_b);
+    push_transition(&mut triplets, IDX_ND149, IDX_PM149, ln2 / (1.73 * 3_600.0));
+    push_transition(&mut triplets, IDX_PM149, IDX_SM149, ln2 / (53.08 * 3_600.0));
+    push_transition(&mut triplets, IDX_SM149, IDX_SM150, 2.2 * phi_b);
 
     // Multi-step fast fission-product isobar chains (4 stages per chain)
     for (k, &(lam, sig_c, _)) in fp_params.iter().enumerate() {
         let idx = IDX_FP_START + k;
         let stage = k % 4;
         if stage < 3 && idx + 1 < n_nuclides {
-            push_transition(&mut rows, idx, idx + 1, lam + sig_c * phi_b);
+            push_transition(&mut triplets, idx, idx + 1, lam + sig_c * phi_b);
         }
     }
 
-    // Build canonical strictly-ascending CSR with explicit diagonal slot in every row.
+    // Ensure every row has an explicit diagonal slot and build CSR via flat counting-sort.
+    for r in 0..n_nuclides {
+        triplets.push((r, r, 0.0));
+    }
+    let mut row_counts = vec![0_usize; n_nuclides];
+    for &(r, _, _) in &triplets {
+        row_counts[r] += 1;
+    }
+    let mut row_offsets = Vec::with_capacity(n_nuclides + 1);
+    let mut acc = 0_usize;
+    row_offsets.push(0);
+    for &c in &row_counts {
+        acc += c;
+        row_offsets.push(acc);
+    }
+    let mut cursors = row_offsets[..n_nuclides].to_vec();
+    let mut flat = vec![(0_usize, 0.0_f64); triplets.len()];
+    for (r, c, v) in triplets {
+        let pos = cursors[r];
+        flat[pos] = (c, v);
+        cursors[r] = pos + 1;
+    }
+
     let mut indptr = Vec::with_capacity(n_nuclides + 1);
     let mut indices = Vec::with_capacity(n_nuclides * 5);
     let mut values = Vec::with_capacity(n_nuclides * 5);
-    for (r, row) in rows.iter_mut().enumerate() {
+    for r in 0..n_nuclides {
         let row_start = indices.len();
         indptr.push(usize_to_u32(row_start).map_err(|e| format!("csr indptr: {e:?}"))?);
-        row.push((r, 0.0));
-        row.sort_unstable_by_key(|&(col, _)| col);
-        for &(col, val) in row.iter() {
+        let slice = &mut flat[row_offsets[r]..row_offsets[r + 1]];
+        slice.sort_unstable_by_key(|&(col, _)| col);
+        for &(col, val) in slice.iter() {
             let col_u32 = usize_to_u32(col).map_err(|e| format!("csr col: {e:?}"))?;
             if indices.len() > row_start && indices.last().copied() == Some(col_u32) {
                 if let Some(last) = values.last_mut() {
@@ -1114,37 +1161,29 @@ fn build_zone_bateman_csr_raw(
     })
 }
 
-fn average_bateman_csrs(
-    a: &[CsrMatrixF64],
-    b: &[CsrMatrixF64],
-) -> Result<Vec<CsrMatrixF64>, String> {
-    if a.len() != b.len() {
+/// Averages predictor and corrector Bateman CSR matrices in place (`bos <- 0.5 * (bos + pred)`)
+/// so the midpoint step reuses `bos` sparsity and value buffers without allocating a third matrix set.
+fn average_bateman_csrs_in_place(
+    bos: &mut [CsrMatrixF64],
+    pred: &[CsrMatrixF64],
+) -> Result<(), String> {
+    if bos.len() != pred.len() {
         return Err("average_bateman_csrs length mismatch".to_string());
     }
-    a.par_iter()
-        .zip(b.par_iter())
-        .map(|(ma, mb)| {
+    bos.par_iter_mut()
+        .zip(pred.par_iter())
+        .try_for_each(|(ma, mb)| {
             if ma.indptr != mb.indptr || ma.indices != mb.indices {
                 return Err(
                     "Bateman CSR sparsity mismatch between predictor and corrector"
                         .to_string(),
                 );
             }
-            let values: Vec<f64> = ma
-                .values
-                .iter()
-                .zip(mb.values.iter())
-                .map(|(&va, &vb)| f64::midpoint(va, vb))
-                .collect();
-            Ok(CsrMatrixF64 {
-                n_rows: ma.n_rows,
-                n_cols: ma.n_cols,
-                indptr: ma.indptr.clone(),
-                indices: ma.indices.clone(),
-                values,
-            })
+            for (va, &vb) in ma.values.iter_mut().zip(mb.values.iter()) {
+                *va = f64::midpoint(*va, vb);
+            }
+            Ok(())
         })
-        .collect()
 }
 
 fn init_depletion_zones(
@@ -1161,7 +1200,7 @@ fn init_depletion_zones(
     let vols = mesh.cell_volumes();
     let zais = &bundle.manifest().nuclide_zais;
     let mut cell_to_zone: Vec<Option<usize>> = vec![None; mesh.num_cells()];
-    let mut zones = Vec::new();
+    let mut zones = Vec::with_capacity(map.assemblies.len());
 
     for (sa_idx, sa) in map.assemblies.iter().enumerate() {
         let (reg_idx, is_mox) = match sa.zone {
@@ -1171,8 +1210,8 @@ fn init_depletion_zones(
             _ => continue,
         };
         let z_idx = zones.len();
-        let mut cells = Vec::new();
-        let mut th_nodes = Vec::new();
+        let mut cells = Vec::with_capacity(ax_kinds.len() * cph);
+        let mut th_nodes = Vec::with_capacity(ax_kinds.len());
         let mut vol_sum = 0.0_f64;
         for (iz, &ak) in ax_kinds.iter().enumerate() {
             let include_layer = if is_mox {
@@ -1230,7 +1269,7 @@ fn extract_zone_actinides(n_state: &[f64]) -> [f64; 8] {
     std::array::from_fn(|k| n_state[ACTINIDE_STATE_SLOTS[k]].max(0.0))
 }
 
-// - types section                                                                    - //
+// - depletion types section                                                          - //
 /// Memoization key `(zone, region, t_eff_bits, t_na_bits, rho_na_bits)` for depleted column XS.
 type DepKey = (usize, usize, u64, u64, u64);
 /// Per-column state `(opt_zone, region, (t_eff_k, t_na_k, rho_na))`.
@@ -1240,7 +1279,7 @@ type CoupledSolveStepOut = (f64, FluxVec, (f64, f64, f64));
 /// Memoization key `(region, t_eff_bits, t_na_bits, rho_na_bits)` for non-depleted structural columns.
 type PureColKey = (usize, u64, u64, u64);
 
-// - functions section                                                                - //
+// - depletion xs packing section                                                     - //
 #[allow(
     clippy::too_many_arguments,
     reason = "packs 3D 33G MacroXsField from live depleted assembly inventories and live 919-channel TH state"
@@ -1515,7 +1554,7 @@ fn compute_depletion_inventory_metrics(
     (hm_mass_thm, fissile_pu_kg, br, total_atom_equiv)
 }
 
-// - structures section                                                               - //
+// - depletion cache structures section                                               - //
 /// Neutronics + TH warm-start cache held across burnup steps.
 struct Deplete3dSolveCache {
     pattern: MeshSparsityPattern,
@@ -1525,7 +1564,7 @@ struct Deplete3dSolveCache {
     th_cur: ThField,
 }
 
-// - functions section                                                                - //
+// - depletion 3d driver section                                                      - //
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -1633,7 +1672,7 @@ fn solve_deplete_3d_coupled_state(
         xs_s += t0.elapsed().as_secs_f64();
 
         let t1 = Instant::now();
-        let (k_sol, flux_raw) = match opts.solver {
+        let (k_sol, p_norm, q_cells) = match opts.solver {
             Deplete3dSolver::Fvm => {
                 #[cfg(feature = "cuda")]
                 let op = if matches!(backend, ComputeBackend::Cuda(_))
@@ -1669,8 +1708,20 @@ fn solve_deplete_3d_coupled_state(
                 let sol = backend.solve_eigen_cmfd(
                     mesh, &xs, &op, &eigen_cfg, &cmfd_cfg, &iter_tol, guess,
                 )?;
-                cache.fvm_warm = Some((sol.solution.flux.clone(), sol.solution.keff));
-                (sol.solution.keff, sol.solution.flux)
+                let neut_dt = t1.elapsed().as_secs_f64();
+                neut_s += neut_dt;
+                // Normalize power before moving the converged flux into the warm-start cache to
+                // avoid cloning the multi-megabyte 33-group flux vector on every burnup step.
+                let (p_norm, q_cells) = normalize_flux_and_cell_power(
+                    &xs,
+                    mesh.cell_volumes(),
+                    &sol.solution.flux,
+                    TransportMode::TransportSp3,
+                    SPX_POWER_W,
+                )?;
+                let k_val = sol.solution.keff;
+                cache.fvm_warm = Some((sol.solution.flux, k_val));
+                (k_val, p_norm, q_cells)
             }
             Deplete3dSolver::Nem => {
                 #[cfg(feature = "cuda")]
@@ -1714,19 +1765,18 @@ fn solve_deplete_3d_coupled_state(
                         None,
                     )
                     .map_err(|e| format!("deplete3d nem: {e:?}"))?;
+                neut_s += t1.elapsed().as_secs_f64();
                 cache.nem_warm = Some(warm);
-                (sol.keff, sol.flux)
+                let (p_norm, q_cells) = normalize_flux_and_cell_power(
+                    &xs,
+                    mesh.cell_volumes(),
+                    &sol.flux,
+                    TransportMode::TransportSp3,
+                    SPX_POWER_W,
+                )?;
+                (sol.keff, p_norm, q_cells)
             }
         };
-        neut_s += t1.elapsed().as_secs_f64();
-
-        let (p_norm, q_cells) = normalize_flux_and_cell_power(
-            &xs,
-            mesh.cell_volumes(),
-            &flux_raw,
-            TransportMode::TransportSp3,
-            SPX_POWER_W,
-        )?;
         keff = k_sol;
         phi_norm = p_norm;
 
@@ -1829,10 +1879,12 @@ pub(crate) fn run_deplete_3d_bench(
     };
 
     let chain = build_bateman_chain_spec(opts.n_nuclides)?;
-    let (zones, cell_to_zone) =
+    let (mut zones, cell_to_zone) =
         init_depletion_zones(map, &mesh, &ax_kinds, lut, &bundle, opts.n_nuclides)?;
-    let mut zone_states: Vec<Vec<f64>> =
-        zones.iter().map(|z| z.n_state.clone()).collect();
+    let mut zone_states: Vec<Vec<f64>> = zones
+        .iter_mut()
+        .map(|z| std::mem::take(&mut z.n_state))
+        .collect();
     let provider = BondarenkoXsProvider::new(&bundle)
         .without_sigma0_cache()
         .with_0d_fission_spectrum();
@@ -1890,14 +1942,23 @@ pub(crate) fn run_deplete_3d_bench(
     let (hm_boc_thm, fissile_pu_boc_kg, br_boc, atoms_boc) =
         compute_depletion_inventory_metrics(&zones, &zone_states, &rates_bos);
     let (tf0, tc0, tna0, bm0) = max_th_metrics(&cache.th_cur);
-    let mut hist_csv = String::from(
-        "step,efpd,burnup_gwd_thm,keff,dk_boc_pcm,br,fissile_pu_kg,hm_mass_thm,t_fuel_max_k,t_clad_max_k,t_na_out_max_k,min_boil_margin_k,step_wall_s,xs_s,neut_s,th_s,cram_s,atom_bal_err\n",
+    // Stream per-step telemetry directly to disk so long depletion histories do not grow a
+    // monolithic CSV string in memory alongside 33-group flux and Bateman buffers.
+    let mut hist_w = BufWriter::new(
+        fs::File::create(out_dir.join("deplete_3d_history.csv"))
+            .map_err(|e| format!("create deplete_3d_history.csv: {e}"))?,
     );
-    let _ = writeln!(
-        hist_csv,
+    writeln!(
+        hist_w,
+        "step,efpd,burnup_gwd_thm,keff,dk_boc_pcm,br,fissile_pu_kg,hm_mass_thm,t_fuel_max_k,t_clad_max_k,t_na_out_max_k,min_boil_margin_k,step_wall_s,xs_s,neut_s,th_s,cram_s,atom_bal_err"
+    )
+    .map_err(|e| format!("write deplete_3d_history.csv hdr: {e}"))?;
+    writeln!(
+        hist_w,
         "0,0.000,0.000000,{k_boc:.8},0.000,{br_boc:.6},{fissile_pu_boc_kg:.3},{hm_boc_thm:.4},{tf0:.2},{tc0:.2},{tna0:.2},{bm0:.2},{:.4},{xs0:.4},{neut0:.4},{th0:.4},0.0000,0.000e0",
         t_boc.elapsed().as_secs_f64()
-    );
+    )
+    .map_err(|e| format!("write deplete_3d_history.csv row0: {e}"))?;
 
     let dt_efpd = opts.total_efpd / usize_to_f64(opts.n_steps);
     let dt_s = dt_efpd * SEC_PER_DAY;
@@ -1933,6 +1994,8 @@ pub(crate) fn run_deplete_3d_bench(
         }
     };
     record_flux_step(&mut flux_traj, 0, &phi_bos);
+    // Drop the BOS full-core flux vector immediately once compressed into the trajectory buffer.
+    drop(phi_bos);
 
     for step in 1..=opts.n_steps {
         let t_step = Instant::now();
@@ -1991,9 +2054,14 @@ pub(crate) fn run_deplete_3d_bench(
             TransportMode::TransportSp3,
             &cache.th_cur,
         )?;
-        let mats_mid = average_bateman_csrs(&mats_bos, &mats_pred)?;
+        // Release predictor states, flux, and CSR matrices before launching the corrector CRAM-16
+        // solve so predictor and corrector allocations never overlap in peak RSS.
+        drop(pred_states);
+        drop(phi_pred);
+        average_bateman_csrs_in_place(&mut mats_bos, &mats_pred)?;
+        drop(mats_pred);
         zone_states = deplete_zones_backend(
-            &mats_mid,
+            &mats_bos,
             &zone_states,
             dt_s,
             cram_cfg,
@@ -2050,6 +2118,8 @@ pub(crate) fn run_deplete_3d_bench(
         rates_bos = rates_next;
         k_last = k_eoc;
         record_flux_step(&mut flux_traj, step, &phi_eoc);
+        // Release the EOC flux vector before entering the next depletion step.
+        drop(phi_eoc);
 
         let efpd = usize_to_f64(step) * dt_efpd;
         let bu_gwd_thm = power_gw * efpd / hm_boc_thm.max(1.0e-12);
@@ -2062,11 +2132,12 @@ pub(crate) fn run_deplete_3d_bench(
         let dk_pcm = (k_eoc - k_boc) * 1.0e5;
         let (tf, tc, tna, bm) = max_th_metrics(&cache.th_cur);
 
-        let _ = writeln!(
-            hist_csv,
+        writeln!(
+            hist_w,
             "{step},{efpd:.3},{bu_gwd_thm:.6},{k_eoc:.8},{dk_pcm:.3},{br:.6},{fpu_kg:.3},{hm_thm:.4},{tf:.2},{tc:.2},{tna:.2},{bm:.2},{:.4},{step_xs:.4},{step_neut:.4},{step_th:.4},{step_cram:.4},{atom_err:.3e}",
             t_step.elapsed().as_secs_f64()
-        );
+        )
+        .map_err(|e| format!("write deplete_3d_history.csv row {step}: {e}"))?;
     }
 
     let wall_dur = t_total.elapsed();
@@ -2096,8 +2167,8 @@ pub(crate) fn run_deplete_3d_bench(
 
     let conv_tier = convergence_label(opts);
     let mut report = format!(
-        "ATOME M10 Feat 2: 3D 33-Group Coupled Superphénix Depletion Benchmark\n\
-         ======================================================================\n\
+        "ATOME: 3D 33-Group Coupled Superphénix Depletion Benchmark\n\
+         ==========================================================\n\
          Library        : {library_id} ({ng}G)\n\
          Mesh / Zones   : {} cells ({n_hex} SA x {nz}L, {:?}), {} depleting zones, {} nuclides/zone (CRAM-16 CE/LI)\n\
          Solver / Steps : {} | {} steps ({n_flux_solves} full 3D flux+TH solves, 0 skipped) over {:.1} EFPD\n\
@@ -2107,7 +2178,7 @@ pub(crate) fn run_deplete_3d_bench(
          EOC TH Peaks   : T_fuel_max = {t_fuel_max_eoc_k:.1} K, T_clad_max = {t_clad_max_eoc_k:.1} K, T_Na_out_max = {t_na_out_max_eoc_k:.1} K\n\
          Atom Balance   : max rel err = {max_atom_bal_err:.3e}\n\
          Wall Time      : {wall_time_s:.2} s (XS={xs_total:.2}s, Neut={neut_total:.2}s, TH={th_total:.2}s, CRAM={cram_total:.2}s)\n\
-         Feat 2 Gate    : {} (target <= {gate_s:.1} s)\n",
+         Speed Gate     : {} (target <= {gate_s:.1} s)\n",
         mesh.num_cells(),
         opts.subdivision,
         zones.len(),
@@ -2118,8 +2189,10 @@ pub(crate) fn run_deplete_3d_bench(
         if pass_gate { "PASS" } else { "FAIL" }
     );
 
-    fs::write(out_dir.join("deplete_3d_history.csv"), hist_csv)
-        .map_err(|e| format!("write deplete_3d_history.csv: {e}"))?;
+    hist_w
+        .flush()
+        .map_err(|e| format!("flush deplete_3d_history.csv: {e}"))?;
+    drop(hist_w);
     fs::write(out_dir.join("deplete_3d_summary.csv"), sum_csv)
         .map_err(|e| format!("write deplete_3d_summary.csv: {e}"))?;
     // Insight 5: Archive pooled multigroup burnup flux trajectory in binary .atgtt format.
@@ -2291,7 +2364,7 @@ fn blend_one_cell_xs(a: &MacroXsField, b: &MacroXsField, eta: f64) -> MacroXsFie
 /// Cache key `(reg, t_eff_bits, t_na_bits, rho_na_bits, fuel_exp_bits)` for transient XS.
 type TransientXsCacheKey = (usize, u64, u64, u64, u64);
 
-// - structures section                                                               - //
+// - transient xs structures section                                                  - //
 /// Live 3D 33-group Superphénix cross-section provider with smooth partial-rod blending,
 /// Doppler & sodium-density feedback, and 3D thermal-expansion dilution.
 struct Spx3dTransientXs<'a> {
@@ -2320,6 +2393,17 @@ impl Spx3dTransientXs<'_> {
         let ns = self.xs_ns.load(Ordering::Relaxed);
         let calls = self.xs_calls.load(Ordering::Relaxed);
         (u64_to_f64(ns) * 1.0e-9, calls)
+    }
+
+    /// Drops and shrinks the cached single-column `MacroXsField` map between transient phases
+    /// (steady init, CRW, ULOF) so stale temperature keys do not accumulate in peak RSS.
+    fn clear_cache(&self) {
+        let mut guard = self
+            .xs_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.clear();
+        guard.shrink_to_fit();
     }
 }
 
@@ -2482,7 +2566,7 @@ impl CrossSectionProvider for Spx3dTransientXs<'_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (&idx, r) in missing_idx.iter().zip(computed) {
             let val = r.map_err(SolverErr::InvalidInput)?;
-            if cache_guard.len() < 65_536 {
+            if cache_guard.len() < MAX_TRANSIENT_XS_CACHE {
                 let (reg, th_st) = pure_states[idx];
                 cache_guard.insert(
                     (
@@ -2554,7 +2638,7 @@ struct SpxTransientSteadyInit {
     lambda_gen_us: f64,
 }
 
-// - functions section                                                                - //
+// - transient 3d driver section                                                      - //
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -2619,12 +2703,14 @@ fn solve_spx_transient_steady_init(
         ..AndersonPicardConfig::default()
     });
 
+    // Pre-allocate one reusable TH scratch field outside the Anderson-Picard closure so each
+    // outer coupling iteration overwrites temperatures in place without cloning `MultiChannelThField`.
+    let mut trial_th = th_init.clone();
     let mut coupler_th = th_init;
     let mut last_eig: Option<(FluxVec, f64)> = None;
     let dummy_dens: Vec<f64> = Vec::new();
     let coupled = aa
         .solve(&t_eff_init, &t_na_init, |t_e, t_n| {
-            let mut trial_th = coupler_th.clone();
             for i in 0..n_nodes {
                 trial_th.t_eff[i] = Kelvin::new(t_e[i]);
                 trial_th.t_na[i] = Kelvin::new(t_n[i]);
@@ -2647,9 +2733,10 @@ fn solve_spx_transient_steady_init(
             let sol = backend
                 .solve_eigen_cmfd(mesh, &xs, &op, &eigen_cfg, &cmfd_cfg, &tol, guess)
                 .map_err(atome_th::ThError::NonConverged)?;
-            last_eig = Some((sol.solution.flux.clone(), sol.solution.keff));
             let phi_p = normalize_power(&op, &sol.solution.flux, SPX_POWER_W)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+            let k_val = sol.solution.keff;
+            last_eig = Some((sol.solution.flux, k_val));
             let (qp, qd) = op
                 .cell_prompt_and_decay_power(&phi_p.0)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
@@ -2658,7 +2745,7 @@ fn solve_spx_transient_steady_init(
             let th_next =
                 th_model.solve_steady_with_guess(&pn, &bc0, Some(&coupler_th))?;
             coupler_th = th_next.clone();
-            Ok((sol.solution.keff, qc, th_next))
+            Ok((k_val, qc, th_next))
         })
         .map_err(|e| format!("transient steady Anderson-Picard: {e:?}"))?;
 
@@ -2819,13 +2906,22 @@ fn run_transient_3d_scenario(
     let solver = FvmTransientSolver::new(cfg).with_pattern(pattern.clone());
 
     let (tf0, tc0, tna0, bm0) = max_th_metrics(&state.th_field);
-    let mut hist_csv = String::from(
-        "step,t_s,dt_s,power_rel,rho_pcm,rho_dollars,t_fuel_max_k,t_clad_max_k,t_na_out_max_k,min_boil_margin_k,eps_z_pcm_str,eps_r_pcm_str,dz_cr_cm,picard_iters,krylov_iters,rejections,shape_err\n",
+    // Stream per-step telemetry directly to disk so long depletion histories do not grow a
+    // monolithic CSV string in memory alongside 33-group flux and Bateman buffers.
+    let mut hist_w = BufWriter::new(
+        fs::File::create(out_dir.join(format!("transient_3d_{scenario}_history.csv")))
+            .map_err(|e| format!("create transient_3d_{scenario}_history.csv: {e}"))?,
     );
-    let _ = writeln!(
-        hist_csv,
+    writeln!(
+        hist_w,
+        "step,t_s,dt_s,power_rel,rho_pcm,rho_dollars,t_fuel_max_k,t_clad_max_k,t_na_out_max_k,min_boil_margin_k,eps_z_pcm_str,eps_r_pcm_str,dz_cr_cm,picard_iters,krylov_iters,rejections,shape_err"
+    )
+    .map_err(|e| format!("write transient_3d_{scenario}_history.csv hdr: {e}"))?;
+    writeln!(
+        hist_w,
         "0,0.0000,0.0000,1.000000,0.000,0.0000,{tf0:.2},{tc0:.2},{tna0:.2},{bm0:.2},0.000,0.000,0.0000,0,0,0,0.000e0"
-    );
+    )
+    .map_err(|e| format!("write transient_3d_{scenario}_history.csv row0: {e}"))?;
 
     let mut peak_power_rel = 1.0_f64;
     let mut peak_rho_pcm = 0.0_f64;
@@ -2915,8 +3011,8 @@ fn run_transient_3d_scenario(
         peak_t_na_out_k = peak_t_na_out_k.max(tna);
         min_boil_margin_k = min_boil_margin_k.min(bm);
 
-        let _ = writeln!(
-            hist_csv,
+        writeln!(
+            hist_w,
             "{n_steps},{:.4},{:.4},{p_rel:.6},{rho_pcm:.3},{rho_dol:.4},{tf:.2},{tc:.2},{tna:.2},{bm:.2},{:.3},{:.3},{:.4},{},{},{},{:.3e}",
             state.t_s,
             stats.dt_used,
@@ -2927,7 +3023,8 @@ fn run_transient_3d_scenario(
             stats.krylov_iters,
             stats.rejections,
             stats.shape_err
-        );
+        )
+        .map_err(|e| format!("write transient_3d_{scenario}_history.csv row {n_steps}: {e}"))?;
     }
 
     let pcqm_wall_s = t_pcqm.elapsed().as_secs_f64();
@@ -2937,11 +3034,9 @@ fn run_transient_3d_scenario(
     let final_power_rel = state.power_w / state.power_w_0;
     let final_rho_pcm = state.prk_prev.rho * 1.0e5;
 
-    fs::write(
-        out_dir.join(format!("transient_3d_{scenario}_history.csv")),
-        hist_csv,
-    )
-    .map_err(|e| format!("write transient_3d_{scenario}_history.csv: {e}"))?;
+    hist_w
+        .flush()
+        .map_err(|e| format!("flush transient_3d_{scenario}_history.csv: {e}"))?;
 
     Ok(Transient3dScenarioSummary {
         scenario: scenario.to_string(),
@@ -3061,6 +3156,8 @@ pub(crate) fn run_transient_3d_bench(
         &mut backend,
     )?;
     let init_wall_s = t_init.elapsed().as_secs_f64();
+    // Flush cached steady-init XS entries before entering transient legs to keep peak RSS flat.
+    xs_prov.clear_cache();
 
     let scenario_list: Vec<&str> = match opts.scenario {
         Transient3dScenario::Crw => vec!["crw"],
@@ -3083,6 +3180,8 @@ pub(crate) fn run_transient_3d_bench(
             &steady,
             &mut backend,
         )?;
+        // Evict this scenario's temperature-indexed XS cache before starting the next transient leg.
+        xs_prov.clear_cache();
         scenarios.push(sum);
     }
 
@@ -3090,8 +3189,8 @@ pub(crate) fn run_transient_3d_bench(
         "library_id,preset,n_groups,n_cells,init_wall_s,k0_hfp,scenario,t_end_s,pcqm_wall_s,realtime_factor,xs_time_s,xs_calls,n_steps,n_rejections,total_picard_iters,total_krylov_iters,peak_power_rel,final_power_rel,peak_rho_pcm,final_rho_pcm,peak_t_fuel_k,peak_t_clad_k,peak_t_na_out_k,min_boil_margin_k,beta_eff_pcm,lambda_gen_us,gate_lt_realtime\n",
     );
     let mut report = format!(
-        "ATOME M10 Feat 2: 3D 33-Group Coupled Superphénix Transient Benchmark (PCQM + 1G-CMFD)\n\
-         ======================================================================================\n\
+        "ATOME: 3D 33-Group Coupled Superphénix Transient Benchmark (PCQM + 1G-CMFD)\n\
+         ==========================================================================\n\
          Library   : {library_id} ({ng}G)\n\
          Mesh      : {n_cells} cells ({n_hex} SA x {nz}L, {:?})\n\
          HFP Init  : k0 = {:.6}, beta_eff = {:.1} pcm, Lambda = {:.3} us ({init_wall_s:.2} s)\n",
@@ -3346,12 +3445,12 @@ fn convergence_label(opts: &Deplete3dOpts) -> String {
     }
 }
 
-/// Summary-line verdict of a Feat 2 speed gate.
+/// Summary-line verdict of a full-core benchmark speed gate.
 fn gate_label(pass: bool) -> &'static str {
     if pass { "PASS" } else { "FAIL" }
 }
 
-/// Exit status of a completed bench: success only when its Feat 2 speed gate passes, `3` when
+/// Exit status of a completed bench: success only when its speed gate passes, `3` when
 /// the run completed but missed the gate (so scripts cannot mistake a slow run for a pass).
 fn gate_exit_code(pass: bool) -> ExitCode {
     if pass {

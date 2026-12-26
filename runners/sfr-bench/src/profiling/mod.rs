@@ -45,7 +45,7 @@ pub(crate) mod kernels;
 #[cfg(feature = "macos-tools")]
 pub(crate) mod os;
 
-// - structures section                                                               - //
+// - profile row structures section                                                   - //
 
 /// One stage-level timing row for the printed table and CSV export (`time_ms` in `[ms]`).
 #[derive(Clone, Debug)]
@@ -60,12 +60,12 @@ pub(crate) struct ProfileRow {
     pub(crate) pcg_iters: u64,
 }
 
-// - types section                                                                    - //
+// - stage tuple types section                                                        - //
 
 /// Shorthand tuple `(stage, time_ms, calls, outer_iters, gmres_iters, pcg_iters)` before percentage calculation.
 type RawStageTuple = (&'static str, f64, u64, u64, u64, u64);
 
-// - structures section                                                               - //
+// - case detail structures section                                                   - //
 
 /// Detailed Krylov, eigenvalue, and thermal-hydraulics sub-timings collected for `--detail`.
 #[derive(Default)]
@@ -76,9 +76,10 @@ pub(crate) struct CaseDetail {
     pub(crate) th: Option<ThSteadyProfile>,
 }
 
-// - functions section                                                                - //
+// - profiling helpers section                                                        - //
 
 /// Computes `100 * part_ns / whole_ns`, returning `0.0` when `whole_ns == 0`.
+#[inline]
 fn pct_part(part_ns: u64, whole_ns: u64) -> f64 {
     if whole_ns == 0 {
         0.0
@@ -186,11 +187,13 @@ fn print_case_detail(d: &CaseDetail) {
 }
 
 /// Returns elapsed wall time since `t0` in milliseconds `[ms]`.
+#[inline]
 fn elapsed_ms(t0: Instant) -> f64 {
     t0.elapsed().as_secs_f64() * 1.0e3
 }
 
 /// Converts integer nanoseconds to milliseconds `[ms]`.
+#[inline]
 fn ns_to_ms(ns: u64) -> f64 {
     u64_to_f64(ns) * 1.0e-6
 }
@@ -307,7 +310,7 @@ fn profile_viz(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String
     let total_ms = elapsed_ms(t_total);
     let hz_other_ms = (hz_solve_ms - ns_to_ms(hz_k.total_ns())).max(0.0);
     let rz_other_ms = (rz_solve_ms - ns_to_ms(rz_k.total_ns())).max(0.0);
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(13);
     append_case_rows(
         &mut rows,
         "viz",
@@ -448,18 +451,22 @@ fn profile_eigen(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), Stri
         .iter()
         .map(|c| usize::from(!(c.q == 0 && c.r == 0)))
         .collect();
-    let bc = BoundaryCond::Vacuum;
     let base_2d = Hex2dMesh::new(
         &coords,
         &hex_regions,
         18.0,
         HexSubdivision::Tri(tri_k),
         None,
-        bc.clone(),
+        BoundaryCond::Vacuum,
     )
     .map_err(|e| format!("Hex2dMesh error: {e:?}"))?;
-    let mesh = HexZMesh::new(base_2d, uniform_edges(120.0, nz), None, bc)
-        .map_err(|e| format!("HexZMesh error: {e:?}"))?;
+    let mesh = HexZMesh::new(
+        base_2d,
+        uniform_edges(120.0, nz),
+        None,
+        BoundaryCond::Vacuum,
+    )
+    .map_err(|e| format!("HexZMesh error: {e:?}"))?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
     let mesh_xs_ms = elapsed_ms(t_mesh);
 
@@ -543,7 +550,7 @@ fn profile_eigen(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), Stri
     );
     stages.push(("normalize_and_kinetics", kin_ms, 1, 0, 0, 0));
 
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(stages.len() + 1);
     append_case_rows(&mut rows, "eigen", &stages, total_ms);
     let detail = CaseDetail {
         case_name: "eigen",
@@ -554,7 +561,7 @@ fn profile_eigen(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), Stri
     Ok((rows, detail))
 }
 
-// - structures section                                                               - //
+// - depletion accumulator structures section                                         - //
 
 /// Cumulative profiling counters and warm-start state across depletion flux evaluations.
 #[derive(Default)]
@@ -580,7 +587,7 @@ struct DepleteProfEnv<'a> {
     tol: &'a EigenTol,
 }
 
-// - functions section                                                                - //
+// - depletion profiling driver section                                               - //
 
 /// Packs Bondarenko XS, assembles `SP3`, warm-solves criticality, and averages normalized flux per zone.
 fn eval_deplete_flux_profiled(
@@ -608,10 +615,10 @@ fn eval_deplete_flux_profiled(
         .neut
         .solve_eigenvalue_profiled_with_guess(&op, env.tol, guess)?;
     acc.eig.add_assign(eig_p);
-    acc.last_eig = Some((sol.flux.clone(), sol.keff));
 
     let t_post = Instant::now();
     let phi = normalize_power(&op, &sol.flux, 1.0e9_f64)?;
+    acc.last_eig = Some((sol.flux, sol.keff));
     let mut zone_vols = [0.0_f64; 2];
     for (&r, &v) in env.mesh.cell_regions().iter().zip(env.mesh.cell_volumes()) {
         zone_vols[r] += v;
@@ -751,7 +758,7 @@ fn finalize_deplete_rows(
             0,
         ),
     ];
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(stages.len() + 1);
     append_case_rows(&mut rows, "deplete", &stages, total_ms);
     rows
 }
@@ -857,7 +864,7 @@ fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), St
     Ok((rows, detail))
 }
 
-// - structures section                                                               - //
+// - th accumulator structures section                                                - //
 
 /// Cumulative profiling counters and warm-start state across Anderson-Picard `TH` iterations.
 #[derive(Default)]
@@ -873,7 +880,7 @@ struct ThAcc {
     last_th: Option<atome_data::ThField>,
 }
 
-// - types section                                                                    - //
+// - th environment types section                                                     - //
 
 /// Borrowed mesh, XS, TH model, spatial mapper, expansion params, and boundary inputs for one `TH` profile run.
 type ThProfEnv<'a> = (
@@ -887,7 +894,7 @@ type ThProfEnv<'a> = (
     &'a CoreBoundaryInputs,
 );
 
-// - functions section                                                                - //
+// - th profiling driver section                                                      - //
 
 /// Converts accumulated `TH` coupling timings into `ProfileRow` entries with `"total"`.
 fn finalize_th_rows(a: &ThAcc, setup_ms: f64, total_ms: f64) -> Vec<ProfileRow> {
@@ -965,7 +972,7 @@ fn finalize_th_rows(a: &ThAcc, setup_ms: f64, total_ms: f64) -> Vec<ProfileRow> 
         ),
         ("th_channel_tdma", a.th_solve_ms, a.aa_iters, 0, 0, 0),
     ];
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(stages.len() + 1);
     append_case_rows(&mut rows, "th", &stages, total_ms);
     rows
 }
@@ -975,6 +982,7 @@ fn eval_th_prof_iter(
     env: ThProfEnv<'_>,
     temps_th: (&[f64], &[f64]),
     work_mesh: &mut RzMesh,
+    eps_z_buf: &mut [f64],
     acc: &mut ThAcc,
 ) -> Result<(f64, Vec<f64>, atome_data::ThField), atome_th::ThError> {
     let (base_data, pattern, provider, zais, th_model, mapper, exp_params, bc) = env;
@@ -1014,7 +1022,8 @@ fn eval_th_prof_iter(
     let strains =
         ExpansionStrains::evaluate(t_fuel_bar, t_out_bar, t_out_bar, &lag, exp_params)?;
     work_mesh.clone_from(&base_data.mesh);
-    work_mesh.apply_expansion(strains.eps_r, &vec![strains.eps_z; n_z])?;
+    eps_z_buf.fill(strains.eps_z);
+    work_mesh.apply_expansion(strains.eps_r, eps_z_buf)?;
     let (dens, temps) = build_th_cell_state(
         &base_data.regions,
         &t_eff_cells,
@@ -1045,11 +1054,11 @@ fn eval_th_prof_iter(
         .solve_eigenvalue_profiled_with_guess(&op, &tol, guess)
         .map_err(|e| atome_th::ThError::NonConverged(e.to_string()))?;
     acc.eig.add_assign(eig_p);
-    acc.last_eig = Some((eig.flux.clone(), eig.keff));
 
     let t_th = Instant::now();
     let phi = normalize_power(&op, &eig.flux, 1.0e9_f64)
         .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+    acc.last_eig = Some((eig.flux, eig.keff));
     let q_cells = extract_th_q_cells(&op, &phi.0);
     let p_nodes = mapper.neutronics_power_to_th(&q_cells, work_mesh.cell_volumes())?;
     let (th, th_p) =
@@ -1115,6 +1124,7 @@ fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String>
     let pattern = MeshSparsityPattern::build(&base_data.mesh)
         .map_err(|e| format!("pattern: {e:?}"))?;
     let mut work_mesh = base_data.mesh.clone();
+    let mut eps_z_buf = vec![0.0_f64; n_z];
     let init_t = vec![t_in_k; n_r * n_z];
     let env: ThProfEnv<'_> = (
         &base_data,
@@ -1129,7 +1139,13 @@ fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String>
     let _ = coupler
         .solve(&init_t, &init_t, |t_eff_th, t_na_th| {
             let mut a = acc.borrow_mut();
-            eval_th_prof_iter(env, (t_eff_th, t_na_th), &mut work_mesh, &mut a)
+            eval_th_prof_iter(
+                env,
+                (t_eff_th, t_na_th),
+                &mut work_mesh,
+                &mut eps_z_buf,
+                &mut a,
+            )
         })
         .map_err(|e| format!("profile_th coupler: {e:?}"))?;
 

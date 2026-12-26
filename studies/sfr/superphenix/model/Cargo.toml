@@ -11,6 +11,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+description = "Superphenix 919-SA SFR core study model consuming atome-sdk (sfr)"
 
 
 # - dependencies section                                                               - #

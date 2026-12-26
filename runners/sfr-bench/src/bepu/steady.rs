@@ -4,7 +4,7 @@
 //! the Superphénix hot-full-power state with perturbed nuclear data and thermal-hydraulic
 //! closures.
 //!
-//! A replica is the `M7a` coupled state of `spx-bench` (Anderson–Picard between the `SP3` core on
+//! A replica is the coupled state of `spx-bench` (Anderson–Picard between the `SP3` core on
 //! the bundle's Bondarenko cross sections, with Doppler and sodium feedback, and the Tier-1
 //! multi-channel `TH`), followed by the 117,493-pin reconstruction and the paired peak pins. The
 //! replicas run one after the other on the backend (the GPU for the neutronics on CUDA builds).
@@ -36,17 +36,18 @@ use atome_uq::{
     BatchSolver, CovarianceFactor, Design, EnsembleRun, Parameter, Scheme, UqError,
     run_ensemble,
 };
+use rayon::prelude::*;
 
 use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::{SpxBepuOut, SpxBepuSetup};
 use crate::precision::SimPrecision;
 
-// - constants section                                                                - //
+// - output constants section                                                         - //
 /// `MT` code of the prompt fission spectrum in the covariance tables (Service A convention).
-pub(crate) const MT_CHI: u32 = 1018;
+const MT_CHI: u32 = 1018;
 
 /// Replica outputs.
-pub(crate) const OUTPUTS: [&str; 7] = [
+pub(super) const OUTPUTS: [&str; 7] = [
     "k_hot",
     "t_fuel_peak_k",
     "t_clad_inner_peak_k",
@@ -56,10 +57,10 @@ pub(crate) const OUTPUTS: [&str; 7] = [
     "melt_margin_k",
 ];
 
-// - functions section                                                                - //
+// - closure parameter helpers section                                                - //
 /// The TH closure parameters and their relative standard deviations (usual SFR BEPU ranges:
 /// about ±10 % on the fuel conductivity and ±30 % on the gap conductance at two sigma).
-pub(crate) fn closure_params() -> Vec<Parameter> {
+pub(super) fn closure_params() -> Vec<Parameter> {
     vec![
         Parameter::new("fuel_conductivity", 0.05),
         Parameter::new("gap_conductance", 0.15),
@@ -68,10 +69,10 @@ pub(crate) fn closure_params() -> Vec<Parameter> {
     ]
 }
 
-// - constants section                                                                - //
+// - synthetic nuclide constants section                                              - //
 /// Synthetic energy-flat nuclear-data uncertainties (one relative standard deviation), used
 /// without a covariance bundle: `(label, ZAI, MT, sigma)`.
-pub(crate) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
+pub(super) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
     ("u238_capture", 922_380, 102, 0.03),
     ("u238_fission", 922_380, 18, 0.05),
     ("pu239_fission", 942_390, 18, 0.02),
@@ -86,13 +87,41 @@ pub(crate) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
     ("fe56_capture", 260_560, 102, 0.08),
 ];
 
-// - structures section                                                               - //
+// - nuclide edit structures section                                                  - //
 /// Per-group multipliers of one reaction of one nuclide.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct NdEdit {
-    pub(crate) zai: u32,
-    pub(crate) mt: u32,
-    pub(crate) mult: Vec<f64>,
+pub(super) struct NdEdit {
+    pub(super) zai: u32,
+    pub(super) mt: u32,
+    pub(super) mult: Vec<f64>,
+}
+
+/// Reusable per-group scratch buffers avoiding repeated heap allocations while applying
+/// reaction edits across all nuclides and regions of a perturbed bundle.
+struct NdScratch {
+    ones: Vec<f64>,
+    col_sum: Vec<f64>,
+    delta: Vec<f64>,
+    d_out: Vec<f64>,
+    diag: Vec<f64>,
+    off: Vec<f64>,
+    sig_inel: Vec<f64>,
+}
+
+impl NdScratch {
+    // constructors
+    /// Allocates group-length scratch buffers for a `g`-group bundle.
+    fn new(g: usize) -> Self {
+        Self {
+            ones: vec![1.0_f64; g],
+            col_sum: vec![0.0_f64; g],
+            delta: Vec::with_capacity(g),
+            d_out: vec![0.0_f64; g],
+            diag: vec![0.0_f64; g],
+            off: vec![0.0_f64; g],
+            sig_inel: Vec::with_capacity(g),
+        }
+    }
 }
 
 /// Rows of the bundle's `sigma_inf` reaction table, by name.
@@ -126,8 +155,9 @@ impl RxRows {
     }
 }
 
-// - functions section                                                                - //
+// - nuclide edit helpers section                                                     - //
 /// Adds `delta[g]` to row `row` of `sigma` (`[N_rx * G]`).
+#[inline]
 fn add_row(sigma: &mut [f64], row: Option<usize>, g: usize, delta: &[f64]) {
     if let Some(r) = row {
         for (v, d) in sigma[r * g..(r + 1) * g].iter_mut().zip(delta) {
@@ -141,7 +171,14 @@ fn add_row(sigma: &mut [f64], row: Option<usize>, g: usize, delta: &[f64]) {
     clippy::cognitive_complexity,
     reason = "dispatches capture/fission vs n2n NJOY GROUPR closure edits per MT number"
 )]
-fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f64]) {
+fn apply_edit(
+    nd: &mut NuclideData,
+    rows: &RxRows,
+    g: usize,
+    mt: u32,
+    mult: &[f64],
+    scratch: &mut NdScratch,
+) {
     let m = |k: usize| mult.get(k).copied().unwrap_or(1.0);
     match mt {
         102 | 18 => {
@@ -151,13 +188,19 @@ fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f6
                 rows.fission
             };
             let Some(r) = row else { return };
-            let delta: Vec<f64> = (0..g)
-                .map(|k| nd.sigma_inf[r * g + k] * (m(k) - 1.0))
-                .collect();
-            add_row(&mut nd.sigma_inf, Some(r), g, &delta);
-            add_row(&mut nd.sigma_inf, rows.total, g, &delta);
-            add_row(&mut nd.sigma_inf, rows.dest, g, &delta);
-            add_row(&mut nd.sigma_inf, rows.absorption, g, &delta);
+            for k in 0..g {
+                let d = nd.sigma_inf[r * g + k] * (m(k) - 1.0);
+                nd.sigma_inf[r * g + k] += d;
+                if let Some(rt) = rows.total {
+                    nd.sigma_inf[rt * g + k] += d;
+                }
+                if let Some(rd) = rows.dest {
+                    nd.sigma_inf[rd * g + k] += d;
+                }
+                if let Some(ra) = rows.absorption {
+                    nd.sigma_inf[ra * g + k] += d;
+                }
+            }
             if mt == 18
                 && let Some(nf) = rows.nu_fission
             {
@@ -168,37 +211,42 @@ fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f6
         }
         16 => {
             let Some(r) = rows.n2n else { return };
-            let mut col_sum = vec![0.0_f64; g];
+            scratch.col_sum.fill(0.0);
             for (&col, &val) in
                 nd.scatter_l[0].indices.iter().zip(&nd.scatter_l[0].values)
             {
                 let src = usize::try_from(col).unwrap_or(usize::MAX);
                 if src < g {
-                    col_sum[src] += val;
+                    scratch.col_sum[src] += val;
                 }
             }
-            let delta: Vec<f64> = (0..g)
-                .map(|k| (nd.sigma_inf[r * g + k] * (m(k) - 1.0)).max(-0.5 * col_sum[k]))
-                .collect();
-            add_row(&mut nd.sigma_inf, Some(r), g, &delta);
-            add_row(&mut nd.sigma_inf, rows.total, g, &delta);
-            add_row(&mut nd.sigma_inf, rows.dest, g, &delta);
+            scratch.delta.clear();
+            for k in 0..g {
+                scratch.delta.push(
+                    (nd.sigma_inf[r * g + k] * (m(k) - 1.0))
+                        .max(-0.5 * scratch.col_sum[k]),
+                );
+            }
+            add_row(&mut nd.sigma_inf, Some(r), g, &scratch.delta);
+            add_row(&mut nd.sigma_inf, rows.total, g, &scratch.delta);
+            add_row(&mut nd.sigma_inf, rows.dest, g, &scratch.delta);
             // NJOY GROUPR closure: P0 column sum equals sig_t - sig_a + sig_n2n + 2*sig_n3n;
             // changing n2n by delta[k] moves both sig_t and sig_n2n, shifting the sum by 2*delta[k].
             let s0 = &mut nd.scatter_l[0];
             for (idx, &col) in s0.indices.iter().enumerate() {
                 let src = usize::try_from(col).unwrap_or(usize::MAX);
-                if src < g && delta[src] != 0.0 && col_sum[src] > 0.0 {
-                    s0.values[idx] *= (col_sum[src] + 2.0 * delta[src]) / col_sum[src];
+                if src < g && scratch.delta[src] != 0.0 && scratch.col_sum[src] > 0.0 {
+                    s0.values[idx] *= (scratch.col_sum[src] + 2.0 * scratch.delta[src])
+                        / scratch.col_sum[src];
                 }
             }
             for k in 0..g {
-                if delta[k] > 0.0 && col_sum[k] == 0.0 {
+                if scratch.delta[k] > 0.0 && scratch.col_sum[k] == 0.0 {
                     let start = usize::try_from(s0.indptr[k]).unwrap_or(0);
                     let end = usize::try_from(s0.indptr[k + 1]).unwrap_or(start);
                     for idx in start..end {
                         if usize::try_from(s0.indices[idx]).unwrap_or(usize::MAX) == k {
-                            s0.values[idx] += 2.0 * delta[k];
+                            s0.values[idx] += 2.0 * scratch.delta[k];
                         }
                     }
                 }
@@ -219,7 +267,7 @@ fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f6
         }
         2 | 4 => {
             // Scattering matrices: row = destination group, column = source group.
-            let mut d_out = vec![0.0_f64; g];
+            scratch.d_out.fill(0.0);
             for (l, s) in nd.scatter_l.iter_mut().enumerate() {
                 for (idx, &col) in s.indices.iter().enumerate() {
                     let src = usize::try_from(col).unwrap_or(usize::MAX);
@@ -229,11 +277,11 @@ fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f6
                     let old = s.values[idx];
                     s.values[idx] = old * m(src);
                     if l == 0 {
-                        d_out[src] += old * (m(src) - 1.0);
+                        scratch.d_out[src] += old * (m(src) - 1.0);
                     }
                 }
             }
-            add_row(&mut nd.sigma_inf, rows.total, g, &d_out);
+            add_row(&mut nd.sigma_inf, rows.total, g, &scratch.d_out);
         }
         MT_CHI => {
             let before: f64 = nd.chi_prompt.iter().sum();
@@ -249,10 +297,15 @@ fn apply_edit(nd: &mut NuclideData, rows: &RxRows, g: usize, mt: u32, mult: &[f6
     }
 }
 
-/// Computes `(s0_diag[src], col_offdiag[src])` from the P0 scattering CSR matrix.
-fn scatter_p0_diag_and_offdiag(nd: &NuclideData, g: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut diag = vec![0.0_f64; g];
-    let mut off = vec![0.0_f64; g];
+/// Fills `diag[src]` and `off[src]` from the P0 scattering CSR matrix.
+fn fill_scatter_p0_diag_and_offdiag(
+    nd: &NuclideData,
+    g: usize,
+    diag: &mut [f64],
+    off: &mut [f64],
+) {
+    diag.fill(0.0);
+    off.fill(0.0);
     let s0 = &nd.scatter_l[0];
     for dst in 0..g {
         let start = usize::try_from(s0.indptr[dst]).unwrap_or(0);
@@ -269,6 +322,13 @@ fn scatter_p0_diag_and_offdiag(nd: &NuclideData, g: usize) -> (Vec<f64>, Vec<f64
             }
         }
     }
+}
+
+/// Computes `(s0_diag[src], col_offdiag[src])` from the P0 scattering CSR matrix.
+fn scatter_p0_diag_and_offdiag(nd: &NuclideData, g: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut diag = vec![0.0_f64; g];
+    let mut off = vec![0.0_f64; g];
+    fill_scatter_p0_diag_and_offdiag(nd, g, &mut diag, &mut off);
     (diag, off)
 }
 
@@ -281,11 +341,18 @@ fn apply_scatter_el_inel(
     g: usize,
     m2: &[f64],
     m4: &[f64],
+    scratch: &mut NdScratch,
 ) {
-    let (s0_diag, col_offdiag) = scatter_p0_diag_and_offdiag(nd, g);
-    let sig_inel: Vec<f64> = (0..g)
-        .map(|src| rows.inelastic.map_or(0.0, |r| nd.sigma_inf[r * g + src]))
-        .collect();
+    fill_scatter_p0_diag_and_offdiag(nd, g, &mut scratch.diag, &mut scratch.off);
+    scratch.sig_inel.clear();
+    for src in 0..g {
+        scratch
+            .sig_inel
+            .push(rows.inelastic.map_or(0.0, |r| nd.sigma_inf[r * g + src]));
+    }
+    let s0_diag = &scratch.diag;
+    let col_offdiag = &scratch.off;
+    let sig_inel = &scratch.sig_inel;
     let inel_frac = |dst: usize, src: usize| -> f64 {
         if dst == src {
             let rem_inel = (sig_inel[src] - col_offdiag[src]).max(0.0);
@@ -300,7 +367,7 @@ fn apply_scatter_el_inel(
             0.0
         }
     };
-    let mut d_out = vec![0.0_f64; g];
+    scratch.d_out.fill(0.0);
     for (l, s) in nd.scatter_l.iter_mut().enumerate() {
         for dst in 0..g {
             let start = usize::try_from(s.indptr[dst]).unwrap_or(0);
@@ -317,12 +384,12 @@ fn apply_scatter_el_inel(
                 let old = s.values[idx];
                 s.values[idx] = old * eff;
                 if l == 0 {
-                    d_out[src] += old * (eff - 1.0);
+                    scratch.d_out[src] += old * (eff - 1.0);
                 }
             }
         }
     }
-    add_row(&mut nd.sigma_inf, rows.total, g, &d_out);
+    add_row(&mut nd.sigma_inf, rows.total, g, &scratch.d_out);
     if let Some(r_in) = rows.inelastic {
         for src in 0..g {
             nd.sigma_inf[r_in * g + src] *= m4.get(src).copied().unwrap_or(1.0);
@@ -338,8 +405,8 @@ fn apply_edits_to_nuclides(
     rows: &RxRows,
     g: usize,
     edits: &[NdEdit],
+    scratch: &mut NdScratch,
 ) {
-    let ones = vec![1.0_f64; g];
     if rows.inelastic.is_some() {
         for nd in nuclides {
             let zai = nd.zai;
@@ -348,23 +415,26 @@ fn apply_edits_to_nuclides(
                 match e.mt {
                     2 => m2 = Some(&e.mult),
                     4 => m4 = Some(&e.mult),
-                    _ => apply_edit(nd, rows, g, e.mt, &e.mult),
+                    _ => apply_edit(nd, rows, g, e.mt, &e.mult, scratch),
                 }
             }
             if m2.is_some() || m4.is_some() {
+                let ones = std::mem::take(&mut scratch.ones);
                 apply_scatter_el_inel(
                     nd,
                     rows,
                     g,
                     m2.unwrap_or(&ones),
                     m4.unwrap_or(&ones),
+                    scratch,
                 );
+                scratch.ones = ones;
             }
         }
     } else {
         for e in edits {
             if let Some(nd) = nuclides.iter_mut().find(|n| n.zai == e.zai) {
-                apply_edit(nd, rows, g, e.mt, &e.mult);
+                apply_edit(nd, rows, g, e.mt, &e.mult, scratch);
             }
         }
     }
@@ -375,20 +445,21 @@ fn apply_edits_to_nuclides(
 ///
 /// # Errors
 /// Returns an error if the perturbed bundle fails validation.
-pub(crate) fn perturbed_bundle(
+pub(super) fn perturbed_bundle(
     base: &NuclearDataBundle,
     edits: &[NdEdit],
 ) -> Result<NuclearDataBundle, String> {
     let g = base.manifest().num_groups;
     let rows = RxRows::of(base);
+    let mut scratch = NdScratch::new(g);
     let mut nuclides = base.nuclides().to_vec();
-    apply_edits_to_nuclides(&mut nuclides, &rows, g, edits);
+    apply_edits_to_nuclides(&mut nuclides, &rows, g, edits, &mut scratch);
     let region_nuclides = if base.has_region_nuclides() {
         let n_reg = base.manifest().region_ids.len();
         let mut by_reg = Vec::with_capacity(n_reg);
         for r_idx in 0..n_reg {
             let mut reg_nucs = base.nuclides_for_region(r_idx).to_vec();
-            apply_edits_to_nuclides(&mut reg_nucs, &rows, g, edits);
+            apply_edits_to_nuclides(&mut reg_nucs, &rows, g, edits, &mut scratch);
             by_reg.push(Some(reg_nucs));
         }
         Some(by_reg)
@@ -401,7 +472,7 @@ pub(crate) fn perturbed_bundle(
 
 // - enumerations section                                                             - //
 /// The nuclear-data part of the design.
-pub(crate) enum NdModel {
+pub(super) enum NdModel {
     /// Energy-flat synthetic uncertainties: `(label, ZAI, MT)` per parameter.
     Synthetic(Vec<(String, u32, u32)>),
     /// Bundle covariances: per nuclide, its covariance and its seeded multipliers
@@ -409,10 +480,10 @@ pub(crate) enum NdModel {
     Covariance(Vec<(NuclideCovariance, Vec<Vec<f64>>)>),
 }
 
-// - functions section                                                                - //
+// - nuclear data model builders section                                              - //
 /// Builds the nuclear-data model of `bundle` for `replicas` replicas: covariances when the
 /// bundle has them, synthetic otherwise.
-pub(crate) fn nd_model(
+pub(super) fn nd_model(
     bundle: &NuclearDataBundle,
     replicas: usize,
     seed: u64,
@@ -426,7 +497,7 @@ pub(crate) fn nd_model(
             .collect();
         return Ok(NdModel::Synthetic(present));
     }
-    let mut per = Vec::new();
+    let mut per = Vec::with_capacity(bundle.covariances().len());
     for c in bundle.covariances() {
         let n = c.dim();
         let names: Vec<String> = (0..n)
@@ -523,7 +594,7 @@ fn weighted_group_mean(mult: &[f64], weights: &[f64], phi_g: &[f64]) -> f64 {
 
 /// The design inputs of the ensemble table (synthetic: the sampled multipliers; covariance: the
 /// fast-core reaction-rate-weighted multiplier of each nuclide reaction) and the edits of each replica.
-pub(crate) fn nd_inputs(
+pub(super) fn nd_inputs(
     bundle: &NuclearDataBundle,
     model: &NdModel,
     g: usize,
@@ -558,8 +629,9 @@ pub(crate) fn nd_inputs(
             let applied = |c: &NuclideCovariance, mt: u32| {
                 mt != 4 || has_inelastic_row || !c.reactions.contains(&2)
             };
-            let mut names = Vec::new();
-            let mut channel_weights = Vec::new();
+            let cap = per.iter().map(|(c, _)| c.reactions.len()).sum();
+            let mut names = Vec::with_capacity(cap);
+            let mut channel_weights = Vec::with_capacity(cap);
             for (c, _) in per {
                 let nd_opt = bundle.nuclide_by_zai(c.zai);
                 for &mt in &c.reactions {
@@ -571,9 +643,12 @@ pub(crate) fn nd_inputs(
                     }
                 }
             }
+            let n_applied = names.len();
             let n_rep = sampled.len();
-            let mut inputs = vec![Vec::new(); n_rep];
-            let mut edits = vec![Vec::new(); n_rep];
+            let mut inputs: Vec<Vec<f64>> =
+                (0..n_rep).map(|_| Vec::with_capacity(n_applied)).collect();
+            let mut edits: Vec<Vec<NdEdit>> =
+                (0..n_rep).map(|_| Vec::with_capacity(n_applied)).collect();
             let mut ch_idx = 0_usize;
             for (c, mult) in per {
                 for (r, mt) in c.reactions.iter().enumerate() {
@@ -582,12 +657,12 @@ pub(crate) fn nd_inputs(
                     }
                     let w = &channel_weights[ch_idx];
                     for (rep, row) in mult.iter().enumerate().take(n_rep) {
-                        let m = row[r * g..(r + 1) * g].to_vec();
-                        inputs[rep].push(weighted_group_mean(&m, w, phi_g));
+                        let slice = &row[r * g..(r + 1) * g];
+                        inputs[rep].push(weighted_group_mean(slice, w, phi_g));
                         edits[rep].push(NdEdit {
                             zai: c.zai,
                             mt: *mt,
-                            mult: m,
+                            mult: slice.to_vec(),
                         });
                     }
                     ch_idx += 1;
@@ -598,7 +673,7 @@ pub(crate) fn nd_inputs(
     }
 }
 
-// - structures section                                                               - //
+// - steady batch structures section                                                  - //
 /// The steady-state BEPU stage result.
 #[derive(Clone, Debug)]
 pub(crate) struct SteadyBepuResult {
@@ -645,7 +720,55 @@ impl BatchSolver for SteadyBatch<'_> {
         if inputs.is_empty() {
             return Ok(rows);
         }
-        // L4: overlap host perturbed_bundle(r + 1) preparation with GPU/backend solve(r).
+        // On CPU, run independent steady replicas concurrently in memory-bounded chunks so
+        // multi-core CPUs stay saturated while preserving exact replica index ordering.
+        if !self.backend.is_cuda() && inputs.len() > 1 {
+            let chunk_cap = rayon::current_num_threads().clamp(1, 6);
+            let setup = self.setup;
+            let mut offset = 0_usize;
+            while offset < inputs.len() {
+                let end = (offset + chunk_cap).min(inputs.len());
+                let slice_indices: Vec<usize> =
+                    (offset..end).map(|i| first + i).collect();
+                let edits_slice = &self.edits[first + offset..first + end];
+                let closures_slice = &self.closures[first + offset..first + end];
+                let chunk_out: Vec<(usize, f64, Result<SpxBepuOut, String>)> =
+                    slice_indices
+                        .par_iter()
+                        .zip(edits_slice.par_iter())
+                        .zip(closures_slice.par_iter())
+                        .map(|((&r, ed), &cl)| {
+                            let t = Instant::now();
+                            let mut cpu = ComputeBackend::Cpu;
+                            let res = perturbed_bundle(&setup.bundle, ed).and_then(|b| {
+                                setup.solve_replica_quiet(&b, cl, &mut cpu)
+                            });
+                            (r, t.elapsed().as_secs_f64(), res)
+                        })
+                        .collect();
+                for (r, dt_s, solved) in chunk_out {
+                    self.edits[r] = Vec::new();
+                    match solved {
+                        Ok(o) => {
+                            println!(
+                                "[m8c_bench] steady replica {r}: k_hot={:.6} T_f,peak={:.1}K in {dt_s:.1}s",
+                                o.k_hot, o.t_fuel_peak_k
+                            );
+                            rows.push(out_row(&o));
+                        }
+                        Err(e) => {
+                            println!("[m8c_bench] steady replica {r} FAILED: {e}");
+                            self.failed.push((r, e));
+                            rows.push(vec![f64::NAN; OUTPUTS.len()]);
+                        }
+                    }
+                }
+                offset = end;
+            }
+            return Ok(rows);
+        }
+        // On CUDA (or a single-replica batch), overlap host perturbed_bundle(r + 1) preparation
+        // with device/backend solve(r).
         let mut cur_bundle = perturbed_bundle(&self.setup.bundle, &self.edits[first]);
         for i in 0..inputs.len() {
             let r = first + i;
@@ -677,12 +800,14 @@ impl BatchSolver for SteadyBatch<'_> {
             let o = match solved {
                 Ok(o) => o,
                 Err(e) => {
+                    self.edits[r] = Vec::new();
                     println!("[m8c_bench] steady replica {r} FAILED: {e}");
                     self.failed.push((r, e));
                     rows.push(vec![f64::NAN; OUTPUTS.len()]);
                     continue;
                 }
             };
+            self.edits[r] = Vec::new();
             println!(
                 "[m8c_bench] steady replica {r}: k_hot={:.6} T_f,peak={:.1}K in {:.1}s",
                 o.k_hot,
@@ -695,10 +820,11 @@ impl BatchSolver for SteadyBatch<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - steady bepu driver section                                                       - //
 /// `failed.csv`: the replicas that failed and their errors.
-pub(crate) fn failed_csv(failed: &[(usize, String)]) -> String {
-    let mut csv = String::from("replica,error\n");
+pub(super) fn failed_csv(failed: &[(usize, String)]) -> String {
+    let mut csv = String::with_capacity(128 + failed.len() * 64);
+    csv.push_str("replica,error\n");
     for (r, e) in failed {
         let _ = writeln!(csv, "{r},\"{}\"", e.replace('"', "'"));
     }
@@ -706,7 +832,7 @@ pub(crate) fn failed_csv(failed: &[(usize, String)]) -> String {
 }
 
 /// Extracts one [`SpxBepuOut`] record into the canonical [`OUTPUTS`] column order.
-pub(crate) fn out_row(o: &SpxBepuOut) -> Vec<f64> {
+pub(super) fn out_row(o: &SpxBepuOut) -> Vec<f64> {
     vec![
         o.k_hot,
         o.t_fuel_peak_k,
@@ -725,7 +851,7 @@ pub(crate) fn out_row(o: &SpxBepuOut) -> Vec<f64> {
 ///
 /// # Errors
 /// Returns an error if the setup, a replica or an output fails.
-pub(crate) fn run_steady_bepu(
+pub(super) fn run_steady_bepu(
     out_dir: &Path,
     prec: &SimPrecision,
     bundle_dir: Option<&Path>,
@@ -768,8 +894,9 @@ pub(crate) fn run_steady_bepu(
             .collect(),
         NdModel::Covariance(_) => Vec::new(),
     };
-    let n_cl = closure_params().len();
-    params.extend(closure_params());
+    let cl_params = closure_params();
+    let n_cl = cl_params.len();
+    params.extend(cl_params.iter().cloned());
     let design = Design::new(seed, replicas, params, Scheme::Random);
     let sampled = design.multipliers().map_err(|e| e.to_string())?;
     let phi_g = setup.core_group_flux();
@@ -787,7 +914,7 @@ pub(crate) fn run_steady_bepu(
             }
         })
         .collect();
-    names.extend(closure_params().iter().map(|p| p.name.clone()));
+    names.extend(cl_params.into_iter().map(|p| p.name));
     for (row, m) in inputs.iter_mut().zip(&sampled) {
         row.extend_from_slice(&m[n_synth..n_synth + n_cl]);
     }
@@ -837,13 +964,14 @@ pub(crate) fn run_steady_bepu(
 /// Writes `inputs.csv` documenting every sampled nuclear-data and thermal-hydraulic
 /// uncertain parameter, distribution, sampling scheme, relative standard deviation range,
 /// and correlation source for reproducibility.
-pub(crate) fn write_bepu_inputs_spec_csv(
+pub(super) fn write_bepu_inputs_spec_csv(
     out_dir: &Path,
     model: &NdModel,
     replicas: usize,
     seed: u64,
 ) -> Result<(), String> {
-    let mut csv = String::from(
+    let mut csv = String::with_capacity(192 + 32 * 96);
+    csv.push_str(
         "parameter,category,zai,mt,n_groups,distribution,sampling_scheme,rel_std_min,rel_std_max,correlation_source,replicas,seed\n",
     );
     match model {
@@ -897,7 +1025,7 @@ pub(crate) fn write_bepu_inputs_spec_csv(
 
 /// Writes `replicas.csv`, `summary.csv`, `failed.csv`, `nominal.csv`, and steady-state empirical
 /// CDF SVGs into `out_dir`.
-pub(crate) fn write_steady_outputs(
+pub(super) fn write_steady_outputs(
     out_dir: &Path,
     seed: u64,
     run: &EnsembleRun,
@@ -911,13 +1039,10 @@ pub(crate) fn write_steady_outputs(
     w("summary.csv", run.summary_csv(seed))?;
     w("failed.csv", failed_csv(failed))?;
     let mut csv = format!("{}\n", OUTPUTS.join(","));
-    let row: Vec<String> = out_row(nominal)
-        .iter()
-        .map(|v| format!("{v:.10e}"))
-        .collect();
+    let nominal_row = out_row(nominal);
+    let row: Vec<String> = nominal_row.iter().map(|v| format!("{v:.10e}")).collect();
     let _ = writeln!(csv, "{}", row.join(","));
     w("nominal.csv", csv)?;
-    let nominal_row = out_row(nominal);
     for (name, label) in crate::bepu::figures::STEADY_CDFS {
         let Some(values) = run.output(name) else {
             continue;

@@ -31,7 +31,7 @@ These are the concrete numeric pass/fail gates required before closing each mile
 | Check | Pass Threshold |
 | :--- | :--- |
 | Repository clone size | Shallow clone `< 50 MB` (binaries `> 10 MB` hosted on GitHub Releases with SHA-256 checksums) |
-| Reproducibility via `atome-sdk` | `make verify-all` reproduces all M10 results across every suite and compiles all Typst PDFs cleanly in CI |
+| Reproducibility via `atome-sdk` | `make check-all` verifies all 7 workspace crates (`109` active unit, `21` doc, `3` prototype tests + 6 study binaries) and compiles all 9 Typst PDFs cleanly with `0` warnings in CI |
 
 ## M20 — Expand Validation to Water, Lead, and Molten-Salt Reactors
 

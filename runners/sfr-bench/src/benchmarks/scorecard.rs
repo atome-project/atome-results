@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 7a OECD/NEA SFR burnup, Phénix EOL CRW (`IAEA-TECDOC-1742`), Superphénix NRI,
-//! reproducible M7a scorecard driver, and CLI subcommand dispatch.
+//! OECD/NEA SFR burnup, Phénix EOL CRW (`IAEA-TECDOC-1742`), Superphénix NRI,
+//! reproducible scorecard driver, and CLI subcommand dispatch.
 
 #[cfg(test)]
 use crate::spx_presets::SpxCorePreset;
@@ -50,7 +50,7 @@ use crate::{
     demo_deplete_bundle, detect_host_hardware, pack_zone_macro_xs, uniform_edges,
 };
 
-// - structures section                                                               - //
+// - oecd context structures section                                                  - //
 
 /// Shared geometry, nuclear-data provider, solver config, and thermal power `[W]` for an
 /// `OECD/NEA` SFR burnup cycle.
@@ -70,7 +70,7 @@ struct OecdCtx<'a> {
     n_steps: usize,
 }
 
-// - functions section                                                                - //
+// - oecd step solver section                                                         - //
 
 /// Packs zone-averaged Bondarenko XS, solves the 2D `RZ` eigenvalue problem with optional warm
 /// start `last_eig`, and returns `(k_eff, zone_fluxes)`.
@@ -94,9 +94,9 @@ fn solve_oecd_step_state(
         let guess = b.as_ref().map(|(f, k)| (f, *k));
         backend.solve_eigen_rz(ctx.mesh, &xs, &op, ctx.neut, ctx.tol, guess)?
     };
-    *last_eig.borrow_mut() = Some((flux.clone(), keff));
     let phi =
         normalize_power(&op, &flux, ctx.p_th).map_err(|e| format!("oecd norm: {e:?}"))?;
+    *last_eig.borrow_mut() = Some((flux, keff));
     let mut zf = vec![vec![0.0_f64; 2]; 2];
     for (c, (&r, &v)) in ctx
         .mesh
@@ -153,7 +153,7 @@ fn build_oecd_mesh_and_vols(fast: bool) -> Result<(RzMesh, [f64; 2]), String> {
     build_oecd_mesh_with_dims(n_r, n_z)
 }
 
-// - structures section                                                               - //
+// - oecd core spec section                                                           - //
 
 /// Initial nuclide number densities `[atom/(b·cm)]` and temperatures `[K]` for one `OECD/NEA`
 /// benchmark core variant.
@@ -177,7 +177,7 @@ struct OecdCoreSummary {
     k_pts: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - oecd core runner section                                                         - //
 
 /// Runs one 365-EFPD `OECD/NEA` SFR core depletion cycle and computes burnup and fissile `Pu`
 /// mass-balance metrics.
@@ -274,7 +274,7 @@ fn export_oecd_cores_summary_and_svg(
     .map_err(|e| format!("oecd svg: {e}"))
 }
 
-/// Runs Milestone 7a **OECD/NEA SFR 3-Core Benchmark** with explicit [`SimPrecision`] and
+/// Runs the **OECD/NEA SFR 3-Core Benchmark** with explicit [`SimPrecision`] and
 /// [`ComputeBackend`].
 ///
 /// # Errors
@@ -401,7 +401,7 @@ pub(crate) fn run_oecd_sfr_bench_with_config(
     })
 }
 
-/// Runs Milestone 7a **OECD/NEA SFR 3-Core Benchmark** (`Oxide (MOX)`, `Carbide (MC)`, and
+/// Runs the **OECD/NEA SFR 3-Core Benchmark** (`Oxide (MOX)`, `Carbide (MC)`, and
 /// `Metallic (U-Pu-Zr)` across `365 EFPD` via `CRAM-16 (IPF)` + `CE/LI`) and exports CSVs +
 /// multi-curve `oecd_keff_burnup.svg` + `run_meta.csv`.
 ///
@@ -424,7 +424,7 @@ pub fn run_oecd_sfr_bench(
 /// Tuple `(k_boc, k_eoc, br_boc, br_eoc, k_vs_efpd_points)` returned by [`execute_oecd_cycle`].
 type OecdCycleResult = (f64, f64, f64, f64, Vec<(f64, f64)>);
 
-// - functions section                                                                - //
+// - oecd cycle driver section                                                        - //
 
 /// Steps a 365-EFPD predictor-corrector depletion cycle across `n_steps` intervals, optionally
 /// writing `oecd_burnup.csv` and `oecd_actinides.csv`.
@@ -541,7 +541,7 @@ fn execute_oecd_cycle(
     Ok((k_boc, k_eoc, br_boc, br_eoc, k_pts))
 }
 
-/// Returns the [`ThModelConfig`] for `M7a`/`M8c` transient suites (production defaults in `fast`
+/// Returns the [`ThModelConfig`] for transient benchmark suites (production defaults in `fast`
 /// mode; tightened verification tolerances otherwise).
 pub(crate) fn transient_suite_th_cfg(fast: bool, th_tol: f64) -> ThModelConfig {
     if fast {
@@ -559,7 +559,7 @@ pub(crate) fn transient_suite_th_cfg(fast: bool, th_tol: f64) -> ThModelConfig {
     }
 }
 
-// - structures section                                                               - //
+// - phenix precision structures section                                              - //
 
 /// Mesh resolution, pin-shell counts, and solver tolerances shared by Phénix and `NRI` transient
 /// legs.
@@ -572,7 +572,7 @@ pub(crate) struct PhenixLegPrec<'a> {
     pub(crate) fast: bool,
 }
 
-// - functions section                                                                - //
+// - spx nri leg section                                                              - //
 
 /// Runs the Superphénix Part II `-25 pcm` negative-reactivity-insertion (`NRI`) adaptive `PCQM`
 /// leg, writing `spx_nri_timeseries.csv` and `spx_nri_step_relaxation.svg`. Returns
@@ -652,7 +652,7 @@ fn run_spx_nri_leg(
     let t_end = if prec.fast { 10.0_f64 } else { 20.0_f64 };
     let mut dt_next = 1.0e-3_f64;
     let mut max_dt_s = 0.0_f64;
-    let mut dt_pts = Vec::new();
+    let mut dt_pts = Vec::with_capacity(256);
     let mut f = fs::File::create(out_dir.join("spx_nri_timeseries.csv"))
         .map_err(|e| format!("spx_nri csv: {e}"))?;
     writeln!(f, "t_s,power_rel,rho_pcm,dt_used_ms").map_err(|e| format!("{e}"))?;
@@ -685,7 +685,7 @@ fn run_spx_nri_leg(
     Ok((max_dt_s * 1.0e3, st.p_amp))
 }
 
-// - structures section                                                               - //
+// - phenix aclp structures section                                                   - //
 
 /// Peak power, fuel/clad temperatures `[K]`, max outlet `dT` `[K]`, and relative power curve for
 /// one Phénix `ACLP` control-rod-withdrawal leg.
@@ -697,7 +697,7 @@ struct PhenixAclpLegOut {
     pts: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - phenix crw and scorecard driver section                                          - //
 
 /// Constructs a [`TransientConfig`] populated with Phénix `ACLP` thermal-expansion parameters
 /// (`w_pad`, reference temperatures `[K]`, driveline/vessel lags) and precision-tier tolerances.
@@ -821,7 +821,8 @@ fn run_phenix_aclp_leg(
 
     let (mut p_pk, mut tf_pk, mut tci_pk, mut dt_out_pk) =
         (1.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
-    let mut p_pts = vec![(0.0, 1.0)];
+    let mut p_pts = Vec::with_capacity(128);
+    p_pts.push((0.0, 1.0));
     let dt_step_cap = if prec.fast { 0.20 } else { 0.10 };
     let mut dt_next = 0.05_f64;
     while st.t_s < t_end - 1.0e-12 {
@@ -859,7 +860,7 @@ fn run_phenix_aclp_leg(
     })
 }
 
-/// Runs Milestone 7a **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
+/// Runs **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
 /// with explicit [`SimPrecision`] and [`ComputeBackend`].
 ///
 /// # Errors
@@ -959,7 +960,7 @@ pub(crate) fn run_phenix_crw_bench_with_config(
     })
 }
 
-/// Runs Milestone 7a **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
+/// Runs **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
 /// with configurable `w_pad > 0` ACLP flowering vs `w_pad = 0.0`, exporting CSVs and SVGs.
 ///
 /// # Errors
@@ -998,7 +999,7 @@ fn git_head_sha() -> String {
     if dirty { format!("{sha}-dirty") } else { sha }
 }
 
-/// Runs all three M7a international SFR benchmarks with explicit [`SpxBenchOpts`] and
+/// Runs all three international SFR benchmarks with explicit [`SpxBenchOpts`] and
 /// [`ComputeBackend`], writing SHA-256-locked `scorecard.json` + `scorecard.csv`.
 ///
 /// # Errors
@@ -1053,7 +1054,7 @@ pub(crate) fn run_spx_scorecard_with_backend(
     Ok(card)
 }
 
-/// Writes `scorecard.json`, `scorecard.csv`, and `run_meta.csv` for the `M7a` benchmark suite.
+/// Writes `scorecard.json`, `scorecard.csv`, and `run_meta.csv` for the benchmark scorecard suite.
 fn write_scorecard_files(
     out_dir: &Path,
     card: &BenchmarkScorecard,
@@ -1109,7 +1110,7 @@ fn write_scorecard_files(
     )
 }
 
-/// Runs all three M7a international SFR benchmarks (`spx-bench`, `oecd-sfr-bench`,
+/// Runs all three international SFR benchmarks (`spx-bench`, `oecd-sfr-bench`,
 /// `phenix-crw-bench`) and writes SHA-256-locked `scorecard.json` + `scorecard.csv`.
 ///
 /// # Errors
@@ -1121,7 +1122,7 @@ pub fn run_spx_scorecard(
     run_spx_scorecard_with_backend(out_dir, opts, &mut ComputeBackend::Cpu)
 }
 
-/// Parses shared `M7a` CLI flags (`--bundle`, `--preset`, `--sector120`, and precision flags).
+/// Parses shared SFR benchmark CLI flags (`--bundle`, `--preset`, `--sector120`, and precision flags).
 fn parse_spx_opts(args: &[String]) -> Result<(SpxBenchOpts, SimPrecision), String> {
     let mut prec = SimPrecision::standard();
     let mut bundle_dir: Option<PathBuf> = None;
@@ -1217,12 +1218,12 @@ fn dispatch_emit_core_map(args: &[String]) -> ExitCode {
     }
 }
 
-/// Dispatches `M7a` CLI subcommands (`emit-core-map`, `spx-bench`, `oecd-sfr-bench`,
+/// Dispatches scorecard CLI subcommands (`emit-core-map`, `spx-bench`, `oecd-sfr-bench`,
 /// `phenix-crw-bench`, `spx-scorecard`).
 #[allow(
     clippy::print_stdout,
     clippy::print_stderr,
-    reason = "CLI dispatch subcommand prints structured M7a results and usage"
+    reason = "CLI dispatch subcommand prints structured scorecard results and usage"
 )]
 pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode {
     if cmd == "emit-core-map" {
@@ -1337,7 +1338,7 @@ pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
-    reason = "integration tests unwrap validated temporary M7a paths"
+    reason = "integration tests unwrap validated temporary scorecard paths"
 )]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1573,6 +1574,9 @@ mod tests {
         }
     }
 
+    /// Verifies exact `C3` `120°` sector-vs-full-core eigenvalue parity (`< 1e-3 pcm`) on both
+    /// `Tri(1)` and `Tri(2)` subdivisions (sequentially scoped in `eval_spx_sector120_parity_pcm`
+    /// to avoid overlapping full-core and sector allocations in peak RSS).
     #[test]
     fn spx_tri1_and_tri2_sector120_parity_under_1e3_pcm() {
         for sub in [HexSubdivision::Tri(1), HexSubdivision::Tri(2)] {

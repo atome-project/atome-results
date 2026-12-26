@@ -74,6 +74,16 @@ impl CliError {
     // functions
 
     /// Maps this error to a process exit code (`2` for usage errors, `1` otherwise).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::process::ExitCode;
+    /// use atome_sfr_bench::CliError;
+    ///
+    /// assert_eq!(CliError::Usage("bad flag".into()).exit_code(), ExitCode::from(2));
+    /// assert_eq!(CliError::Runtime("boom".into()).exit_code(), ExitCode::FAILURE);
+    /// ```
     #[must_use = "return this ExitCode from main"]
     pub fn exit_code(&self) -> ExitCode {
         match self {

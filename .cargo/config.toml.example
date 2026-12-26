@@ -13,5 +13,7 @@ atome-neutronics = { path = "../atome-nuclear/crates/atome-neutronics" }
 atome-depletion = { path = "../atome-nuclear/crates/atome-depletion" }
 atome-th = { path = "../atome-nuclear/crates/atome-th" }
 atome-sfr = { path = "../atome-nuclear/crates/atome-sfr" }
+atome-pwr = { path = "../atome-nuclear/crates/atome-pwr" }
+atome-msr = { path = "../atome-nuclear/crates/atome-msr" }
 atome-sdk = { path = "../atome-nuclear/crates/atome-sdk" }
 atome-cuda = { path = "../atome-nuclear/crates/atome-cuda" }

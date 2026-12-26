@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Complete Milestone `M0`–`M9` GPU report suite runner (`atome-cli report-assets-gpu`, `--features cuda`).
+//! Complete phased GPU report suite runner (`atome-cli report-assets-gpu`, `--features cuda`).
 //!
 //! Dispatches phased benchmark stages, aggregates telemetry (`peak_vram_mib`, memory bandwidth,
 //! energy) into `m0_m8_suite.csv` via incremental merge in canonical order, and prunes redundant
@@ -35,7 +35,7 @@ use crate::{
 
 // - enumerations section                                                             - //
 
-/// Milestone subset executed by `report-assets-gpu --phase`.
+/// Stage subset executed by `report-assets-gpu --phase`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReportGpuPhase {
     All,
@@ -76,9 +76,9 @@ struct ReportGpuOpts {
     device: usize,
     prec: SimPrecision,
     phase: ReportGpuPhase,
-    /// M8c stages (`scurve`, `steady`, `transient`; empty skips the M8c stage).
+    /// BEPU stages (`scurve`, `steady`, `transient`; empty skips the BEPU stage).
     m8c_stages: Option<Vec<String>>,
-    /// M8c BEPU replicas (default 59).
+    /// BEPU replica count (default 59).
     m8c_replicas: Option<usize>,
 }
 
@@ -109,7 +109,7 @@ fn next_path(args: &[String], idx: &mut usize, flag: &str) -> Result<PathBuf, St
 }
 
 /// Parses command-line flags for `atome-cli report-assets-gpu`, defaulting to `Ultra` precision
-/// with VTK skipped and full 117k-pin `M8b` enabled.
+/// with VTK skipped and full 117k-pin Tier 2b TH enabled.
 fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
     let Some(dir) = args.get(2) else {
         return Err(
@@ -248,8 +248,8 @@ fn push_stage_row(
     });
 }
 
-/// Runs Milestones `M0`–`M4` (`m0_m1`, `viz_demo`, `eigen_demo`, `deplete_demo`) and delegates
-/// `M5`–`M6` to [`run_m5_m6_stages`].
+/// Runs core verification and physics demos (`m0_m1`, `viz_demo`, `eigen_demo`, `deplete_demo`)
+/// and delegates TH/kinetics stages to [`run_m5_m6_stages`].
 fn run_m0_to_m6_stages(
     out: &Path,
     opts: &ReportGpuOpts,
@@ -338,7 +338,7 @@ fn run_m0_to_m6_stages(
     run_m5_m6_stages(out, prec, backend, tag, rows)
 }
 
-/// Runs Milestones `M5`–`M6` (`th_demo`, `transient_demo`, `kgh_bench`) on `backend`.
+/// Runs thermal-hydraulics and kinetics stages (`th_demo`, `transient_demo`, `kgh_bench`) on `backend`.
 fn run_m5_m6_stages(
     out: &Path,
     prec: &SimPrecision,
@@ -409,7 +409,7 @@ fn run_m5_m6_stages(
     Ok(())
 }
 
-/// Runs Milestones `M7a`–`M8a` (`m7a_scorecard`, `m7b_bench`, `m8a_bench`) on `backend`.
+/// Runs full-core scorecard, nodal `SP3`/`odCMFD`, and subchannel zoom stages on `backend`.
 fn run_m7_to_m8a_stages(
     out: &Path,
     opts: &ReportGpuOpts,
@@ -488,7 +488,7 @@ fn run_m7_to_m8a_stages(
     Ok(())
 }
 
-/// Runs the Milestone `M8b` GPU full-core benchmark and records its returned telemetry row.
+/// Runs the full-core GPU kernel benchmark and records its returned telemetry row.
 fn run_m8b_stage(
     out: &Path,
     opts: &ReportGpuOpts,
@@ -534,7 +534,7 @@ fn run_m8b_stage(
     Ok(())
 }
 
-/// Optional Milestone M9 Tier 3 explicit pin-mesh cutout stage (`--phase m9`).
+/// Optional Tier 3 explicit pin-mesh cutout stage (`--phase m9`).
 fn run_m9_stage(
     out: &Path,
     opts: &ReportGpuOpts,
@@ -567,8 +567,8 @@ fn run_m9_stage(
 
 /// Maps a single `--m8c-stages` selection to its dedicated `m0_m8_suite.csv` row key,
 /// falling back to `m8c_bench` for multi-stage or default runs.
-fn m8c_stage_label(stages: Option<&Vec<String>>) -> &'static str {
-    match stages.map(Vec::as_slice) {
+fn m8c_stage_label(stages: Option<&[String]>) -> &'static str {
+    match stages {
         Some([s]) if s == "scurve" => "m8c_scurve",
         Some([s]) if s == "steady" => "m8c_steady",
         Some([s]) if s == "transient" => "m8c_transient",
@@ -576,7 +576,7 @@ fn m8c_stage_label(stages: Option<&Vec<String>>) -> &'static str {
     }
 }
 
-/// The M8c stage (`bepu-bench` on the suite's backend), unless `--m8c-stages none`.
+/// Executes the BEPU stage (`bepu-bench` on the suite's backend), unless `--m8c-stages none`.
 fn run_m8c_stage(
     out: &Path,
     opts: &ReportGpuOpts,
@@ -597,7 +597,7 @@ fn run_m8c_stage(
     if m8c_opts.stages.is_empty() {
         return Ok(());
     }
-    let stage_id = m8c_stage_label(opts.m8c_stages.as_ref());
+    let stage_id = m8c_stage_label(opts.m8c_stages.as_deref());
     let m8c = run_bepu_bench_with_backend(&m8c_opts, backend)
         .map_err(|e| format!("m8c_bench: {e}"))?;
     let (m8c_scale, m8c_metric) = m8c.suite_metric();
@@ -857,9 +857,9 @@ fn prune_gpu_dir_walk(root: &Path, cur: &Path) -> Result<bool, String> {
     Ok(keep_any)
 }
 
-/// Removes duplicate M2–M8a SVGs, `.vtu`/`.pvd` snapshots, and unreferenced raw time-series CSVs
-/// from a GPU report slot directory while keeping every file referenced by `ATOME-REPORT-01`,
-/// `ATOME-BENCH-01`, `ATOME-GUIDE-01`, and `m8c_bench/` UQ outputs.
+/// Removes duplicate intermediate SVGs, `.vtu`/`.pvd` snapshots, and unreferenced raw time-series
+/// CSVs from a GPU report slot directory while keeping every file referenced by the Superphénix
+/// monograph, hardware benchmark report, visual guide, and BEPU UQ outputs.
 pub(crate) fn prune_gpu_report_dir(out_dir: &Path) -> Result<(), String> {
     if !out_dir.exists() {
         return Ok(());
@@ -941,16 +941,10 @@ mod tests {
         .map(str::to_owned)
         .collect();
         assert!(parse_report_gpu_args(&bad).is_err());
+        assert_eq!(m8c_stage_label(Some(&["scurve".to_owned()])), "m8c_scurve");
+        assert_eq!(m8c_stage_label(Some(&["steady".to_owned()])), "m8c_steady");
         assert_eq!(
-            m8c_stage_label(Some(&vec!["scurve".to_owned()])),
-            "m8c_scurve"
-        );
-        assert_eq!(
-            m8c_stage_label(Some(&vec!["steady".to_owned()])),
-            "m8c_steady"
-        );
-        assert_eq!(
-            m8c_stage_label(Some(&vec!["transient".to_owned()])),
+            m8c_stage_label(Some(&["transient".to_owned()])),
             "m8c_transient"
         );
     }

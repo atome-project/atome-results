@@ -827,8 +827,8 @@ fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> Result<(), String> {
     )?;
     let spec = query_device_peak_spec(&ctx.rt);
     let dev_label = format!("{} ({})", ctx.rt.info.name, ctx.rt.info.arch.sm_tag());
-    let mut rows = Vec::new();
-    let mut stages = Vec::new();
+    let mut rows = Vec::with_capacity(8);
+    let mut stages = Vec::with_capacity(4);
     let mut ablation = Vec::new();
 
     run_neutronics_micro_benches(

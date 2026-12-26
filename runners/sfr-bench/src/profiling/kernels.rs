@@ -57,18 +57,22 @@ fn build_hexz_sp3_matrix(
         .iter()
         .map(|c| usize::from(!(c.q == 0 && c.r == 0)))
         .collect();
-    let bc = BoundaryCond::Vacuum;
     let base_2d = Hex2dMesh::new(
         &coords,
         &hex_regs,
         18.0,
         HexSubdivision::Tri(tri_k),
         None,
-        bc.clone(),
+        BoundaryCond::Vacuum,
     )
     .map_err(|e| format!("Hex2dMesh: {e:?}"))?;
-    let mesh = HexZMesh::new(base_2d, uniform_edges(120.0, nz), None, bc)
-        .map_err(|e| format!("HexZMesh: {e:?}"))?;
+    let mesh = HexZMesh::new(
+        base_2d,
+        uniform_edges(120.0, nz),
+        None,
+        BoundaryCond::Vacuum,
+    )
+    .map_err(|e| format!("HexZMesh: {e:?}"))?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
     let (mat, rhs) = assemble_within_group_sp3(&mesh, &xs, 0)
         .map_err(|e| format!("SP3 asm: {e:?}"))?;
@@ -395,7 +399,7 @@ pub(crate) fn run_kernel_bench(
     min_ms: Option<u64>,
 ) -> Result<Vec<KernelBenchRow>, String> {
     let all = kernel == "all";
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(if all { 6 } else { 1 });
     let selected = [
         ("spmv", all || kernel == "spmv"),
         ("ic0", all || kernel == "ic0"),

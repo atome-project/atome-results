@@ -2,26 +2,96 @@
 
 **`atome-results`** holds all reactor studies, validation benchmarks, hardware scorecards, and Typst PDF reports for the **[Atome Project](https://github.com/atome-project)**.
 
-It packs every reactor study under **`studies/<family>/<name>/`** (currently [`studies/sfr/superphenix/`](studies/sfr/superphenix/README.md), mirroring `atome-nuclear`'s family features — see [`studies/README.md`](studies/README.md)), consuming [`atome-nuclear`](https://github.com/atome-project/atome-nuclear) (built atop [`atome-core`](https://github.com/atome-project/atome-core)) through `atome-sdk` (`features = ["sfr"]`) and keeping result directories named by **physics domain** rather than internal milestone numbers.
+It is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runnable reactor study models**: `superphenix`, `astrid`, `phenix`, `ebr2`, `vera`, and `msre`) organized under **`studies/<family>/<name>/`** mirroring [`atome-nuclear`](https://github.com/atome-project/atome-nuclear)'s family feature gates (`sfr`, `pwr`, `msr`) built atop [`atome-core`](https://github.com/atome-project/atome-core). All result directories are named by **physics domain** rather than internal development phases.
 
 ---
 
-## Quick Start
+## Verified Workspace Status
+
+| Gate / Inventory | Verified Count | Command |
+| :--- | :--- | :--- |
+| Cargo workspace crates | **7** (`atome-sfr-bench` + **6** study models) | `Cargo.toml` |
+| Workspace unit tests (`--lib`) | **109** active passing (`103` runner + `6` study models; `7` ignored heavy timing baselines) | `make test` |
+| Workspace doc-tests (`--doc`) | **33** passing (`19` runner + `14` across study models) | `make test` |
+| Prototype integration tests | **3** passing (`2` `atg_physics_prototype` + `1` `jfnk_prototype`) | `make test` |
+| Cross-language OxCaml↔Rust tests | **6/6** passing (`atome-ndgen` → HDF5/JSON → Rust `atome-io`/`atome-neutronics`) | `OPAM_SWITCH=<switch> make test-cross-language` |
+| Offline study runners & scorecard | **Verified** (`lattice-burnup-study`, `multilib-glls-study`, `oracle-dashboard`, `check-njoy-free-parity --dry-run`, `scorecard` **12/12** PASS / `0` FAIL) | `make lattice-burnup-study`, `make multilib-glls-study`, `make oracle-dashboard`, `make scorecard` |
+| Typst PDF reports (`export/*.pdf`) | **9/9** compiling cleanly (**0** warnings) | `make docs` |
+| Static checks & hygiene | **0** warnings (`fmt`, 90-col unique style: `72` files / `507` banners / `0 UNSAFE`, `clippy -D warnings`, `rustdoc -D warnings`, `cuda-check`, `deny`, `machete`) | `make check-all` |
+
+---
+
+## Senior-SWE Onboarding Map
+
+### 1. How `atome-results` Connects to `atome-core`, `atome-nuclear`, and `atome-ndgen`
+
+```text
+atome-core (kernel, mesh, uq, viz)
+   └── atome-nuclear (data, io, neutronics, depletion, th, sfr/pwr/msr, cuda, atome-sdk)
+          ├── runners/sfr-bench (atome-sfr-bench CLI: benchmarks, BEPU, OpenMC CE, lattice/burnup, GLLS, dual-oracle)
+          └── studies/<family>/<name>/model (6 standalone reactor crates consuming atome-sdk)
+                 ├── sfr: superphenix-model, astrid-model, phenix-model, ebr2-model  (features = ["sfr"])
+                 ├── pwr: vera-model                                                 (default-features = false, features = ["pwr"])
+                 └── msr: msre-model                                                 (default-features = false, features = ["msr"])
+atome-ndgen (OxCaml nuclear-data builder) ──▶ SHA-256 HDF5 NuclearDataBundle ──▶ runners/sfr-bench + cross_language tests
+```
+
+For pre-publish local multi-repo development (when sibling checkouts `atome-core`, `atome-nuclear`, and `atome-ndgen` sit next to `atome-results`), copy the portable patch template once:
 
 ```bash
-# Pre-publish local development (when sibling checkouts sit next to this repo):
 cp .cargo/config.toml.example .cargo/config.toml
-
-make check-all        # fmt-check, clippy, cuda-check, test, deny, machete, docs
-make fmt-check        # cargo fmt --all -- --check + 90-col SPDX/banner style check
-make clippy           # Workspace clippy with -D warnings
-make test             # sfr-bench unit/prototype tests + superphenix-model
-make docs             # Compile main_results.pdf, main_benchmarks.pdf, main_guide.pdf -> export/
-make docs-results     # Compile ATOME-REPORT-01 (studies/sfr/superphenix/report/main_results.typ)
-make docs-bench       # Compile ATOME-BENCH-01 (benchmarks/main_benchmarks.typ)
-make docs-guide       # Compile ATOME-GUIDE-01 (guide/main_guide.typ)
-make check-spx-model  # Build & run studies/sfr/superphenix/model against atome-nuclear's atome-sdk (sfr)
 ```
+
+### 2. Quick Start & Common Workflows
+
+```bash
+# Full local verification gate (fmt + style, clippy, rustdoc, cuda-check, all tests, deny, machete, 9 PDFs)
+make check-all
+
+# Individual quality checks
+make fmt-check              # cargo fmt --all -- --check + scripts/check_rust_style.sh (90-col SPDX/banners)
+make clippy                 # cargo clippy --workspace --all-targets --locked -- -D warnings
+make doc-check              # RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+make cuda-check             # Feature-gated CUDA compile check for atome-sfr-bench
+make test                   # 109 unit + 33 doc + 3 prototype tests + run all 6 reactor model binaries
+make scorecard              # Multi-repo SQA & live GPU CSV gate summary (scripts/check_validation_scorecard.sh)
+
+# Cross-language OxCaml <-> Rust bundle roundtrip suite (requires sibling atome-ndgen + opam switch)
+OPAM_SWITCH=/path/to/oxcaml-switch make test-cross-language
+
+# Compile Typst PDF reports into export/ (0 warnings)
+make docs                   # All 9 Typst PDFs
+make docs-results           # Superphénix monograph       -> export/main_results.pdf
+make docs-bench             # Cross-hardware GPU report   -> export/main_benchmarks.pdf
+make docs-guide             # Plain-language visual guide -> export/main_guide.pdf
+make docs-studies           # 5 reactor study PDFs        -> export/main_{astrid,phenix,vera,msre,ebr2}.pdf
+make docs-m35               # Multi-library GLLS report   -> export/main_m35_assimilation.pdf
+
+# Offline benchmark, assimilation, parity & dual-oracle workflows
+make check-spx-model        # Run studies/sfr/superphenix/model against atome-sdk (sfr)
+make lattice-burnup-study   # 2D MOC / 2D-1D axial lattice & 180-nuclide multi-cycle burnup (studies_m25.rs)
+make multilib-glls-study    # Multi-library C-E schema & exact CSR GPT/GLLS assimilation (studies_m35.rs)
+make oracle-dashboard       # Dual-oracle (--oracle openmc|atome-mc|dual) 2-sigma promotion dashboard (oracle.rs)
+make check-njoy-free-parity # Native atome-ndgen --no-njoy vs NJOY2016 < 10 pcm checker (--dry-run by default)
+```
+
+### 3. `atome-sfr-bench` CLI Architecture (`runners/sfr-bench/`)
+
+`atome-sfr-bench` is the outer I/O boundary connecting pure solver crates (`atome-neutronics`, `atome-depletion`, `atome-th`, `atome-uq`, `atome-cuda`) to disk/visualization (`atome-io`, `atome-viz`). See [`runners/sfr-bench/README.md`](runners/sfr-bench/README.md) for the complete module map, subcommand catalog, and peak-RAM/buffer invariants.
+
+Key subcommand families:
+
+| Subcommand(s) | Source Module | Purpose |
+| :--- | :--- | :--- |
+| `verify-contracts`, `inspect-bundle`, `verify-2g-kinf` | `verify/contracts.rs`, `lib.rs` | Kernel contract checks, SHA-256 bundle validation, Bondarenko Doppler checks |
+| `viz-demo`, `solve-eigen-demo`, `deplete-demo`, `th-demo`, `transient-demo`, `kgh-bench` | `demos/` | Self-contained 3D Hex-Z/RZ physics demos supporting `--precision` and `--oracle` |
+| `emit-core-map`, `spx-bench`, `oecd-sfr-bench`, `phenix-crw-bench`, `spx-scorecard`, `nem-cmfd-bench`, `subchannel-bench`, `pin-cutout-bench`, `deplete-3d-bench`, `transient-3d-bench` | `benchmarks/` | Full-core 919-SA Superphénix, OECD/NEA 3-core, Phénix CRW, Trigonal-Z NEM/odCMFD, 546-subchannel zoom, Tier 3 pin-cutout, and 3D coupled burnup/transient drivers |
+| `bepu-bench`, `bepu-hero`, `uq-ensemble`, `bepu-replot`, `atg-bench` | `bepu/`, `benchmarks/atg_bench.rs` | Batched 33G S-curves, 93-replica Wilks `95/95` steady & CRW/ULOF BEPU, 80 GB GPU flagship runs |
+| `emit-openmc-core`, `spx-ce-bench`, `accuracy-pass` | `validation/` | Continuous-energy `OpenMC 0.15.3` deck emission, `C - E` scorecard, and data-vs-solver error attribution |
+| `lattice-burnup-study` | `studies_m25.rs` | Reflective/periodic 2D MOC, 6-slice `2D/1D` axial traverse, and `180`-nuclide multi-cycle burnup (`APOLLO3` baselines) |
+| `oracle-dashboard` (`--oracle openmc\|atome-mc\|dual`) | `oracle.rs` | Zero-dependency CSV/file-boundary dual-oracle `2 sigma` divergence & `N >= 3` release promotion gate |
+| `multilib-glls-study` | `studies_m35.rs` | `JEFF-3.3`/`JEFF-4.0`/`ENDF/B-VIII.1`/`JENDL-5` `C - E` matrix + exact CSR discrete-adjoint `GPT` & `GLLS` assimilation |
+| `dump-oracle`, `cuda-probe`, `cuda-verify-oracle`, `gpu-kernels-bench`, `profile-gpu`, `report-assets-gpu` | `gpu/` | Golden CPU-oracle export and `--features cuda` GPU verification & phased report suite |
 
 ---
 
@@ -29,16 +99,32 @@ make check-spx-model  # Build & run studies/sfr/superphenix/model against atome-
 
 | Path | Contents |
 | :--- | :--- |
-| `studies/` | Reactor & physics studies organized as `studies/<family>/<name>/` (active: `studies/sfr/superphenix/`; see [`studies/README.md`](studies/README.md)) |
-| `runners/sfr-bench/` | Superphénix / Phénix / OECD-NEA SFR benchmark & validation CLI (`atome-sfr-bench`) consuming `atome-core` and `atome-nuclear` |
-| `benchmarks/` | Cross-hardware GPU results (`l4/`, `a100/`, `g4/`, `h100/`) and `ATOME-BENCH-01` |
-| `guide/` | Plain-language visual handbook (`ATOME-GUIDE-01`) |
-| `templates/` | Shared Typst layouts, notation macros, logo assets, and `references.yml` |
-| `scripts/` | Colab/VPS runners, result pruner, `check_rust_style.sh`, and `check_validation_scorecard.sh` |
-| `doc/` | Overview, done milestones, roadmap, validation thresholds, and documentation license |
-| `.github/workflows/` | GitHub Actions CI (`ci.yml`): Typst PDFs, multi-OS Rust (`fmt`, `clippy`, `cuda-check`, `test`), hygiene (`shellcheck`, `deny`, `machete`), and MSRV `1.89` |
-| `Makefile` | Root workspace commands for Rust checks, PDFs, GPU/Colab runners, and `studies/sfr/superphenix/model` |
-| `CHANGELOG.md` | Version history and release map (`0.1.0` = `M10 + M15` to `1.0.0` = `M35`) |
+| `studies/` | Reactor studies under `studies/<family>/<name>/`: **6** runnable workspace crates (`sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/vera`, `msr/msre`); see [`studies/README.md`](studies/README.md) |
+| `runners/sfr-bench/` | Multi-physics benchmark, validation, BEPU, lattice/burnup, dual-oracle, and GLLS CLI (`atome-sfr-bench`); see [`runners/sfr-bench/README.md`](runners/sfr-bench/README.md) |
+| `benchmarks/` | Cross-hardware GPU result slots (`l4/`, `a100/`, `g4/`, `h100/`), `main_benchmarks.typ`, and `main_m35_assimilation.typ` |
+| `guide/` | Plain-language visual simulation handbook (`main_guide.typ`) |
+| `templates/` | Shared Typst layouts (`common/`), vector assets (`assets/`), and bibliography (`references.yml`) |
+| `scripts/` | Colab/VPS runners (`colab.sh`, `colab_g4_hero.sh`, `colab_openmc_ce.sh`, `vps_openmc_*.sh`), `check_njoy_free_parity.sh`, `check_rust_style.sh`, `check_validation_scorecard.sh`, `prune_results.sh` |
+| `doc/` | Overview, architecture diagrams, campaign spec, roadmap, validation thresholds, done milestones, TODO, and CC-BY 4.0 license |
+| `.github/workflows/` | Multi-job CI (`ci.yml`): 9 Typst PDFs, multi-OS Rust (`fmt`, `clippy`, `cuda-check`, `test`, scorecard), hygiene (`shellcheck`, `deny`, `machete`), and MSRV `1.89.0` |
+| `Makefile` | Root workspace targets for Rust checks, 9 Typst PDFs, offline studies, GPU/Colab runners, and all 6 reactor models |
+| `CHANGELOG.md` | Version history and release map (`0.1.0` → `1.0.0`) |
+
+---
+
+## Typst PDF Reports (`make docs` → `export/`)
+
+| Output PDF | Typst Source | Make Target | Scope |
+| :--- | :--- | :--- | :--- |
+| `export/main_results.pdf` | `studies/sfr/superphenix/report/main_results.typ` | `make docs-results` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
+| `export/main_benchmarks.pdf` | `benchmarks/main_benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
+| `export/main_guide.pdf` | `guide/main_guide.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
+| `export/main_astrid.pdf` | `studies/sfr/astrid/report/main_astrid.typ` | `make docs-studies` | ASTRID `CFV` low-void sodium-plenum study & `APOLLO3` gates |
+| `export/main_phenix.pdf` | `studies/sfr/phenix/report/main_phenix.typ` | `make docs-studies` | Phénix `EOL` `IAEA-TECDOC-1703` natural circulation & `ACLP` flowering |
+| `export/main_ebr2.pdf` | `studies/sfr/ebr2/report/main_ebr2.typ` | `make docs-studies` | `EBR-II` `SHRT-17` (LOF) & `SHRT-45R` (ULOF) `300 s` transients |
+| `export/main_vera.pdf` | `studies/pwr/vera/report/main_vera.typ` | `make docs-studies` | CASL `VERA` PWR `P1`–`P5` (`Xyz3dMesh`, `GET` ADF, boron, `W-3`, `.vtu`) |
+| `export/main_msre.pdf` | `studies/msr/msre/report/main_msre.typ` | `make docs-studies` | ORNL `MSRE` `FLiBe` circulating-precursor `beta_eff` & salt EOS margins |
+| `export/main_m35_assimilation.pdf` | `benchmarks/main_m35_assimilation.typ` | `make docs-m35` | Multi-library `C - E` matrix schema & discrete-adjoint `GPT`/`GLLS` assimilation |
 
 ---
 
@@ -46,7 +132,7 @@ make check-spx-model  # Build & run studies/sfr/superphenix/model against atome-
 
 | Folder | Contents |
 | :--- | :--- |
-| `kernel_closures/` | Base kernel & closure verification summaries |
+| `kernel_closures/` | Base kernel contract & nuclear-data closure verification summaries |
 | `core_scorecard/` | Superphénix startup, `OECD/NEA` 3-core burnup, and `Phénix` `CRW` scorecards |
 | `nodal_cmfd/` | Trigonal-Z Nodal `SP3` convergence, `odCMFD` speedup, and rod-cusping curves |
 | `subchannel_zoom/` | Hot-assembly wire-wrapped `546`-subchannel zoom maps and summaries |
@@ -60,7 +146,7 @@ make check-spx-model  # Build & run studies/sfr/superphenix/model against atome-
 
 ## Key Rules
 
-- **One folder per reactor:** Every reactor model has its own geometry, runner configuration, reference checks, and outputs.
+- **One folder per reactor:** Every reactor model owns its `core_map/`, runnable `model/` crate, domain-named `results/`, and standalone Typst `report/`.
 - **Light Git history:** Large binaries (`> 10 MB` HDF5 bundles, OpenMC statepoints, compiled PDFs) live on GitHub Releases with SHA-256 checksums.
 - **Independent oracle:** OpenMC runs are stored strictly as an external Monte Carlo reference (`C - E`) to verify `atome-nuclear`.
 
@@ -68,7 +154,7 @@ make check-spx-model  # Build & run studies/sfr/superphenix/model against atome-
 
 ## Documentation
 
-- [**Overview (`doc/OVERVIEW.md`)**](doc/OVERVIEW.md) · [**Done Milestones (`doc/DONE-MILESTONES.md`)**](doc/DONE-MILESTONES.md) · [**Roadmap (`doc/ROADMAP.md`)**](doc/ROADMAP.md) · [**Validation Thresholds (`doc/ROADMAP-VALIDATION-THRESHOLDS.md`)**](doc/ROADMAP-VALIDATION-THRESHOLDS.md) · [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md)
+- [**Overview (`doc/OVERVIEW.md`)**](doc/OVERVIEW.md) · [**Runner Guide (`runners/sfr-bench/README.md`)**](runners/sfr-bench/README.md) · [**Studies Index (`studies/README.md`)**](studies/README.md) · [**Architecture Guide (`doc/ARCHITECTURE-GUIDE.md`)**](doc/ARCHITECTURE-GUIDE.md) · [**Campaign Spec (`doc/CAMPAIGN-SPEC.md`)**](doc/CAMPAIGN-SPEC.md) · [**TODO (`doc/TODO.md`)**](doc/TODO.md) · [**Done Milestones (`doc/DONE-MILESTONES.md`)**](doc/DONE-MILESTONES.md) · [**Roadmap (`doc/ROADMAP.md`)**](doc/ROADMAP.md) · [**Validation Thresholds (`doc/ROADMAP-VALIDATION-THRESHOLDS.md`)**](doc/ROADMAP-VALIDATION-THRESHOLDS.md) · [**Security (`SECURITY.md`)**](SECURITY.md) · [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md)
 
 ## Companion Repositories
 

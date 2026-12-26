@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-//! Cross-language `OxCaml` (`service_a`) -> HDF5/JSON -> Rust (`service_b`) integration tests.
+//! Cross-language `OxCaml` (`atome-ndgen`) -> HDF5/JSON -> Rust (`atome-io` / `atome-neutronics`)
+//! integration tests verifying bit-exact bundle roundtrips, SHA-256 tamper detection, schema
+//! `1.5.0`/`2.0.0` covariance & multi-region collapse loading, and native `reconr-check` /
+//! `inventory-info` subcommands.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -19,9 +22,13 @@ use atome_io::load_bundle;
 use atome_kernel::csr::csr_row_range;
 use atome_neutronics::{BondarenkoXsProvider, two_group_kinf};
 
+// - helpers section                                                                  - //
+
+// Serialize `opam exec dune` invocations across parallel cargo test threads so concurrent
+// tests never contend on Dune's single-writer `_build/.lock` file.
 static DUNE_LOCK: Mutex<()> = Mutex::new(());
 
-fn service_a_dir() -> PathBuf {
+fn ndgen_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("ATOME_NDGEN_DIR") {
         return PathBuf::from(dir);
     }
@@ -33,6 +40,18 @@ fn service_a_dir() -> PathBuf {
         .parent()
         .expect("org dir")
         .join("atome-ndgen")
+}
+
+/// Resolves the dune executable public name (`atome-ndgen` if renamed, else `atome_service_a`).
+fn ndgen_dune_target(dir: &Path) -> &'static str {
+    let dune_file = dir.join("bin/dune");
+    if let Ok(text) = fs::read_to_string(dune_file)
+        && text.contains("(public_name atome-ndgen)")
+    {
+        "atome-ndgen"
+    } else {
+        "atome_service_a"
+    }
 }
 
 fn unique_temp_dir(tag: &str) -> PathBuf {
@@ -49,28 +68,28 @@ fn unique_temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-fn run_service_a(args: &[&str]) {
-    if let Some(bin) = std::env::var_os("ATOME_SERVICE_A_BIN") {
+fn run_ndgen(args: &[&str]) -> String {
+    if let Some(bin) = std::env::var_os("ATOME_NDGEN_BIN")
+        .or_else(|| std::env::var_os("ATOME_SERVICE_A_BIN"))
+    {
         let output = Command::new(&bin).args(args).output().unwrap_or_else(|e| {
-            panic!(
-                "spawn ATOME_SERVICE_A_BIN {}: {e}",
-                Path::new(&bin).display()
-            )
+            panic!("spawn ATOME_NDGEN_BIN {}: {e}", Path::new(&bin).display())
         });
         assert!(
             output.status.success(),
-            "Service A `{args:?}` failed (status={}):\nstdout: {}\nstderr: {}",
+            "atome-ndgen `{args:?}` failed (status={}):\nstdout: {}\nstderr: {}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        return;
+        return String::from_utf8_lossy(&output.stdout).into_owned();
     }
 
     let _guard = DUNE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let sa_dir = service_a_dir();
+    let sa_dir = ndgen_dir();
+    let target = ndgen_dune_target(&sa_dir);
 
     let output = if sa_dir.join("_opam").exists() {
         Command::new("opam")
@@ -79,7 +98,7 @@ fn run_service_a(args: &[&str]) {
             .arg("--")
             .arg("dune")
             .arg("exec")
-            .arg("atome_service_a")
+            .arg(target)
             .arg("--")
             .args(args)
             .current_dir(&sa_dir)
@@ -92,7 +111,7 @@ fn run_service_a(args: &[&str]) {
             .arg("--")
             .arg("dune")
             .arg("exec")
-            .arg("atome_service_a")
+            .arg(target)
             .arg("--")
             .args(args)
             .current_dir(&sa_dir)
@@ -101,7 +120,7 @@ fn run_service_a(args: &[&str]) {
     } else {
         Command::new("dune")
             .arg("exec")
-            .arg("atome_service_a")
+            .arg(target)
             .arg("--")
             .args(args)
             .current_dir(&sa_dir)
@@ -111,11 +130,16 @@ fn run_service_a(args: &[&str]) {
 
     assert!(
         output.status.success(),
-        "Service A `{args:?}` failed (status={}):\nstdout: {}\nstderr: {}",
+        "atome-ndgen `{args:?}` failed (status={}):\nstdout: {}\nstderr: {}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn run_service_a(args: &[&str]) {
+    let _ = run_ndgen(args);
 }
 
 fn run_service_a_emitter(subcmd: &str, out_dir: &Path) {
@@ -289,7 +313,7 @@ fn verify_ecco33_bundle() {
 }
 
 fn verify_b10_bundle() {
-    // 3. emit-synthetic-b10: CR-X01 cross-language verification (capture = MT102 only, nalpha counted once)
+    // 3. emit-synthetic-b10: verify B-10 capture = MT102 only so (n,alpha) is never double-counted
     let dir_b10 = unique_temp_dir("b10");
     run_service_a_emitter("emit-synthetic-b10", &dir_b10);
     let bundle_b10 = load_bundle(&dir_b10).expect("load synthetic-b10 bundle");
@@ -353,6 +377,10 @@ fn verify_b10_bundle() {
     let _ = fs::remove_dir_all(&dir_b10);
 }
 
+// ------------------------------------------------------------------------------------ //
+// - tests section                                                                    - //
+// ------------------------------------------------------------------------------------ //
+
 #[test]
 fn cross_language_roundtrip_2g_ecco33_b10_and_integrity_error() {
     verify_2g_bundle_and_integrity();
@@ -363,7 +391,7 @@ fn cross_language_roundtrip_2g_ecco33_b10_and_integrity_error() {
 #[test]
 fn cross_language_build_from_endf_roundtrip() {
     let dir_endf = unique_temp_dir("endf");
-    let cfg_path = service_a_dir().join("test/fixtures/build_config.json");
+    let cfg_path = ndgen_dir().join("test/fixtures/build_config.json");
     let cfg_str = cfg_path.to_str().expect("UTF-8 config path");
     let out_str = dir_endf.to_str().expect("UTF-8 out dir");
     run_service_a(&["build-from-endf", cfg_str, out_str]);
@@ -474,7 +502,7 @@ fn cross_language_schema_v15_spx_and_117k_pin_recon() {
 #[test]
 fn cross_language_schema_v20_covariances_roundtrip() {
     let dir = unique_temp_dir("cov_v20");
-    let cfg_path = service_a_dir().join("test/fixtures/build_config_cov.json");
+    let cfg_path = ndgen_dir().join("test/fixtures/build_config_cov.json");
     let cfg_str = cfg_path.to_str().expect("UTF-8 config path");
     let out_str = dir.to_str().expect("UTF-8 out dir");
     run_service_a(&["build-from-endf", cfg_str, out_str]);
@@ -533,7 +561,7 @@ fn cross_language_multiregion_region_nuclides_and_backward_compat() {
     let _ = fs::remove_dir_all(&dir_compat);
 
     let dir_mr = unique_temp_dir("multireg_collapse");
-    let fixtures = service_a_dir().join("test/fixtures");
+    let fixtures = ndgen_dir().join("test/fixtures");
     let cfg_path = dir_mr.join("build_config_mr.json");
     let cfg = format!(
         r#"{{
@@ -586,4 +614,20 @@ fn cross_language_multiregion_region_nuclides_and_backward_compat() {
         "expected distinct regional sigma_inf for ic_mox vs steel_refl, got max_diff={max_diff:e}"
     );
     let _ = fs::remove_dir_all(&dir_mr);
+}
+
+#[test]
+fn cross_language_ndgen_reconr_check_and_inventory_info() {
+    let reconr_out = run_ndgen(&["reconr-check"]);
+    assert!(
+        reconr_out.contains("reconr-check: OK"),
+        "unexpected reconr-check stdout: {reconr_out}"
+    );
+
+    let inv_out = run_ndgen(&["inventory-info"]);
+    assert!(
+        inv_out.contains("burnup inventory:")
+            && inv_out.contains("strictly_ascending_unique=true"),
+        "unexpected inventory-info stdout: {inv_out}"
+    );
 }

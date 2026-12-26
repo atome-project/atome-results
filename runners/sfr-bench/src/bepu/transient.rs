@@ -2,7 +2,7 @@
 
 //! Transient `BEPU` (`docs/BEPU_DESIGN.md` §1): replicas of a coupled
 //! 100 s Phénix transient with perturbed kinetics, feedback, rod-worth, and thermal-hydraulic
-//! closure data. Each replica is an independent CPU run of the `M7a` Phénix `CRW` fixture (spatial
+//! closure data. Each replica is an independent CPU run of the Phénix `CRW` fixture (spatial
 //! `SP3` `PCQM`, multi-channel `TH` with pin conduction, Doppler, sodium density, axial and radial
 //! expansion with the `ACLP` and the driveline and vessel lags); the replicas run in parallel.
 //!
@@ -19,8 +19,8 @@
 //! when it never boils); the fan charts then cover the window every replica completed, and the
 //! time to boiling carries its own Wilks bounds.
 
-use std::fmt::Write as _;
 use std::fs;
+use std::io::{BufWriter, Write as _};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -50,7 +50,7 @@ use crate::demos::transient::{
 };
 use crate::precision::{PrecisionTier, SimPrecision};
 
-// - constants section                                                                - //
+// - timing constants section                                                         - //
 /// Transient length `[s]` (`fast`: 20 s).
 const T_END_S: f64 = 100.0;
 /// Output (fan-chart) time grid spacing `[s]`.
@@ -121,9 +121,9 @@ impl Scenario {
     }
 }
 
-// - constants section                                                                - //
+// - series metadata constants section                                                - //
 /// Quantities recorded on the time grid.
-pub(crate) const SERIES: [(&str, &str); 7] = [
+pub(super) const SERIES: [(&str, &str); 7] = [
     ("power_rel", "Relative power"),
     ("rho_pcm", "Reactivity [pcm]"),
     ("t_fuel_max_k", "Peak fuel temperature [K]"),
@@ -147,11 +147,12 @@ const OUTPUTS: [&str; 10] = [
     "boiled",
 ];
 
-// - structures section                                                               - //
-/// One replica's results: the scalar outputs and the series on the grid (`[quantity][time]`).
+// - replica output structures section                                                - //
+/// One replica's results: the scalar outputs and a flat time-major series `[t * 7 + q]`.
 struct ReplicaOut {
     scalars: Vec<f64>,
-    series: Vec<Vec<f64>>,
+    /// Flat row-major grid samples (`[step * SERIES.len() + quantity]`) avoiding nested `Vec<Vec<>>`.
+    series_flat: Vec<f64>,
 }
 
 /// What every replica shares: the scenario, the mesh and solver settings, and the rod absorber
@@ -160,7 +161,7 @@ struct Shared<'a> {
     scenario: Scenario,
     leg: PhenixLegPrec<'a>,
     b10_nominal: f64,
-    names: Vec<String>,
+    names: &'a [String],
     t_end: f64,
 }
 
@@ -176,7 +177,7 @@ impl Shared<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - replica evaluation helpers section                                               - //
 /// Flow-weighted sodium temperature of axial plane `iz` (`n_r` channels of `n_z` planes).
 fn mixed_t_na(th: &ThField, n_r: usize, n_z: usize, iz: usize) -> f64 {
     let m_tot: f64 = th.mdot_ch.iter().map(|m| m.get()).sum();
@@ -191,11 +192,13 @@ fn mixed_t_na(th: &ThField, n_r: usize, n_z: usize, iz: usize) -> f64 {
 }
 
 /// Returns the maximum value in `v` (`f64::NEG_INFINITY` if empty).
+#[inline]
 fn fold_max(v: impl Iterator<Item = f64>) -> f64 {
     v.fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// Returns the minimum value in `v` (`f64::INFINITY` if empty).
+#[inline]
 fn fold_min(v: impl Iterator<Item = f64>) -> f64 {
     v.fold(f64::INFINITY, f64::min)
 }
@@ -218,7 +221,7 @@ fn grid_row(st: &TransientState, n_r: usize, n_z: usize) -> [f64; 7] {
 fn calibrate_nominal_rod(leg: &PhenixLegPrec<'_>) -> Result<f64, String> {
     let (bundle, zais) =
         build_transient_bundle_scaled("M8C-TRANSIENT", TransientScales::NOMINAL)?;
-    // Statistics-grade TH (production pin and channel tolerances, not the M7a verification
+    // Statistics-grade TH (production pin and channel tolerances, not the tighter verification
     // ones): the outputs spread by tens of kelvin.
     let th_cfg = transient_suite_th_cfg(true, leg.th_tol);
     let (mesh, th_model, mut bc, cold_dens, mapper) =
@@ -263,7 +266,7 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
         h_conv: sh.mult(m, "wall_heat_transfer"),
         friction: sh.mult(m, "bundle_friction"),
     };
-    // Statistics-grade TH (production pin and channel tolerances, not the M7a verification
+    // Statistics-grade TH (production pin and channel tolerances, not the tighter verification
     // ones): the outputs spread by tens of kelvin.
     let th_cfg = transient_suite_th_cfg(true, leg.th_tol);
     let (mut mesh, th_model, mut bc, cold_dens, mapper) =
@@ -324,14 +327,10 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
     let halving = FLOW_HALVING_S * sh.mult(m, "flow_halving_time");
 
     let n_grid = grid_points(sh.t_end);
-    let mut series = vec![Vec::with_capacity(n_grid + 1); SERIES.len()];
-    let push = |series: &mut Vec<Vec<f64>>, st: &TransientState| {
-        for (s, v) in series.iter_mut().zip(grid_row(st, n_r, n_z)) {
-            s.push(v);
-        }
-    };
-    push(&mut series, &st);
-    let [_, _, tf_0, tci_0, tout_0, tna_0, bm_0] = grid_row(&st, n_r, n_z);
+    let mut series_flat: Vec<f64> = Vec::with_capacity((n_grid + 1) * SERIES.len());
+    let row0 = grid_row(&st, n_r, n_z);
+    series_flat.extend_from_slice(&row0);
+    let [_, _, tf_0, tci_0, tout_0, tna_0, bm_0] = row0;
     let (mut p_pk, mut tf_pk, mut tci_pk, mut tout_pk, mut tna_max_pk, mut bm_min) = (
         st.power_w / st.power_w_0,
         tf_0,
@@ -389,9 +388,13 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
             tna_max_pk = tna_max_pk.max(tna_max);
             bm_min = bm_min.min(bm);
         }
-        push(&mut series, &st);
+        series_flat.extend_from_slice(&grid_row(&st, n_r, n_z));
     }
-    let final_p = series[0].last().copied().unwrap_or(1.0);
+    let final_p = series_flat
+        .len()
+        .checked_sub(SERIES.len())
+        .and_then(|idx| series_flat.get(idx).copied())
+        .unwrap_or(1.0);
     let boiled = if t_boil.is_some() { 1.0 } else { 0.0 };
     Ok(ReplicaOut {
         scalars: vec![
@@ -406,21 +409,22 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
             t_boil.unwrap_or(sh.t_end),
             boiled,
         ],
-        series,
+        series_flat,
     })
 }
 
 /// Number of grid intervals up to `t_end`.
+#[inline]
 fn grid_points(t_end: f64) -> usize {
     atome_kernel::cast::f64_to_usize_trunc((t_end / GRID_DT_S).round()).unwrap_or(0)
 }
 
-// - structures section                                                               - //
-/// The ensemble's [`BatchSolver`]: every replica of a batch runs in parallel; the series are
-/// kept on the side (the ensemble rows carry the scalar outputs).
+// - transient batch structures section                                               - //
+/// The ensemble's [`BatchSolver`]: every replica of a batch runs in parallel; the flat
+/// time-major series are kept on the side (the ensemble rows carry the scalar outputs).
 struct TransientBatch<'a> {
     shared: Shared<'a>,
-    series: Mutex<Vec<Option<Vec<Vec<f64>>>>>,
+    series: Mutex<Vec<Option<Vec<f64>>>>,
     /// Replicas that failed and why (their outputs are `NaN`, they have no series).
     failed: Mutex<Vec<(usize, String)>>,
 }
@@ -460,7 +464,7 @@ impl BatchSolver for TransientBatch<'_> {
             }
             match o {
                 Ok(o) => {
-                    store[slot] = Some(o.series);
+                    store[slot] = Some(o.series_flat);
                     rows.push(o.scalars);
                 }
                 // A replica beyond a model limit is recorded, not fatal: the statistics and the
@@ -498,10 +502,10 @@ pub(crate) struct TransientBepuResult {
     pub(crate) failed: usize,
 }
 
-// - functions section                                                                - //
-/// The `PhenixLegPrec` of the tier (the M7a Phénix CRW mesh and tolerances). Above the
+// - transient bepu driver section                                                    - //
+/// The `PhenixLegPrec` of the tier (the Phénix CRW mesh and tolerances). Above the
 /// `standard` tier the replicas keep the `standard` mesh and pin shells (with the tier's
-/// tolerances): the ensemble propagates uncertainties, and the deterministic M7a CRW carries the
+/// tolerances): the ensemble propagates uncertainties, and the deterministic CRW carries the
 /// mesh convergence (59 replicas of 100 s on the `extreme` mesh take about an hour).
 fn leg_prec(prec: &SimPrecision) -> PhenixLegPrec<'_> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
@@ -522,24 +526,54 @@ fn leg_prec(prec: &SimPrecision) -> PhenixLegPrec<'_> {
     }
 }
 
+/// Calibrates the nominal `0.50 $` rod absorber density once for `prec`, so back-to-back
+/// `CRW` and `ULOF` transient ensembles share the identical calibration.
+///
+/// # Errors
+/// Returns an error if steady-state calibration fails.
+pub(super) fn calibrate_nominal_rod_for_prec(prec: &SimPrecision) -> Result<f64, String> {
+    let leg = leg_prec(prec);
+    calibrate_nominal_rod(&leg)
+}
+
 /// Runs `replicas` replicas of `scenario` (seeded by `seed`) and writes `replicas.csv`,
 /// `summary.csv`, `fan_<quantity>.csv` and `fan_<quantity>.svg` into `out_dir`.
 ///
 /// # Errors
 /// Returns an error if the calibration, a replica or an output fails.
-pub(crate) fn run_transient_bepu(
+#[cfg(test)]
+pub(super) fn run_transient_bepu(
     out_dir: &Path,
     prec: &SimPrecision,
     scenario: Scenario,
     replicas: usize,
     seed: u64,
 ) -> Result<TransientBepuResult, String> {
+    run_transient_bepu_with_rod(out_dir, prec, scenario, replicas, seed, None)
+}
+
+/// Runs `replicas` replicas of `scenario`, optionally reusing a pre-calibrated nominal rod
+/// absorber density `b10_nominal_opt` from [`calibrate_nominal_rod_for_prec`].
+///
+/// # Errors
+/// Returns an error if calibration, a replica, or output writing fails.
+pub(super) fn run_transient_bepu_with_rod(
+    out_dir: &Path,
+    prec: &SimPrecision,
+    scenario: Scenario,
+    replicas: usize,
+    seed: u64,
+    b10_nominal_opt: Option<f64>,
+) -> Result<TransientBepuResult, String> {
     let t0 = Instant::now();
     fs::create_dir_all(out_dir)
         .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     let leg = leg_prec(prec);
     let t_end = if leg.fast { 20.0 } else { T_END_S };
-    let b10_nominal = calibrate_nominal_rod(&leg)?;
+    let b10_nominal = match b10_nominal_opt {
+        Some(v) => v,
+        None => calibrate_nominal_rod(&leg)?,
+    };
     let design = Design::new(seed, replicas, scenario.params(), Scheme::Random);
     let names = design.names();
     let inputs = design.multipliers().map_err(|e| e.to_string())?;
@@ -549,7 +583,7 @@ pub(crate) fn run_transient_bepu(
             scenario,
             leg,
             b10_nominal,
-            names: names.clone(),
+            names: &names,
             t_end,
         },
         series: Mutex::new(Vec::new()),
@@ -561,7 +595,7 @@ pub(crate) fn run_transient_bepu(
         .failed
         .into_inner()
         .map_err(|_| "failure store poisoned".to_owned())?;
-    let series: Vec<Vec<Vec<f64>>> = solver
+    let series: Vec<Vec<f64>> = solver
         .series
         .into_inner()
         .map_err(|_| "series store poisoned".to_owned())?
@@ -623,7 +657,7 @@ fn write_transient_outputs(
     scenario: Scenario,
     seed: u64,
     run: &EnsembleRun,
-    series: &[Vec<Vec<f64>>],
+    series: &[Vec<f64>],
 ) -> Result<f64, String> {
     let w = |name: &str, text: String| {
         fs::write(out_dir.join(name), text).map_err(|e| format!("write {name}: {e}"))
@@ -631,71 +665,79 @@ fn write_transient_outputs(
     w("replicas.csv", run.replicas_csv(seed))?;
     w("summary.csv", run.summary_csv(seed))?;
     // Replicas that boiled stop early: the fan charts cover the common window.
-    let n_t = series
-        .iter()
-        .flat_map(|s| s.iter().map(Vec::len))
-        .min()
-        .unwrap_or(0);
+    let n_q = SERIES.len();
+    let n_t = series.iter().map(|s| s.len() / n_q).min().unwrap_or(0);
     if n_t == 0 {
         return Err("a replica recorded no time point".to_owned());
     }
     let time: Vec<f64> = (0..n_t).map(|i| usize_to_f64(i) * GRID_DT_S).collect();
-    for (q, (key, label)) in SERIES.iter().enumerate() {
-        let per_replica: Vec<Vec<f64>> = series
-            .iter()
-            .map(|s| s.get(q).map(|v| v[..n_t].to_vec()).unwrap_or_default())
-            .collect();
-        let fan = fan_chart(&time, &per_replica);
-        // Below 59 replicas the Wilks bounds do not exist: the envelope is then the sample range.
-        let lo: Vec<f64> = (0..n_t)
-            .map(|i| {
-                fan.lower[i].unwrap_or_else(|| fold_min(per_replica.iter().map(|s| s[i])))
-            })
-            .collect();
-        let hi: Vec<f64> = (0..n_t)
-            .map(|i| {
-                fan.upper[i].unwrap_or_else(|| fold_max(per_replica.iter().map(|s| s[i])))
-            })
-            .collect();
-        let mut csv = String::from("time_s,mean,lower,upper\n");
-        for i in 0..n_t {
-            let _ = writeln!(
-                csv,
-                "{:.3},{:.8e},{:.8e},{:.8e}",
-                time[i], fan.mean[i], lo[i], hi[i]
+    SERIES.par_iter().enumerate().try_for_each(
+        |(q, &(key, label))| -> Result<(), String> {
+            let per_replica: Vec<Vec<f64>> = series
+                .iter()
+                .map(|s| (0..n_t).map(|t| s[t * n_q + q]).collect())
+                .collect();
+            let fan = fan_chart(&time, &per_replica);
+            // Below 59 replicas the Wilks bounds do not exist: the envelope is then the sample range.
+            let mut lo: Vec<f64> = Vec::with_capacity(n_t);
+            let mut hi: Vec<f64> = Vec::with_capacity(n_t);
+            for i in 0..n_t {
+                lo.push(
+                    fan.lower[i]
+                        .unwrap_or_else(|| fold_min(per_replica.iter().map(|s| s[i]))),
+                );
+                hi.push(
+                    fan.upper[i]
+                        .unwrap_or_else(|| fold_max(per_replica.iter().map(|s| s[i]))),
+                );
+            }
+            let fan_csv_name = format!("fan_{key}.csv");
+            let mut csv_w = BufWriter::new(
+                fs::File::create(out_dir.join(&fan_csv_name))
+                    .map_err(|e| format!("create {fan_csv_name}: {e}"))?,
             );
-        }
-        w(&format!("fan_{key}.csv"), csv)?;
-        crate::bepu::figures::write_fan_svg(
-            &out_dir.join(format!("fan_{key}.svg")),
-            &crate::bepu::figures::Fan {
-                scenario: scenario.as_str(),
-                label,
-                replicas: series.len(),
-                time: &time,
-                mean: &fan.mean,
-                lower: &lo,
-                upper: &hi,
-            },
-        )?;
-    }
+            writeln!(csv_w, "time_s,mean,lower,upper")
+                .map_err(|e| format!("write {fan_csv_name}: {e}"))?;
+            for i in 0..n_t {
+                writeln!(
+                    csv_w,
+                    "{:.3},{:.8e},{:.8e},{:.8e}",
+                    time[i], fan.mean[i], lo[i], hi[i]
+                )
+                .map_err(|e| format!("write {fan_csv_name}: {e}"))?;
+            }
+            csv_w
+                .flush()
+                .map_err(|e| format!("flush {fan_csv_name}: {e}"))?;
+            crate::bepu::figures::write_fan_svg(
+                &out_dir.join(format!("fan_{key}.svg")),
+                &crate::bepu::figures::Fan {
+                    scenario: scenario.as_str(),
+                    label,
+                    replicas: series.len(),
+                    time: &time,
+                    mean: &fan.mean,
+                    lower: &lo,
+                    upper: &hi,
+                },
+            )
+        },
+    )?;
     // Insight 5: Archive full [replica, quantity, time] ensemble trajectory in .atgtt.
     if series.len() >= 2 && n_t >= 2 {
-        let n_q = SERIES.len();
         let n_r = series.len();
         let mut flat = Vec::with_capacity(n_r * n_q * n_t);
         for rep in series {
             for q in 0..n_q {
-                if let Some(col) = rep.get(q) {
-                    flat.extend_from_slice(&col[..n_t]);
-                } else {
-                    flat.extend(std::iter::repeat_n(0.0_f64, n_t));
+                for t in 0..n_t {
+                    flat.push(rep[t * n_q + q]);
                 }
             }
         }
         if let Ok(comp) =
             compress_flux_trajectory_atg(&flat, &[n_r, n_q, n_t], 1.0e-6, Some(23))
         {
+            drop(flat);
             fs::write(out_dir.join("transient_trajectory.atgtt"), comp.to_bytes())
                 .map_err(|e| format!("write transient_trajectory.atgtt: {e}"))?;
             w(

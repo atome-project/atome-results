@@ -32,16 +32,22 @@ G4_LANES          ?=
 M8C_REPORT_STAGES ?=
 M8C_REPORT_REPLICAS ?=
 SPX_PRESETS       ?= cmp,c1d,nominal
-DEP_SOLVER        ?= nem
-DEP_STEPS         ?=
-DEP_EFPD          ?=
-DEP_NUCLIDES      ?=
-SUBDIVISION       ?=
-NZ                ?=
-NEM_TOL           ?=
-TRANS_SCENARIO    ?=
-TRANS_T_END       ?=
-SPX_PRESET        ?=
+DEP_SOLVER         ?= nem
+DEP_CYCLES         ?=
+DEP_STEPS          ?=
+DEP_EFPD           ?=
+DEP_NUCLIDES       ?=
+SUBDIVISION        ?=
+NZ                 ?=
+NEM_TOL            ?=
+TRANS_SCENARIO     ?=
+TRANS_T_END        ?=
+SPX_PRESET         ?=
+ORACLE             ?=
+ORACLE_INPUT       ?=
+NATIVE_BUNDLE      ?=
+NJOY_BUNDLE        ?=
+PARITY_THRESHOLD_PCM ?=
 CLI_FEATURES      ?= $(if $(filter Darwin,$(shell uname -s)),,--no-default-features)
 KEEP_AWAKE        := $(if $(shell command -v caffeinate 2>/dev/null),caffeinate -i,)
 
@@ -63,27 +69,38 @@ BENCH_RUN      := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" cargo run --r
 CUDA_RUN       := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
 CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" $(KEEP_AWAKE) cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
 
-.PHONY: help fmt fmt-check clippy cuda-check test test-cross-language deny machete \
-	scorecard check-all docs docs-results docs-bench docs-guide check-spx-model \
+.PHONY: help fmt fmt-check clippy doc-check cuda-check test test-cross-language deny machete \
+	scorecard check-all docs docs-results docs-bench docs-guide docs-studies docs-m35 check-spx-model \
+	check-njoy-free-parity lattice-burnup-study multilib-glls-study oracle-dashboard \
 	release-cpu release-cuda core-map dump-oracle \
 	cuda-probe cuda-test-gpu cuda-verify-oracle gpu-kernels-bench \
 	bepu-bench bepu-bench-gpu bepu-hero-gpu pin-cutout-bench-gpu spx-ce-bench-gpu \
 	deplete-3d-bench-gpu transient-3d-bench-gpu report-assets-gpu pack-gpu-results prune-results
 
 help:
-	@echo "atome-results Makefile targets:"
-	@echo "  fmt                  Format all Rust workspace sources (cargo fmt --all)"
-	@echo "  fmt-check            Check Rust formatting and 90-col SPDX/banner style rules"
-	@echo "  clippy               Workspace clippy with -D warnings"
-	@echo "  cuda-check           Feature-gated CUDA compile check for atome-sfr-bench"
-	@echo "  test                 Run sfr-bench unit/prototype tests and superphenix-model"
-	@echo "  test-cross-language  Run OxCaml cross-language test (requires sibling atome-ndgen)"
-	@echo "  deny                 Check advisories, bans, licenses, and sources (cargo-deny)"
-	@echo "  machete              Check for unused dependencies (cargo-machete)"
-	@echo "  scorecard            Run scripts/check_validation_scorecard.sh"
-	@echo "  docs                 Compile all 3 Typst PDFs into export/"
-	@echo "  check-spx-model      Run studies/sfr/superphenix/model against atome-nuclear's atome-sdk (sfr)"
-	@echo "  check-all            Run fmt-check, clippy, cuda-check, test, deny, machete, docs"
+	@echo "atome-results Makefile targets (7 crates, 9 Typst PDFs):"
+	@echo "  fmt                    Format all Rust workspace sources (cargo fmt --all)"
+	@echo "  fmt-check              Check Rust formatting and 90-col SPDX/banner style rules"
+	@echo "  clippy                 Workspace clippy with -D warnings (all 7 crates)"
+	@echo "  doc-check              Build workspace rustdoc with -D warnings (all 7 crates)"
+	@echo "  cuda-check             Feature-gated CUDA compile check for atome-sfr-bench"
+	@echo "  test                   Run all workspace unit/doc/prototype tests + all 6 study binaries"
+	@echo "  test-cross-language    Run 6 OxCaml<->Rust cross_language tests (requires sibling atome-ndgen)"
+	@echo "  deny                   Check advisories, bans, licenses, and sources (cargo-deny)"
+	@echo "  machete                Check for unused dependencies (cargo-machete)"
+	@echo "  scorecard              Run scripts/check_validation_scorecard.sh"
+	@echo "  docs                   Compile all 9 Typst PDFs into export/ (0 warnings)"
+	@echo "  docs-results           Compile Superphenix monograph -> export/main_results.pdf"
+	@echo "  docs-bench             Compile cross-hardware GPU benchmark report -> export/main_benchmarks.pdf"
+	@echo "  docs-guide             Compile plain-language visual handbook -> export/main_guide.pdf"
+	@echo "  docs-studies           Compile astrid, phenix, vera, msre, and ebr2 PDFs -> export/"
+	@echo "  docs-m35               Compile multi-library GLLS assimilation report -> export/main_m35_assimilation.pdf"
+	@echo "  check-spx-model        Run studies/sfr/superphenix/model against atome-sdk (sfr)"
+	@echo "  check-njoy-free-parity Run NJOY-free parity checker (--dry-run unless NATIVE_BUNDLE & NJOY_BUNDLE set)"
+	@echo "  lattice-burnup-study   Run native 2D/1D lattice & 180-nuclide multi-cycle burnup study"
+	@echo "  multilib-glls-study    Run multi-library C-E & CSR GPT/GLLS assimilation study"
+	@echo "  oracle-dashboard       Run dual-oracle (openmc|atome-mc|dual) divergence dashboard"
+	@echo "  check-all              Run fmt-check, clippy, doc-check, cuda-check, test, deny, machete, docs"
 
 fmt:
 	cargo fmt --all
@@ -95,13 +112,22 @@ fmt-check:
 clippy:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
+doc-check:
+	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
 cuda-check:
 	cargo check -p atome-sfr-bench --no-default-features --features cuda --locked
 
 test:
-	cargo test -p atome-sfr-bench --lib --locked
+	cargo test --workspace --lib --locked
+	cargo test --workspace --doc --locked
 	cargo test -p atome-sfr-bench --test atg_physics_prototype --test jfnk_prototype --locked
 	cargo run -p superphenix-model --locked
+	cargo run -p astrid-model --locked
+	cargo run -p phenix-model --locked
+	cargo run -p vera-model --locked
+	cargo run -p msre-model --locked
+	cargo run -p ebr2-model --locked
 
 test-cross-language:
 	cargo test -p atome-sfr-bench --test cross_language --locked
@@ -115,9 +141,9 @@ machete:
 scorecard:
 	./scripts/check_validation_scorecard.sh
 
-check-all: fmt-check clippy cuda-check test deny machete docs
+check-all: fmt-check clippy doc-check cuda-check test deny machete docs
 
-docs: docs-results docs-bench docs-guide
+docs: docs-results docs-bench docs-guide docs-studies docs-m35
 
 docs-results:
 	mkdir -p export
@@ -131,8 +157,38 @@ docs-guide:
 	mkdir -p export
 	typst compile --root . guide/main_guide.typ export/main_guide.pdf
 
+docs-studies:
+	mkdir -p export
+	typst compile --root . studies/sfr/astrid/report/main_astrid.typ export/main_astrid.pdf
+	typst compile --root . studies/sfr/phenix/report/main_phenix.typ export/main_phenix.pdf
+	typst compile --root . studies/pwr/vera/report/main_vera.typ export/main_vera.pdf
+	typst compile --root . studies/msr/msre/report/main_msre.typ export/main_msre.pdf
+	typst compile --root . studies/sfr/ebr2/report/main_ebr2.typ export/main_ebr2.pdf
+
+docs-m35:
+	mkdir -p export
+	typst compile --root . benchmarks/main_m35_assimilation.typ export/main_m35_assimilation.pdf
+
 check-spx-model:
 	cargo run -p superphenix-model --locked
+
+check-njoy-free-parity:
+	./scripts/check_njoy_free_parity.sh \
+		$(if $(and $(NATIVE_BUNDLE),$(NJOY_BUNDLE)),--native-bundle "$(NATIVE_BUNDLE)" --njoy-bundle "$(NJOY_BUNDLE)",--dry-run) \
+		$(if $(PARITY_THRESHOLD_PCM),--threshold-pcm "$(PARITY_THRESHOLD_PCM)",) \
+		--out-dir "$(ABS_OUT_DIR)/njoy_free_parity"
+
+lattice-burnup-study:
+	$(BENCH_RUN) lattice-burnup-study "$(ABS_OUT_DIR)/lattice_burnup_study" \
+		$(if $(DEP_CYCLES),--cycles "$(DEP_CYCLES)",)
+
+multilib-glls-study:
+	$(BENCH_RUN) multilib-glls-study "$(ABS_OUT_DIR)/multilib_glls_study"
+
+oracle-dashboard:
+	$(BENCH_RUN) oracle-dashboard "$(ABS_OUT_DIR)/oracle_dashboard" \
+		$(if $(ORACLE),--oracle "$(ORACLE)",) \
+		$(if $(ORACLE_INPUT),--input "$(ORACLE_INPUT)",)
 
 release-cpu:
 	RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" cargo build --release --manifest-path "$(BENCH_MANIFEST)" $(CLI_FEATURES) --locked

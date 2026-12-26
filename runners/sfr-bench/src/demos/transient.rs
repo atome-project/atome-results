@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 6 CLI drivers (`transient-demo` and `kgh-bench`) wiring `atome-neutronics`
-//! and `atome-th` to `atome-viz` telemetry, charts, and `ParaView` VTU/PVD outputs.
+//! Coupled transient CLI drivers (`transient-demo` and `kgh-bench`) wiring
+//! `atome-neutronics` and `atome-th` to `atome-viz` telemetry, charts, and `ParaView` VTU/PVD outputs.
 //!
-//! Includes the synthetic 2-group, 8-delayed-group `M6` bundle builder, rod-ejection `PCQM` vs.
+//! Includes the synthetic 2-group, 8-delayed-group bundle builder, rod-ejection `PCQM` vs.
 //! Direct `BDF-2` comparison, null-transient drift gate, and the `KGH` feedback-coefficient solver.
 
 use std::cell::RefCell;
@@ -49,7 +49,7 @@ use crate::{
     uniform_edges, write_vtk_mesh,
 };
 
-// - functions section                                                                - //
+// - delayed precursor helpers section                                                - //
 
 /// Returns the `JEFF` 8-group delayed-neutron precursor decay constants `[s^-1]`.
 pub(crate) fn jeff8_lambdas() -> Vec<f64> {
@@ -58,9 +58,9 @@ pub(crate) fn jeff8_lambdas() -> Vec<f64> {
     ]
 }
 
-// - structures section                                                               - //
+// - nuclide spec structures section                                                  - //
 
-/// Microscopic 2-group cross-section specification for a synthetic `M6` nuclide (`[b]`, `[J]`).
+/// Microscopic 2-group cross-section specification for a synthetic transient nuclide (`[b]`, `[J]`).
 #[derive(Clone, Copy)]
 pub(crate) struct TransientNucSpec {
     pub(crate) zai: u32,
@@ -74,17 +74,17 @@ pub(crate) struct TransientNucSpec {
     pub(crate) capt_f_grid: [f64; 4],
 }
 
-// - functions section                                                                - //
+// - nuclide wrapper helpers section                                                  - //
 
-/// Constructs a 2-group `M6` `NuclideData` entry with nominal delayed-neutron fraction (`beta_scale = 1.0`).
+/// Constructs a 2-group `NuclideData` entry with nominal delayed-neutron fraction (`beta_scale = 1.0`).
 pub(crate) fn make_transient_2g_nuclide(spec: TransientNucSpec) -> NuclideData {
     make_m6_2g_nuclide_scaled(spec, 1.0)
 }
 
-// - structures section                                                               - //
+// - transient scale structures section                                               - //
 
-/// Multipliers of the M6 two-group data (the M8c transient BEPU; all `1.0` nominal, which
-/// reproduces [`build_transient_bundle`] bit for bit): the delayed-neutron fraction, the Doppler
+/// Multipliers of the two-group transient data (used by BEPU transient replicas; all `1.0` nominal,
+/// which reproduces [`build_transient_bundle`] bit for bit): the delayed-neutron fraction, the Doppler
 /// broadening (the departure of the resonance self-shielding factors from one) and the inverse
 /// neutron speeds (the prompt generation time).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,9 +105,9 @@ impl TransientScales {
     };
 }
 
-// - functions section                                                                - //
+// - bundle builders section                                                          - //
 
-/// Builds a 2-group `M6` `NuclideData` entry with delayed fractions scaled by `beta_scale`.
+/// Builds a 2-group `NuclideData` entry with delayed fractions scaled by `beta_scale`.
 fn make_m6_2g_nuclide_scaled(spec: TransientNucSpec, beta_scale: f64) -> NuclideData {
     let (n_rx, n_ss, g, idel) = (9_usize, 5_usize, 2_usize, 8_usize);
     let mut f_factors = Vec::with_capacity(n_ss * 2 * 2 * g);
@@ -178,27 +178,27 @@ fn make_m6_2g_nuclide_scaled(spec: TransientNucSpec, beta_scale: f64) -> Nuclide
         nu_prompt: vec![(1.0 - beta_tot) * spec.nu[0], (1.0 - beta_tot) * spec.nu[1]],
         nu_delayed,
         decay_branching: DecayBranching {
-            mode_id: vec![],
-            target_zais: vec![],
-            branching_ratios: vec![],
+            mode_id: Vec::new(),
+            target_zais: Vec::new(),
+            branching_ratios: Vec::new(),
         },
         transmutation_branching: TransmutationBranching {
-            rx_id: vec![],
-            target_zais: vec![],
-            isomeric_ratios: vec![],
+            rx_id: Vec::new(),
+            target_zais: Vec::new(),
+            isomeric_ratios: Vec::new(),
         },
         fission_yields: FissionYields {
-            incident_energies_ev: vec![],
-            product_zais: vec![],
-            indep_yields: vec![],
-            cum_yields: vec![],
-            sf_product_zais: vec![],
-            sf_yields: vec![],
+            incident_energies_ev: Vec::new(),
+            product_zais: Vec::new(),
+            indep_yields: Vec::new(),
+            cum_yields: Vec::new(),
+            sf_product_zais: Vec::new(),
+            sf_yields: Vec::new(),
         },
     }
 }
 
-/// Builds the 5-nuclide (`U238`, `Pu239`, `Na23`, `Fe56`, `B10`) synthetic `M6` library with `scales`.
+/// Builds the 5-nuclide (`U238`, `Pu239`, `Na23`, `Fe56`, `B10`) synthetic transient library with `scales`.
 fn build_m6_nuclides(scales: TransientScales) -> Vec<NuclideData> {
     // The Doppler multiplier scales the departure of every self-shielding factor from one
     // (exactly the nominal grid when it is one).
@@ -277,14 +277,14 @@ fn build_m6_nuclides(scales: TransientScales) -> Vec<NuclideData> {
     ]
 }
 
-/// Builds the nominal synthetic 2-group `M6` `NuclearDataBundle` and its ordered `ZAI` list.
+/// Builds the nominal synthetic 2-group transient `NuclearDataBundle` and its ordered `ZAI` list.
 pub(crate) fn build_transient_bundle(
     lib_id: &str,
 ) -> Result<(NuclearDataBundle, Vec<u32>), String> {
     build_transient_bundle_scaled(lib_id, TransientScales::NOMINAL)
 }
 
-/// [`build_transient_bundle`] with the kinetics and Doppler data scaled by `scales` (M8c replicas).
+/// [`build_transient_bundle`] with the kinetics and Doppler data scaled by `scales` (BEPU replicas).
 ///
 /// # Errors
 /// Returns an error if the bundle fails validation.
@@ -369,7 +369,7 @@ pub(crate) fn build_transient_bundle_scaled(
     Ok((bundle, zais))
 }
 
-// - structures section                                                               - //
+// - xs provider structures section                                                   - //
 
 /// `CrossSectionProvider` evaluating Bondarenko-shielded 2-group XS with optional `B10` rod insertion.
 pub(crate) struct TransientXsProv<'a> {
@@ -476,7 +476,7 @@ impl CrossSectionProvider for TransientXsProv<'_> {
 /// Cells per parallel task when packing transient cross sections.
 const XS_PACK_CHUNK_CELLS: usize = 16;
 
-// - functions section                                                                - //
+// - mesh and coupling helpers section                                                - //
 
 /// Maps row-major `RZ` cell index `iz * n_r + ir` to channel-major `TH` node index `ir * n_z + iz`.
 pub(crate) fn rz_cell_to_th_map(n_r: usize, n_z: usize) -> Vec<usize> {
@@ -505,7 +505,7 @@ pub(crate) fn build_transient_fixture_with_shells(
 }
 
 /// [`build_transient_fixture_with_shells`] whose channels carry the closure multipliers
-/// `scales` (M8c replicas; `None` builds the nominal channels).
+/// `scales` (BEPU replicas; `None` builds the nominal channels).
 ///
 /// # Errors
 /// Returns an error if the mesh, a channel or the TH model cannot be built.
@@ -535,13 +535,6 @@ pub(crate) fn build_transient_fixture_scaled(
             regions.push(usize::from(ir >= blanket_start));
         }
     }
-    let mesh = RzMesh::new(
-        r_edges.clone(),
-        z_edges,
-        regions,
-        BoundaryCond::DirichletZero,
-    )
-    .map_err(|e| format!("transient RzMesh: {e:?}"))?;
     let fissile = BundleGeometry::hex_271_pin_fissile();
     let blanket = BundleGeometry::hex_91_pin_blanket();
     let sa_area_cm2 = 0.5 * 3.0_f64.sqrt() * 17.99 * 17.99;
@@ -590,13 +583,15 @@ pub(crate) fn build_transient_fixture_scaled(
         };
         ch_specs.push(spec);
     }
-    // M8c replicas (closure multipliers given) compute temperatures past the solidus instead of
+    let mesh = RzMesh::new(r_edges, z_edges, regions, BoundaryCond::DirichletZero)
+        .map_err(|e| format!("transient RzMesh: {e:?}"))?;
+    // BEPU replicas (closure multipliers given) compute temperatures past the solidus instead of
     // stopping on the melt alarm; the nominal fixtures keep the alarm.
     let mut th_cfg = th_cfg;
     if scales.is_some() {
         th_cfg.pin_cfg.check_melt = false;
     }
-    let th_model = MultiChannelThModel::try_new(ch_specs, vec![], th_cfg)
+    let th_model = MultiChannelThModel::try_new(ch_specs, Vec::new(), th_cfg)
         .map_err(|e| format!("transient TH model: {e:?}"))?;
     let bc = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(668.15); n_r],
@@ -677,12 +672,13 @@ pub(crate) fn solve_coupled_steady_with_backend(
         fiss_tol: tol.fiss_tol.min(1.0e-11),
         inner_floor: tol.inner_floor.min(1.0e-13),
     };
+    let mut dummy_th = th_init.clone();
     let mut coupler_th = th_init;
     let mut last_eig: Option<(FluxVec, f64)> = None;
     let backend_cell = RefCell::new(backend);
     let coupled = aa
         .solve(&t_eff_init, &t_na_init, |t_eff_th, t_na_th| {
-            let mut dummy_th = coupler_th.clone();
+            dummy_th.clone_from(&coupler_th);
             for i in 0..n_nodes {
                 dummy_th.t_eff[i] = Kelvin::new(t_eff_th[i]);
                 dummy_th.t_na[i] = Kelvin::new(t_na_th[i]);
@@ -697,9 +693,9 @@ pub(crate) fn solve_coupled_steady_with_backend(
                 .borrow_mut()
                 .solve_eigen_rz_op(&op, &neut, &steady_tol, guess)
                 .map_err(atome_th::ThError::NonConverged)?;
-            last_eig = Some((flux.clone(), keff));
             let phi = normalize_power(&op, &flux, p_th_w)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+            last_eig = Some((flux, keff));
             let (q_p, q_d) = op
                 .cell_prompt_and_decay_power(&phi.0)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
@@ -735,7 +731,7 @@ pub(crate) fn solve_coupled_steady_with_backend(
     clippy::too_many_arguments,
     reason = "coupled steady-state helper takes mesh, TH model, BCs, densities, mapper, XS provider, power, and tol"
 )]
-pub(crate) fn solve_coupled_steady(
+fn solve_coupled_steady(
     mesh: &RzMesh,
     th_model: &MultiChannelThModel,
     bc: &CoreBoundaryInputs,
@@ -903,18 +899,41 @@ fn run_null_transient_gate(
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
 
-    let (mut s_p, mut max_p) = (state0.clone(), 0.0_f64);
-    let (mut s_b, mut max_b) = (state0, 0.0_f64);
-    for _ in 0..100 {
-        solver
-            .step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut s_p, 0.05)
-            .map_err(|e| format!("null pcqm: {e:?}"))?;
-        solver
-            .step_direct_bdf(&neut, &mut mesh, &xp, &th_model, &bc, &mut s_b, 0.05, 2)
-            .map_err(|e| format!("null bdf2: {e:?}"))?;
-        max_p = max_p.max((s_p.p_amp - 1.0).abs());
-        max_b = max_b.max((s_b.power_w / s_b.power_w_0 - 1.0).abs());
-    }
+    let mut mesh_b = mesh.clone();
+    let mut s_p = state0.clone();
+    let mut s_b = state0;
+    let (res_p, res_b) = rayon::join(
+        || -> Result<f64, String> {
+            let mut max_p = 0.0_f64;
+            for _ in 0..100 {
+                solver
+                    .step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut s_p, 0.05)
+                    .map_err(|e| format!("null pcqm: {e:?}"))?;
+                max_p = max_p.max((s_p.p_amp - 1.0).abs());
+            }
+            Ok(max_p)
+        },
+        || -> Result<f64, String> {
+            let mut max_b = 0.0_f64;
+            for _ in 0..100 {
+                solver
+                    .step_direct_bdf(
+                        &neut,
+                        &mut mesh_b,
+                        &xp,
+                        &th_model,
+                        &bc,
+                        &mut s_b,
+                        0.05,
+                        2,
+                    )
+                    .map_err(|e| format!("null bdf2: {e:?}"))?;
+                max_b = max_b.max((s_b.power_w / s_b.power_w_0 - 1.0).abs());
+            }
+            Ok(max_b)
+        },
+    );
+    let (max_p, max_b) = (res_p?, res_b?);
     if max_p >= 1.0e-10 || max_b >= 1.0e-10 {
         return Err(format!(
             "null transient drift exceeded 1e-10 (pcqm={max_p:.3e}, bdf2={max_b:.3e})"
@@ -923,7 +942,7 @@ fn run_null_transient_gate(
     Ok((max_p, max_b))
 }
 
-// - structures section                                                               - //
+// - curve summary structures section                                                 - //
 
 /// Collected peak metrics and time-series curves from the `PCQM` vs. `BDF-2` rod-ejection comparison.
 struct TransientRunCurves {
@@ -947,12 +966,13 @@ struct TransientRunCurves {
     tna_pts: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - vtk snapshot helpers section                                                     - //
 
 /// Exports total power density `[W/cm^3]`, `t_fuel_eff_k`, and `t_na_k` `[K]` to the `PVD` time series.
 fn export_rz_vtu_snap(
     pvd: &mut PvdSeriesWriter,
     mesh: &RzMesh,
+    geom: &atome_data::VtkGeometryData,
     mapper: &ThSpatialMapper,
     xs_prov: &dyn CrossSectionProvider,
     st: &TransientState,
@@ -978,11 +998,10 @@ fn export_rz_vtu_snap(
     let (t_eff_rz, t_na_rz, _) = mapper
         .th_to_neutronics_cells(&st.th_field)
         .map_err(|e| format!("snap map: {e:?}"))?;
-    let geom = mesh.export_vtk_geometry();
     write_vtk_mesh(
         pvd,
         st.t_s,
-        &geom,
+        geom,
         &[
             CellFieldView {
                 name: "power_density_w_cm3",
@@ -1006,7 +1025,7 @@ fn export_rz_vtu_snap(
 /// Result tuple `(peak_power_w, integrated_energy_j, time_ms_vs_rel_power)` for the Direct `BDF-2` leg.
 type Bdf2LegResult = (f64, f64, Vec<(f64, f64)>);
 
-// - functions section                                                                - //
+// - transient benchmark driver section                                               - //
 
 /// Runs the fixed-step Direct `BDF-2` rod-ejection reference leg and writes `timeseries_bdf2.csv`.
 #[allow(
@@ -1032,7 +1051,8 @@ fn run_bdf2_ejection_leg(
     let mut bc_b = bc_init.clone();
     let dt_b = t_end / usize_to_f64(bdf_steps);
     let (mut peak_b, mut energy_b) = (st_b.power_w, 0.0_f64);
-    let mut bdf2_pts = vec![(0.0, 1.0)];
+    let mut bdf2_pts = Vec::with_capacity(bdf_steps + 1);
+    bdf2_pts.push((0.0, 1.0));
     bdf_writer
         .write_row(&telemetry_row_from_state(&st_b, bc_b.z_cr[0]))
         .map_err(|e| format!("bdf2 row0: {e}"))?;
@@ -1063,10 +1083,10 @@ fn run_rod_ejection_comparison(
     out_dir: &Path,
     mesh: &mut RzMesh,
     th_model: &MultiChannelThModel,
-    bc_init: &CoreBoundaryInputs,
+    bc_init: CoreBoundaryInputs,
     mapper: &ThSpatialMapper,
     xs_prov: &TransientXsProv<'_>,
-    state0: &TransientState,
+    state0: TransientState,
     bdf_steps: usize,
     fast: bool,
     skip_vtk: bool,
@@ -1089,110 +1109,273 @@ fn run_rod_ejection_comparison(
     let solver = FvmTransientSolver::new(cfg);
 
     let (t_ramp, t_end) = (1.0e-3_f64, 1.2e-2_f64);
-    let (peak_b, energy_b, bdf2_pts) = run_bdf2_ejection_leg(
-        out_dir, &neut, &solver, mesh, th_model, bc_init, xs_prov, state0, t_ramp, t_end,
-        bdf_steps,
-    )?;
-
-    let mut pcqm_writer = TelemetryWriter::create(out_dir.join("timeseries.csv"))
-        .map_err(|e| format!("pcqm csv: {e}"))?;
-    let mut pvd = if skip_vtk {
-        None
-    } else {
-        Some(
-            PvdSeriesWriter::new(out_dir.join("rz"), "transient")
-                .map_err(|e| format!("pvd: {e}"))?,
-        )
-    };
-    let mut st_p = state0.clone();
-    let mut bc_p = bc_init.clone();
-    let row0 = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
-    pcqm_writer
-        .write_row(&row0)
-        .map_err(|e| format!("pcqm row0: {e}"))?;
-    if let Some(pvd_w) = pvd.as_mut() {
-        export_rz_vtu_snap(pvd_w, mesh, mapper, xs_prov, &st_p, &bc_p.z_cr)?;
-    }
-
-    let (mut peak_p, mut energy_p) = (st_p.power_w, 0.0_f64);
-    let (mut pcqm_steps, mut pcqm_rejects) = (0_usize, 0_usize);
-    let (mut tf_max, mut tc_max, mut tna_max, mut min_bm) = (
-        row0.t_fuel_max_k.unwrap_or(0.0),
-        row0.t_clad_max_k.unwrap_or(0.0),
-        row0.t_na_max_k.unwrap_or(0.0),
-        row0.min_boil_margin_k.unwrap_or(f64::INFINITY),
-    );
-    let mut pcqm_pts = vec![(0.0, 1.0)];
-    let mut rho_pts = vec![(0.0, row0.rho_pcm)];
-    let mut tf_pts = vec![(0.0, tf_max)];
-    let mut tc_pts = vec![(0.0, tc_max)];
-    let mut tna_pts = vec![(0.0, tna_max)];
-
-    let pcqm_dt_cap = if fast { 1.5e-5_f64 } else { 1.0e-5_f64 };
-    let mut dt_next = pcqm_dt_cap;
-    let mut next_snap_t = 1.0e-3_f64;
-    while st_p.t_s < t_end - 1.0e-12 {
-        let dt = dt_next.min(t_end - st_p.t_s).min(pcqm_dt_cap);
-        bc_p.z_cr[0] = (1.0 - (st_p.t_s + dt) / t_ramp).clamp(0.0, 1.0);
-        let p_prev = st_p.power_w;
-        let stats = solver
-            .step_pcqm(&neut, mesh, xs_prov, th_model, &bc_p, &mut st_p, dt)
-            .map_err(|e| format!("ejection pcqm: {e:?}"))?;
-        dt_next = stats.dt_next;
-        pcqm_steps += 1;
-        pcqm_rejects += stats.rejections;
-        peak_p = peak_p.max(st_p.power_w);
-        energy_p += f64::midpoint(p_prev, st_p.power_w) * stats.dt_used;
-
-        let row = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
-        pcqm_writer
-            .write_row(&row)
-            .map_err(|e| format!("pcqm row: {e}"))?;
-        let t_ms = st_p.t_s * 1.0e3;
-        pcqm_pts.push((t_ms, row.power_rel));
-        rho_pts.push((t_ms, row.rho_pcm));
-        let (tf, tc, tna, bm) = (
-            row.t_fuel_max_k.unwrap_or(0.0),
-            row.t_clad_max_k.unwrap_or(0.0),
-            row.t_na_max_k.unwrap_or(0.0),
-            row.min_boil_margin_k.unwrap_or(f64::INFINITY),
-        );
-        tf_max = tf_max.max(tf);
-        tc_max = tc_max.max(tc);
-        tna_max = tna_max.max(tna);
-        min_bm = min_bm.min(bm);
-        tf_pts.push((t_ms, tf));
-        tc_pts.push((t_ms, tc));
-        tna_pts.push((t_ms, tna));
-
-        if st_p.t_s >= next_snap_t || st_p.t_s >= t_end - 1.0e-12 {
-            if let Some(pvd_w) = pvd.as_mut() {
-                export_rz_vtu_snap(pvd_w, mesh, mapper, xs_prov, &st_p, &bc_p.z_cr)?;
+    let mut mesh_bdf = mesh.clone();
+    let state0_bdf = state0.clone();
+    let bc_bdf = bc_init.clone();
+    let (res_bdf, res_pcqm) = rayon::join(
+        || {
+            run_bdf2_ejection_leg(
+                out_dir,
+                &neut,
+                &solver,
+                &mut mesh_bdf,
+                th_model,
+                &bc_bdf,
+                xs_prov,
+                &state0_bdf,
+                t_ramp,
+                t_end,
+                bdf_steps,
+            )
+        },
+        || -> Result<TransientRunCurves, String> {
+            let mut pcqm_writer = TelemetryWriter::create(out_dir.join("timeseries.csv"))
+                .map_err(|e| format!("pcqm csv: {e}"))?;
+            let mut pvd = if skip_vtk {
+                None
+            } else {
+                Some(
+                    PvdSeriesWriter::new(out_dir.join("rz"), "transient")
+                        .map_err(|e| format!("pvd: {e}"))?,
+                )
+            };
+            // Geometry is static here (`cfg.expansion` is `None`), so export VTK vertices once.
+            let static_geom = pvd.as_ref().map(|_| mesh.export_vtk_geometry());
+            let beta_eff_pcm = state0.prk_prev.beta_eff * 1.0e5;
+            let mut st_p = state0;
+            let mut bc_p = bc_init;
+            let row0 = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
+            pcqm_writer
+                .write_row(&row0)
+                .map_err(|e| format!("pcqm row0: {e}"))?;
+            if let (Some(pvd_w), Some(geom)) = (pvd.as_mut(), static_geom.as_ref()) {
+                export_rz_vtu_snap(
+                    pvd_w, mesh, geom, mapper, xs_prov, &st_p, &bc_p.z_cr,
+                )?;
             }
-            next_snap_t += 1.0e-3;
-        }
-    }
 
-    Ok(TransientRunCurves {
-        peak_p_pcqm: peak_p,
-        peak_p_bdf2: peak_b,
-        energy_pcqm_j: energy_p,
-        energy_bdf2_j: energy_b,
-        pcqm_steps,
-        pcqm_rejects,
-        bdf2_steps: bdf_steps,
-        t_fuel_max_k: tf_max,
-        t_clad_max_k: tc_max,
-        t_na_max_k: tna_max,
-        min_boil_k: min_bm,
-        beta_eff_pcm: state0.prk_prev.beta_eff * 1.0e5,
-        pcqm_pts,
-        bdf2_pts,
-        rho_pts,
-        tf_pts,
-        tc_pts,
-        tna_pts,
-    })
+            let (mut peak_p, mut energy_p) = (st_p.power_w, 0.0_f64);
+            let (mut pcqm_steps, mut pcqm_rejects) = (0_usize, 0_usize);
+            let (mut tf_max, mut tc_max, mut tna_max, mut min_bm) = (
+                row0.t_fuel_max_k.unwrap_or(0.0),
+                row0.t_clad_max_k.unwrap_or(0.0),
+                row0.t_na_max_k.unwrap_or(0.0),
+                row0.min_boil_margin_k.unwrap_or(f64::INFINITY),
+            );
+            let est_pts = if fast { 1_024 } else { 1_536 };
+            let mut pcqm_pts = Vec::with_capacity(est_pts);
+            let mut rho_pts = Vec::with_capacity(est_pts);
+            let mut tf_pts = Vec::with_capacity(est_pts);
+            let mut tc_pts = Vec::with_capacity(est_pts);
+            let mut tna_pts = Vec::with_capacity(est_pts);
+            pcqm_pts.push((0.0, 1.0));
+            rho_pts.push((0.0, row0.rho_pcm));
+            tf_pts.push((0.0, tf_max));
+            tc_pts.push((0.0, tc_max));
+            tna_pts.push((0.0, tna_max));
+
+            let pcqm_dt_cap = if fast { 1.5e-5_f64 } else { 1.0e-5_f64 };
+            let mut dt_next = pcqm_dt_cap;
+            let mut next_snap_t = 1.0e-3_f64;
+            while st_p.t_s < t_end - 1.0e-12 {
+                let dt = dt_next.min(t_end - st_p.t_s).min(pcqm_dt_cap);
+                bc_p.z_cr[0] = (1.0 - (st_p.t_s + dt) / t_ramp).clamp(0.0, 1.0);
+                let p_prev = st_p.power_w;
+                let stats = solver
+                    .step_pcqm(&neut, mesh, xs_prov, th_model, &bc_p, &mut st_p, dt)
+                    .map_err(|e| format!("ejection pcqm: {e:?}"))?;
+                dt_next = stats.dt_next;
+                pcqm_steps += 1;
+                pcqm_rejects += stats.rejections;
+                peak_p = peak_p.max(st_p.power_w);
+                energy_p += f64::midpoint(p_prev, st_p.power_w) * stats.dt_used;
+
+                let row = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
+                pcqm_writer
+                    .write_row(&row)
+                    .map_err(|e| format!("pcqm row: {e}"))?;
+                let t_ms = st_p.t_s * 1.0e3;
+                pcqm_pts.push((t_ms, row.power_rel));
+                rho_pts.push((t_ms, row.rho_pcm));
+                let (tf, tc, tna, bm) = (
+                    row.t_fuel_max_k.unwrap_or(0.0),
+                    row.t_clad_max_k.unwrap_or(0.0),
+                    row.t_na_max_k.unwrap_or(0.0),
+                    row.min_boil_margin_k.unwrap_or(f64::INFINITY),
+                );
+                tf_max = tf_max.max(tf);
+                tc_max = tc_max.max(tc);
+                tna_max = tna_max.max(tna);
+                min_bm = min_bm.min(bm);
+                tf_pts.push((t_ms, tf));
+                tc_pts.push((t_ms, tc));
+                tna_pts.push((t_ms, tna));
+
+                if st_p.t_s >= next_snap_t || st_p.t_s >= t_end - 1.0e-12 {
+                    if let (Some(pvd_w), Some(geom)) =
+                        (pvd.as_mut(), static_geom.as_ref())
+                    {
+                        export_rz_vtu_snap(
+                            pvd_w, mesh, geom, mapper, xs_prov, &st_p, &bc_p.z_cr,
+                        )?;
+                    }
+                    next_snap_t += 1.0e-3;
+                }
+            }
+
+            Ok(TransientRunCurves {
+                peak_p_pcqm: peak_p,
+                peak_p_bdf2: 0.0,
+                energy_pcqm_j: energy_p,
+                energy_bdf2_j: 0.0,
+                pcqm_steps,
+                pcqm_rejects,
+                bdf2_steps: bdf_steps,
+                t_fuel_max_k: tf_max,
+                t_clad_max_k: tc_max,
+                t_na_max_k: tna_max,
+                min_boil_k: min_bm,
+                beta_eff_pcm,
+                pcqm_pts,
+                bdf2_pts: Vec::new(),
+                rho_pts,
+                tf_pts,
+                tc_pts,
+                tna_pts,
+            })
+        },
+    );
+    let (peak_b, energy_b, bdf2_pts) = res_bdf?;
+    let mut curves = res_pcqm?;
+    curves.peak_p_bdf2 = peak_b;
+    curves.energy_bdf2_j = energy_b;
+    curves.bdf2_pts = bdf2_pts;
+    Ok(curves)
+}
+
+fn export_transient_power_charts(
+    out_dir: &Path,
+    c: &TransientRunCurves,
+) -> Result<(), String> {
+    let (r_pow, r_log) = rayon::join(
+        || {
+            write_multi_line_chart_styled_svg(
+                &out_dir.join("power_pcqm_vs_bdf2.svg"),
+                "Rod Ejection (+1.15 β_{eff}): PCQM vs Direct BDF-2",
+                "Time [ms]",
+                "Relative Power P(t) / P_{0} [-]",
+                &[
+                    LineSeriesSpec {
+                        label: "PCQM (Radau IIA)",
+                        color: SERIES_COLORS[0],
+                        points: &c.pcqm_pts,
+                    },
+                    LineSeriesSpec {
+                        label: "Direct BDF-2",
+                        color: SERIES_COLORS[1],
+                        points: &c.bdf2_pts,
+                    },
+                ],
+                &[false, true],
+            )
+            .map_err(|e| format!("power_pcqm_vs_bdf2.svg: {e}"))
+        },
+        || {
+            let pcqm_log_pts: Vec<(f64, f64)> = c
+                .pcqm_pts
+                .iter()
+                .map(|&(t, p)| (t, p.max(1.0e-12).log10()))
+                .collect();
+            let bdf2_log_pts: Vec<(f64, f64)> = c
+                .bdf2_pts
+                .iter()
+                .map(|&(t, p)| (t, p.max(1.0e-12).log10()))
+                .collect();
+            write_multi_line_chart_styled_svg(
+                &out_dir.join("power_log_pcqm_vs_bdf2.svg"),
+                "Rod Ejection (+1.15 β_{eff}, Log Scale): PCQM vs BDF-2",
+                "Time [ms]",
+                "log_{10}(P(t) / P_{0}) [-]",
+                &[
+                    LineSeriesSpec {
+                        label: "PCQM (Radau IIA)",
+                        color: SERIES_COLORS[0],
+                        points: &pcqm_log_pts,
+                    },
+                    LineSeriesSpec {
+                        label: "Direct BDF-2",
+                        color: SERIES_COLORS[1],
+                        points: &bdf2_log_pts,
+                    },
+                ],
+                &[false, true],
+            )
+            .map_err(|e| format!("power_log_pcqm_vs_bdf2.svg: {e}"))
+        },
+    );
+    r_pow?;
+    r_log
+}
+
+fn export_transient_rho_temp_charts(
+    out_dir: &Path,
+    c: &TransientRunCurves,
+) -> Result<(), String> {
+    let t_end_ms = c.rho_pts.last().map_or(12.0, |&(t, _)| t);
+    let beta_ref_pts = [(0.0, c.beta_eff_pcm), (t_end_ms, c.beta_eff_pcm)];
+    let (r_rho, r_temp) = rayon::join(
+        || {
+            write_multi_line_chart_styled_svg(
+                &out_dir.join("reactivity_pcm.svg"),
+                "Dynamic Reactivity ρ(t) (+1.15 β_{eff} Ejection)",
+                "Time [ms]",
+                "ρ(t) [pcm]",
+                &[
+                    LineSeriesSpec {
+                        label: "ρ(t)",
+                        color: SERIES_COLORS[0],
+                        points: &c.rho_pts,
+                    },
+                    LineSeriesSpec {
+                        label: "1.00 β_{eff} (prompt critical)",
+                        color: SERIES_COLORS[1],
+                        points: &beta_ref_pts,
+                    },
+                ],
+                &[false, true],
+            )
+            .map_err(|e| format!("reactivity_pcm.svg: {e}"))
+        },
+        || {
+            write_multi_line_chart_styled_svg(
+                &out_dir.join("peak_temps_k.svg"),
+                "Peak Thermal Response (+1.15 β_{eff} Ejection)",
+                "Time [ms]",
+                "Peak Temperature [K]",
+                &[
+                    LineSeriesSpec {
+                        label: "T_{fuel,max}",
+                        color: SERIES_COLORS[1],
+                        points: &c.tf_pts,
+                    },
+                    LineSeriesSpec {
+                        label: "T_{clad,max}",
+                        color: SERIES_COLORS[2],
+                        points: &c.tc_pts,
+                    },
+                    LineSeriesSpec {
+                        label: "T_{Na,max}",
+                        color: SERIES_COLORS[0],
+                        points: &c.tna_pts,
+                    },
+                ],
+                &[false, false, true],
+            )
+            .map_err(|e| format!("peak_temps_k.svg: {e}"))
+        },
+    );
+    r_rho?;
+    r_temp
 }
 
 fn export_transient_charts(
@@ -1200,117 +1383,31 @@ fn export_transient_charts(
     c: &TransientRunCurves,
     skip_png: bool,
 ) -> Result<(), String> {
-    write_multi_line_chart_styled_svg(
-        &out_dir.join("power_pcqm_vs_bdf2.svg"),
-        "Rod Ejection (+1.15 β_{eff}): PCQM vs Direct BDF-2",
-        "Time [ms]",
-        "Relative Power P(t) / P_{0} [-]",
-        &[
-            LineSeriesSpec {
-                label: "PCQM (Radau IIA)",
-                color: SERIES_COLORS[0],
-                points: &c.pcqm_pts,
-            },
-            LineSeriesSpec {
-                label: "Direct BDF-2",
-                color: SERIES_COLORS[1],
-                points: &c.bdf2_pts,
-            },
-        ],
-        &[false, true],
-    )
-    .map_err(|e| format!("power_pcqm_vs_bdf2.svg: {e}"))?;
-
-    let pcqm_log_pts: Vec<(f64, f64)> = c
-        .pcqm_pts
-        .iter()
-        .map(|&(t, p)| (t, p.max(1.0e-12).log10()))
-        .collect();
-    let bdf2_log_pts: Vec<(f64, f64)> = c
-        .bdf2_pts
-        .iter()
-        .map(|&(t, p)| (t, p.max(1.0e-12).log10()))
-        .collect();
-    write_multi_line_chart_styled_svg(
-        &out_dir.join("power_log_pcqm_vs_bdf2.svg"),
-        "Rod Ejection (+1.15 β_{eff}, Log Scale): PCQM vs BDF-2",
-        "Time [ms]",
-        "log_{10}(P(t) / P_{0}) [-]",
-        &[
-            LineSeriesSpec {
-                label: "PCQM (Radau IIA)",
-                color: SERIES_COLORS[0],
-                points: &pcqm_log_pts,
-            },
-            LineSeriesSpec {
-                label: "Direct BDF-2",
-                color: SERIES_COLORS[1],
-                points: &bdf2_log_pts,
-            },
-        ],
-        &[false, true],
-    )
-    .map_err(|e| format!("power_log_pcqm_vs_bdf2.svg: {e}"))?;
-
-    if !skip_png {
-        write_line_chart_png(
-            &out_dir.join("power_pcqm.png"),
-            "Rod Ejection (+1.15 beta_eff) Power Excursion (PCQM)",
-            "Time [ms]",
-            "P(t) / P_{0} [-]",
-            &c.pcqm_pts,
-        )
-        .map_err(|e| format!("power_pcqm.png: {e}"))?;
-    }
-
-    let t_end_ms = c.rho_pts.last().map_or(12.0, |&(t, _)| t);
-    let beta_ref_pts = [(0.0, c.beta_eff_pcm), (t_end_ms, c.beta_eff_pcm)];
-    write_multi_line_chart_styled_svg(
-        &out_dir.join("reactivity_pcm.svg"),
-        "Dynamic Reactivity ρ(t) (+1.15 β_{eff} Ejection)",
-        "Time [ms]",
-        "ρ(t) [pcm]",
-        &[
-            LineSeriesSpec {
-                label: "ρ(t)",
-                color: SERIES_COLORS[0],
-                points: &c.rho_pts,
-            },
-            LineSeriesSpec {
-                label: "1.00 β_{eff} (prompt critical)",
-                color: SERIES_COLORS[1],
-                points: &beta_ref_pts,
-            },
-        ],
-        &[false, true],
-    )
-    .map_err(|e| format!("reactivity_pcm.svg: {e}"))?;
-
-    write_multi_line_chart_styled_svg(
-        &out_dir.join("peak_temps_k.svg"),
-        "Peak Thermal Response (+1.15 β_{eff} Ejection)",
-        "Time [ms]",
-        "Peak Temperature [K]",
-        &[
-            LineSeriesSpec {
-                label: "T_{fuel,max}",
-                color: SERIES_COLORS[1],
-                points: &c.tf_pts,
-            },
-            LineSeriesSpec {
-                label: "T_{clad,max}",
-                color: SERIES_COLORS[2],
-                points: &c.tc_pts,
-            },
-            LineSeriesSpec {
-                label: "T_{Na,max}",
-                color: SERIES_COLORS[0],
-                points: &c.tna_pts,
-            },
-        ],
-        &[false, false, true],
-    )
-    .map_err(|e| format!("peak_temps_k.svg: {e}"))
+    let (r_pow, (r_png, r_rt)) = rayon::join(
+        || export_transient_power_charts(out_dir, c),
+        || {
+            rayon::join(
+                || {
+                    if skip_png {
+                        Ok(())
+                    } else {
+                        write_line_chart_png(
+                            &out_dir.join("power_pcqm.png"),
+                            "Rod Ejection (+1.15 beta_eff) Power Excursion (PCQM)",
+                            "Time [ms]",
+                            "P(t) / P_{0} [-]",
+                            &c.pcqm_pts,
+                        )
+                        .map_err(|e| format!("power_pcqm.png: {e}"))
+                    }
+                },
+                || export_transient_rho_temp_charts(out_dir, c),
+            )
+        },
+    );
+    r_pow?;
+    r_png?;
+    r_rt
 }
 
 #[allow(
@@ -1402,66 +1499,81 @@ pub(crate) fn run_transient_demo_with_config(
         ThModelConfig::verification()
     };
 
-    let (null_pcqm, null_bdf2) =
-        run_null_transient_gate(n_r, n_z, pin_shells, &bundle, &zais)?;
-
     let p_th_w = 4.0e7_f64;
-    let (mut mesh, th_model, bc, cold_dens, mapper) =
-        build_transient_fixture_with_shells(n_r, n_z, pin_shells, th_cfg)?;
-    let p_ref = volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
-    let th_ref = th_model
-        .solve_steady(&p_ref, &bc)
-        .map_err(|e| format!("th_ref steady: {e:?}"))?;
-    let (b10_cal, worth_dollars) = calibrate_b10_for_dollars(
-        &mesh, &mapper, &cold_dens, &th_ref, &bundle, &zais, 1.15,
-    )?;
-    let xp = TransientXsProv {
-        provider: BondarenkoXsProvider::new(&bundle),
-        mapper: mapper.clone(),
-        zais,
-        n_r,
-        rod_b10_density: b10_cal,
-        rod_stroke_cm: 1.0,
-    };
-    let (op0, phi0, adj0, k0, th0) = solve_coupled_steady_with_backend(
-        &mesh,
-        &th_model,
-        &bc,
-        &cold_dens,
-        &mapper,
-        &xp,
-        p_th_w,
-        &prec.eigen_tol,
-        backend,
-    )?;
-    let state0 = TransientState::from_steady(
-        &op0,
-        &mesh,
-        k0,
-        &phi0,
-        &adj0,
-        jeff8_lambdas(),
-        DecayHeatMetadata::ans51_default_23(),
-        IrradiationHistory::Equilibrium,
-        th0,
-        cold_dens,
-        true,
-    )
-    .map_err(|e| format!("ejection from_steady: {e:?}"))?;
-
     let bdf_steps = prec.trans_bdf2_steps;
-    let curves = run_rod_ejection_comparison(
-        out_dir,
-        &mut mesh,
-        &th_model,
-        &bc,
-        &mapper,
-        &xp,
-        &state0,
-        bdf_steps,
-        fast,
-        prec.skip_vtk,
-    )?;
+    let run_ejection =
+        |be: &mut ComputeBackend| -> Result<(f64, TransientRunCurves), String> {
+            let (mut mesh, th_model, bc, cold_dens, mapper) =
+                build_transient_fixture_with_shells(n_r, n_z, pin_shells, th_cfg)?;
+            let p_ref = volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
+            let th_ref = th_model
+                .solve_steady(&p_ref, &bc)
+                .map_err(|e| format!("th_ref steady: {e:?}"))?;
+            let (b10_cal, worth_dollars) = calibrate_b10_for_dollars(
+                &mesh, &mapper, &cold_dens, &th_ref, &bundle, &zais, 1.15,
+            )?;
+            let xp = TransientXsProv {
+                provider: BondarenkoXsProvider::new(&bundle),
+                mapper: mapper.clone(),
+                zais: zais.clone(),
+                n_r,
+                rod_b10_density: b10_cal,
+                rod_stroke_cm: 1.0,
+            };
+            let (op0, phi0, adj0, k0, th0) = solve_coupled_steady_with_backend(
+                &mesh,
+                &th_model,
+                &bc,
+                &cold_dens,
+                &mapper,
+                &xp,
+                p_th_w,
+                &prec.eigen_tol,
+                be,
+            )?;
+            let state0 = TransientState::from_steady(
+                &op0,
+                &mesh,
+                k0,
+                &phi0,
+                &adj0,
+                jeff8_lambdas(),
+                DecayHeatMetadata::ans51_default_23(),
+                IrradiationHistory::Equilibrium,
+                th0,
+                cold_dens,
+                true,
+            )
+            .map_err(|e| format!("ejection from_steady: {e:?}"))?;
+            let curves = run_rod_ejection_comparison(
+                out_dir,
+                &mut mesh,
+                &th_model,
+                bc,
+                &mapper,
+                &xp,
+                state0,
+                bdf_steps,
+                fast,
+                prec.skip_vtk,
+            )?;
+            Ok((worth_dollars, curves))
+        };
+
+    let ((null_pcqm, null_bdf2), (worth_dollars, curves)) = if backend.is_cuda() {
+        let null_res = run_null_transient_gate(n_r, n_z, pin_shells, &bundle, &zais)?;
+        let ej_res = run_ejection(backend)?;
+        (null_res, ej_res)
+    } else {
+        let (null_res, ej_res) = rayon::join(
+            || run_null_transient_gate(n_r, n_z, pin_shells, &bundle, &zais),
+            || {
+                let mut cpu = ComputeBackend::Cpu;
+                run_ejection(&mut cpu)
+            },
+        );
+        (null_res?, ej_res?)
+    };
     let wall_dur = t0.elapsed();
     let (peak_err_pct, energy_err_pct) = export_transient_charts_and_summary(
         out_dir,
@@ -1497,7 +1609,7 @@ pub(crate) fn run_transient_demo_with_scale(
     run_transient_demo_with_config(out_dir, &prec, &mut backend)
 }
 
-/// Runs Milestone 6 coupled transient verification (`null-transient` + calibrated `$1.15`
+/// Runs the coupled transient verification suite (`null-transient` + calibrated `$1.15`
 /// rod-ejection PCQM vs Direct BDF-2) and exports CSVs, SVGs, PNG, and `ParaView` VTU/PVD files.
 /// Returns `(peak_power_rel_err_pct, energy_rel_err_pct, null_max_p_drift_pcqm)`.
 ///
@@ -1507,7 +1619,7 @@ pub fn run_transient_demo(out_dir: &Path) -> Result<(f64, f64, f64), String> {
     run_transient_demo_with_scale(out_dir, false)
 }
 
-// - structures section                                                               - //
+// - kgh state structures section                                                     - //
 
 /// Converged steady-state point `(keff, t_in_k, dt_core_k, power_w)` used to fit `KGH` coefficients.
 #[derive(Clone, Copy)]
@@ -1541,9 +1653,10 @@ struct KghCtx<'a> {
     th_tol: f64,
 }
 
-// - functions section                                                                - //
+// - kgh feedback driver section                                                      - //
 
 /// Computes the axial overlap fraction `[0, 1]` between cell `[z0_cm, z1_cm]` and an inserted control rod.
+#[inline]
 fn rod_axial_overlap_frac(
     z0_cm: f64,
     z1_cm: f64,
@@ -1614,6 +1727,7 @@ fn run_kgh_point(
         z_cr: vec![ctx.z_cr_0_cm / 100.0],
     };
     let mut work_mesh = ctx.base_mesh.clone();
+    let mut eps_z_buf = vec![0.0_f64; ctx.n_z];
     let t_tol = (ctx.th_tol * 100.0).clamp(1.0e-6, 1.0e-4);
     let coupler = AndersonPicardCoupler::new(AndersonPicardConfig {
         m_aa: 4,
@@ -1662,7 +1776,8 @@ fn run_kgh_point(
             )?;
 
             work_mesh.clone_from(ctx.base_mesh);
-            work_mesh.apply_expansion(strains.eps_r, &vec![strains.eps_z; ctx.n_z])?;
+            eps_z_buf.fill(strains.eps_z);
+            work_mesh.apply_expansion(strains.eps_r, &eps_z_buf)?;
             let xs = pack_kgh_cell_macro_xs(
                 ctx, &work_mesh, &t_eff_c, &t_na_c, &rho_na_c, strains,
             )?;
@@ -1688,9 +1803,9 @@ fn run_kgh_point(
                     .map_err(|e| atome_th::ThError::NonConverged(e.to_string()))?;
                 (eig.keff, eig.flux)
             };
-            last_eig = Some((flux.clone(), keff));
             let phi = normalize_power(&op, &flux, p_th_w)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+            last_eig = Some((flux, keff));
             let q_cells = extract_th_q_cells(&op, &phi.0);
             let p_nodes = ctx
                 .mapper
@@ -1791,7 +1906,7 @@ pub(crate) fn run_kgh_bench_with_config(
         spec,
     )?;
     let th_model =
-        MultiChannelThModel::try_new(ch_specs, vec![], ThModelConfig::verification())
+        MultiChannelThModel::try_new(ch_specs, Vec::new(), ThModelConfig::verification())
             .map_err(|e| format!("kgh th_model: {e:?}"))?;
     let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
         .map_err(|e| format!("kgh mapper: {e:?}"))?;

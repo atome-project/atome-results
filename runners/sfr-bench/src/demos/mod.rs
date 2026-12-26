@@ -41,6 +41,7 @@ pub(crate) enum DemoScale {
 
 // - functions section                                                                - //
 /// Generates `n + 1` uniformly spaced grid edges spanning `[0.0, max_cm]` `[cm]`.
+#[inline]
 pub(crate) fn uniform_edges(max_cm: f64, n: usize) -> Vec<f64> {
     (0..=n)
         .map(|i| usize_to_f64(i) * max_cm / usize_to_f64(n))
@@ -81,10 +82,25 @@ pub(crate) fn demo_xs_from_regions(regions: &[usize]) -> MacroXsField {
     let mut sig_a = Vec::with_capacity(n_cells);
     let mut sig_s0_cells = Vec::with_capacity(n_cells);
 
+    let s0_inner = std::sync::Arc::new(CsrMatrixF64 {
+        n_rows: 1,
+        n_cols: 1,
+        indptr: vec![0, 1],
+        indices: vec![0],
+        values: vec![0.24],
+    });
+    let s0_outer = std::sync::Arc::new(CsrMatrixF64 {
+        n_rows: 1,
+        n_cols: 1,
+        indptr: vec![0, 1],
+        indices: vec![0],
+        values: vec![0.30],
+    });
+
     for &reg in regions {
-        let (st, ss0, st2, dd0, dd2) = match reg {
-            0 => (0.28, 0.24, 0.27, 1.35, 0.90), // MOX inner core
-            _ => (0.34, 0.30, 0.33, 1.15, 0.78), // Blanket / outer zone
+        let (st, ss0, st2, dd0, dd2, s0_mat) = match reg {
+            0 => (0.28, 0.24, 0.27, 1.35, 0.90, &s0_inner), // MOX inner core
+            _ => (0.34, 0.30, 0.33, 1.15, 0.78, &s0_outer), // Blanket / outer zone
         };
         sig_t.push(st);
         sig_tr.push(1.0 / (3.0 * dd0));
@@ -92,13 +108,7 @@ pub(crate) fn demo_xs_from_regions(regions: &[usize]) -> MacroXsField {
         d0.push(dd0);
         d2.push(dd2);
         sig_a.push(st - ss0);
-        sig_s0_cells.push(std::sync::Arc::new(CsrMatrixF64 {
-            n_rows: 1,
-            n_cols: 1,
-            indptr: vec![0, 1],
-            indices: vec![0],
-            values: vec![ss0],
-        }));
+        sig_s0_cells.push(std::sync::Arc::clone(s0_mat));
     }
 
     MacroXsField::from_cell_arrays(

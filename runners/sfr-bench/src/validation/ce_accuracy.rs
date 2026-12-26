@@ -57,30 +57,30 @@ use crate::benchmarks::spx_core::{
     spx_regions_3d,
 };
 
-// - constants section                                                                - //
-/// Feat 1 gate: critical k against the CE reference `[pcm]` (APOLLO3 / Faure 2019 nominal).
+// - gate constants section                                                           - //
+/// CE accuracy gate: critical k against the CE reference `[pcm]` (APOLLO3 / Faure 2019 nominal).
 const GATE_K_PCM: f64 = 32.0;
-/// Feat 1 gate: mean absolute fissile assembly power deviation `[%]`.
+/// CE accuracy gate: mean absolute fissile assembly power deviation `[%]`.
 const GATE_POWER_MEAN_PCT: f64 = 0.6;
-/// Feat 1 gate: RMS fissile assembly power deviation `[%]`.
+/// CE accuracy gate: RMS fissile assembly power deviation `[%]`.
 const GATE_POWER_RMS_PCT: f64 = 1.0;
-/// Feat 1 gate: maximum fissile assembly power deviation `[%]` (APOLLO3 / Faure 2019 Table 5.5).
+/// CE accuracy gate: maximum fissile assembly power deviation `[%]` (APOLLO3 / Faure 2019 Table 5.5).
 const GATE_POWER_MAX_PCT: f64 = 2.1;
-/// Feat 1 gate: `21-SCP` rod worth relative error (APOLLO3 / Faure 2019: `1.8 %`).
+/// CE accuracy gate: `21-SCP` rod worth relative error (APOLLO3 / Faure 2019: `1.8 %`).
 const GATE_ROD_REL: f64 = 0.018;
-/// Feat 1 gate: sodium void worth absolute error `[pcm]` (APOLLO3 / Faure 2019: `47 pcm`).
+/// CE accuracy gate: sodium void worth absolute error `[pcm]` (APOLLO3 / Faure 2019: `47 pcm`).
 const GATE_VOID_PCM: f64 = 47.0;
-/// Feat 1 gate: sodium void worth relative error.
+/// CE accuracy gate: sodium void worth relative error.
 const GATE_VOID_REL: f64 = 0.026;
-/// Feat 1 gate: Doppler constant `K_D` relative error (fissile core).
+/// CE accuracy gate: Doppler constant `K_D` relative error (fissile core).
 const GATE_KD_REL: f64 = 0.03;
 /// Doppler state pair `[K]`: exact temperature points of both the `OpenMC` JEFF-3.3 library
 /// and the bundle grid (no interpolation on either side); `ln(2500/600) = 1.43` doubles the
 /// worth of a `900 -> 1800 K` swing, so each state needs only `sigma_k <= ~6.5 pcm`.
 const DOPPLER_T_K: (f64, f64) = (600.0, 2500.0);
-/// Feat 1 reference spec: `OpenMC` k uncertainty `[pcm]`.
+/// CE reference spec: `OpenMC` k uncertainty `[pcm]`.
 const REF_MAX_SIGMA_K_PCM: f64 = 10.0;
-/// Feat 1 reference spec: minimum active batches.
+/// CE reference spec: minimum active batches.
 const REF_MIN_ACTIVE_BATCHES: u64 = 600;
 /// Energy released per fission used when a region gains fission it had no `kappa` for `[J]`.
 pub(super) const KAPPA_FALLBACK_J: f64 = 3.204e-11;
@@ -141,7 +141,7 @@ impl SwapMode {
     }
 }
 
-// - structures section                                                               - //
+// - cli options structures section                                                   - //
 /// Options for [`run_accuracy_pass`].
 #[derive(Clone, Debug)]
 #[allow(
@@ -150,58 +150,58 @@ impl SwapMode {
 )]
 pub(crate) struct AccuracyPassOpts {
     /// Presets to evaluate.
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Bundle directory (`None` = built-in synthetic v1.5).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Directory holding `<preset>/statepoint.*.h5` from the `hom` decks.
-    pub openmc_dir: PathBuf,
+    pub(crate) openmc_dir: PathBuf,
     /// Isothermal fuel temperature `[K]` (must match the decks).
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Isothermal sodium / structure temperature `[K]` (must match the decks).
-    pub t_na_k: f64,
-    /// Radial subdivision of the Atome mesh (`Tri(2)` = the M10 accuracy model since
-    /// 2026-12-18: `Tri(1)` cannot resolve the flux dip of the absorber assemblies, rod worth
+    pub(crate) t_na_k: f64,
+    /// Radial subdivision of the Atome mesh (`Tri(2)` is the reference accuracy model since
+    /// `Tri(1)` cannot resolve the flux dip of the absorber assemblies, rod worth
     /// `-4.2 %` vs `-1.6 %` on CE data, and hides `+43 pcm` of ARO k mesh error).
-    pub subdivision: HexSubdivision,
+    pub(crate) subdivision: HexSubdivision,
     /// Axial planes.
-    pub nz: usize,
+    pub(crate) nz: usize,
     /// NEM convergence tier.
-    pub tol: SolverTolTier,
+    pub(crate) tol: SolverTolTier,
     /// Run the telescoping attributions of the data error.
-    pub attribution: bool,
-    /// Run detailed solver and `ic_mox` slowing-down diagnostics (Track B + Track A).
-    pub solver_diag: bool,
-    /// Skip solving `xs_bundle` and reuse CE results for Track B solver benchmarking.
-    pub ce_only: bool,
+    pub(crate) attribution: bool,
+    /// Run detailed solver-matrix and `ic_mox` slowing-down diagnostics.
+    pub(crate) solver_diag: bool,
+    /// Skip solving `xs_bundle` and reuse CE results for solver-only benchmarking.
+    pub(crate) ce_only: bool,
     /// Solver backend (`Nem` by default, or `Sn`).
-    pub solver_kind: AccuracySolverKind,
+    pub(crate) solver_kind: AccuracySolverKind,
     /// Quadrature used when `solver_kind == AccuracySolverKind::Sn`.
-    pub sn_quad: SnQuadrature,
+    pub(crate) sn_quad: SnQuadrature,
     /// Scattering order used when `solver_kind == AccuracySolverKind::Sn`.
-    pub sn_scatter: SnScatterOrder,
+    pub(crate) sn_scatter: SnScatterOrder,
     /// Make every CE `(g_in, g_out)` Legendre series non-negative on `mu in [-1, 1]` before the
     /// `S_N` solve for diagnostic `OpenMC` multigroup angular-sampling parity.
-    pub legendre_fixup: bool,
+    pub(crate) legendre_fixup: bool,
     /// Keep only part of the CE `l >= 1` moments in the `S_N` run, with `Sigma_tr = Sigma_t - s1_out`
     /// recomputed from the kept moments so no `Sigma_t1` correction is applied (diagnostic).
-    pub aniso_part: AnisoPart,
+    pub(crate) aniso_part: AnisoPart,
     /// `Sigma_t1` of the CE-data solves (`Flux` by default; `Current` needs [`ACC_TALLY_CURRENT`]).
-    pub sig_t1: SigT1Mode,
+    pub(crate) sig_t1: SigT1Mode,
     /// Also compare `CMP` reactivity effects (rod, void and Doppler worths) against the
     /// `cmp_ari` / `cmp_void` / `cmp_dop600` / `cmp_dop2500` statepoints (see [`run_effects`]).
-    pub effects: bool,
+    pub(crate) effects: bool,
     /// Regions (`--swap-regions a,b`) whose bundle cross sections are replaced by the CE data in
     /// one extra solve per preset: the k change locates a data error without the full
     /// attribution.
-    pub swap_regions: Vec<String>,
+    pub(crate) swap_regions: Vec<String>,
     /// One extra solve per mode for the `--swap-regions` (`--swap-modes`, default `all`).
-    pub swap_modes: Vec<SwapMode>,
+    pub(crate) swap_modes: Vec<SwapMode>,
     /// Calibrate `Tri(1)` whole-core mesh-SPH equivalence factors against the `Tri(k)` reference.
-    pub mesh_sph: bool,
+    pub(crate) mesh_sph: bool,
     /// Optional path where calibrated mesh-SPH factors (`mu_{r,g}`) are saved as CSV.
-    pub mesh_sph_save: Option<PathBuf>,
+    pub(crate) mesh_sph_save: Option<PathBuf>,
     /// Optional path to pre-calibrated mesh-SPH factors CSV applied directly on `Tri(1)`.
-    pub mesh_sph_from: Option<PathBuf>,
+    pub(crate) mesh_sph_from: Option<PathBuf>,
 }
 
 impl Default for AccuracyPassOpts {
@@ -242,7 +242,7 @@ impl Default for AccuracyPassOpts {
     }
 }
 
-// - structures section                                                               - //
+// - nodal run structures section                                                     - //
 /// Result of a single nodal (`NEM`) or discrete-ordinates (`S_N`) eigenvalue solve.
 pub(super) struct NemRun {
     pub(super) keff: f64,
@@ -252,11 +252,11 @@ pub(super) struct NemRun {
     pub(super) secs: f64,
 }
 
-// - constants section                                                                - //
+// - nodal solver constants section                                                   - //
 /// Nodal `D_hat` update cap of the accuracy-pass NEM solves (the solver default is 80).
 const ACC_MAX_NODAL_ITERS: usize = 240;
 
-// - functions section                                                                - //
+// - nodal solver helpers section                                                     - //
 /// Cold-start Trigonal-Z `NEM` eigenvalue solve returning `(NemRun, cell_g_phi0)` (`[cell * ng + g]`).
 pub(super) fn solve_nem_mode(
     mesh: &HexZMesh,
@@ -481,7 +481,7 @@ fn solve_sn_mode(
     ))
 }
 
-// - structures section                                                               - //
+// - power metrics structures section                                                 - //
 /// Power-map metrics of one Atome run against `OpenMC`.
 #[derive(Clone, Copy, Debug)]
 struct PowerMetrics {
@@ -499,11 +499,11 @@ struct PowerMetrics {
     openmc_c3_asym_rms: f64,
 }
 
-// - constants section                                                                - //
+// - symmetry constants section                                                       - //
 /// Largest Atome `C3` asymmetry RMS `[%]` for which the model counts as `C3`-symmetric.
 const C3_ATOME_ASYM_MAX_PCT: f64 = 0.05;
 
-// - functions section                                                                - //
+// - symmetry analysis helpers section                                                - //
 /// The two 120-degree images of every assembly when the core map is `C3`-symmetric (every
 /// image exists with the same zone), else `None`.
 fn c3_orbits(map: &CoreMap) -> Option<Vec<[usize; 2]>> {
@@ -593,7 +593,7 @@ fn power_metrics(
     })
 }
 
-// - structures section                                                               - //
+// - attribution structures section                                                   - //
 /// One telescoping step of the data-error attribution.
 #[derive(Clone, Debug)]
 struct AttributionStep {
@@ -605,30 +605,30 @@ struct AttributionStep {
 /// Accuracy-pass record of one preset.
 #[derive(Clone, Debug)]
 pub(crate) struct PresetAccuracy {
-    pub preset: String,
-    pub k_openmc: f64,
-    pub sigma_k_pcm: f64,
-    pub n_active: u64,
-    pub openmc_power_rel_std_max_pct: f64,
-    pub reference_ok: bool,
-    pub k_bundle: f64,
-    pub k_ce: f64,
-    pub dk_total_pcm: f64,
-    pub drho_total_pcm: f64,
-    pub drho_data_pcm: f64,
-    pub drho_solver_pcm: f64,
-    pub power_bundle: (f64, f64, f64),
-    pub power_ce: (f64, f64, f64),
+    pub(crate) preset: String,
+    pub(crate) k_openmc: f64,
+    pub(crate) sigma_k_pcm: f64,
+    pub(crate) n_active: u64,
+    pub(crate) openmc_power_rel_std_max_pct: f64,
+    pub(crate) reference_ok: bool,
+    pub(crate) k_bundle: f64,
+    pub(crate) k_ce: f64,
+    pub(crate) dk_total_pcm: f64,
+    pub(crate) drho_total_pcm: f64,
+    pub(crate) drho_data_pcm: f64,
+    pub(crate) drho_solver_pcm: f64,
+    pub(crate) power_bundle: (f64, f64, f64),
+    pub(crate) power_ce: (f64, f64, f64),
     /// Bundle power `(mean, RMS, max)` against the `C3`-folded reference (the gate basis when set).
-    pub power_bundle_c3: Option<(f64, f64, f64)>,
+    pub(crate) power_bundle_c3: Option<(f64, f64, f64)>,
     /// CE-data power `(mean, RMS, max)` against the `C3`-folded reference.
-    pub power_ce_c3: Option<(f64, f64, f64)>,
+    pub(crate) power_ce_c3: Option<(f64, f64, f64)>,
     /// `OpenMC`'s own `C3` asymmetry RMS `[%]` (fission-source tilt of the reference).
-    pub openmc_c3_asym_rms_pct: f64,
-    pub gate_k: bool,
-    pub gate_power: bool,
-    pub updates_bundle: usize,
-    pub secs_bundle: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
+    pub(crate) gate_k: bool,
+    pub(crate) gate_power: bool,
+    pub(crate) updates_bundle: usize,
+    pub(crate) secs_bundle: f64,
 }
 
 impl PresetAccuracy {
@@ -641,16 +641,16 @@ impl PresetAccuracy {
 /// Full output of [`run_accuracy_pass`].
 #[derive(Clone, Debug)]
 pub(crate) struct AccuracySummary {
-    pub presets: Vec<PresetAccuracy>,
+    pub(crate) presets: Vec<PresetAccuracy>,
     /// Reactivity-effect comparisons (`--effects`), empty otherwise.
-    pub effects: Vec<EffectResult>,
-    pub errors: Vec<String>,
-    pub wall_time_s: f64,
+    pub(crate) effects: Vec<EffectResult>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) wall_time_s: f64,
 }
 
 impl AccuracySummary {
     // functions
-    /// Whether every preset ran without error and passed every Feat 1 gate measured here.
+    /// Whether every preset ran without error and passed every CE accuracy gate measured here.
     pub(crate) fn passes(&self) -> bool {
         self.errors.is_empty()
             && !self.presets.is_empty()
@@ -659,7 +659,7 @@ impl AccuracySummary {
     }
 }
 
-// - functions section                                                                - //
+// - deck validation helpers section                                                  - //
 /// Verifies `deck_meta.json` alongside statepoint `sp` declares `"mode": "hom"`.
 fn check_deck_mode(sp: &Path) -> Result<(), String> {
     let Some(dir) = sp.parent() else {
@@ -834,7 +834,7 @@ fn mox_sa_power_rms_pct(map: &CoreMap, sa_a: &[f64], sa_b: &[f64]) -> f64 {
     (sq / usize_to_f64(n)).sqrt()
 }
 
-// - structures section                                                               - //
+// - preset setup structures section                                                  - //
 /// Mesh, cross sections, and `OpenMC` reference tallies prepared for one preset in [`run_preset`].
 struct PresetSetup {
     map: CoreMap,
@@ -857,7 +857,7 @@ struct PresetSolveOut {
     nem_warm_attr: Option<NemWarmState>,
 }
 
-// - functions section                                                                - //
+// - preset evaluation helpers section                                                - //
 /// Builds the preset mesh, packs bundle cross sections, loads `OpenMC` reference tallies, and
 /// condenses the CE-substituted cross-section field.
 fn build_preset_setup(
@@ -1417,35 +1417,23 @@ fn append_preset_xs_diff_rows(
         let s_out_c: Vec<f64> = (0..ng)
             .map(|g| (0..ng).filter(|&d| d != g).map(|d| rx.s0[d * ng + g]).sum())
             .collect();
-        let quantities: [(&str, Vec<f64>, Vec<f64>); 6] = [
-            (
-                "sig_t",
-                setup.xs_bundle.cell_sig_t(c0).to_vec(),
-                rx.sig_t.clone(),
-            ),
-            (
-                "sig_a",
-                setup.xs_bundle.cell_sig_a(c0).to_vec(),
-                rx.sig_a.clone(),
-            ),
-            (
-                "nu_sig_f",
-                setup.xs_bundle.cell_nu_sig_f(c0).to_vec(),
-                rx.nu_sig_f.clone(),
-            ),
+        let quantities: [(&str, &[f64], &[f64]); 6] = [
+            ("sig_t", setup.xs_bundle.cell_sig_t(c0), &rx.sig_t),
+            ("sig_a", setup.xs_bundle.cell_sig_a(c0), &rx.sig_a),
+            ("nu_sig_f", setup.xs_bundle.cell_nu_sig_f(c0), &rx.nu_sig_f),
             (
                 "sig_tr",
-                setup.xs_bundle.cell_sig_tr(c0).to_vec(),
-                setup.xs_ce.cell_sig_tr(c0).to_vec(),
+                setup.xs_bundle.cell_sig_tr(c0),
+                setup.xs_ce.cell_sig_tr(c0),
             ),
-            ("sig_s_out", s_out_b, s_out_c),
+            ("sig_s_out", &s_out_b, &s_out_c),
             (
                 "chi",
-                setup.xs_bundle.cell_chi(c0).to_vec(),
-                setup.xs_ce.cell_chi(c0).to_vec(),
+                setup.xs_bundle.cell_chi(c0),
+                setup.xs_ce.cell_chi(c0),
             ),
         ];
-        for (q, vb, vc) in &quantities {
+        for &(q, vb, vc) in &quantities {
             let col = |v: &[f64]| -> f64 {
                 v.iter().zip(&rx.flux).map(|(x, f)| x * f).sum::<f64>() / fsum
             };
@@ -1502,7 +1490,7 @@ fn append_preset_attribution_rows(
             }
         }
     };
-    let mut steps: Vec<AttributionStep> = Vec::new();
+    let mut steps: Vec<AttributionStep> = Vec::with_capacity(4 + setup.ce.len());
     let class_seq: [(&str, XsClasses); 4] = [
         (
             "fission (nu_sig_f, chi)",
@@ -1557,7 +1545,7 @@ fn append_preset_attribution_rows(
     drop(warm_prev);
     let mut k_prev = solve_out.run_b.keff;
     let mut warm_prev = solve_out.nem_warm_attr.clone();
-    let mut done: Vec<usize> = Vec::new();
+    let mut done: Vec<usize> = Vec::with_capacity(setup.ce.len());
     for &r in setup.ce.keys() {
         done.push(r);
         let xs_s = with_t1(
@@ -1728,7 +1716,7 @@ fn run_preset(
     })
 }
 
-// - structures section                                                               - //
+// - csv row structures section                                                       - //
 /// CSV accumulators written by [`run_accuracy_pass`].
 struct Rows {
     xs_1g: String,
@@ -1740,28 +1728,28 @@ struct Rows {
 #[derive(Clone, Debug)]
 pub(crate) struct EffectResult {
     /// `rod_21scp`, `na_void_core` or `doppler_kd`.
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// Atome value `[pcm]` (worth, or `K_D` for Doppler).
-    pub atome: f64,
+    pub(crate) atome: f64,
     /// Same value from NEM solves on each state's CE-condensed cross sections `[pcm]` (`None`
     /// without the tallies): `ce_data - openmc` is the solver error, `atome - ce_data` the
     /// data error.
-    pub ce_data: Option<f64>,
+    pub(crate) ce_data: Option<f64>,
     /// `OpenMC` CE value `[pcm]`.
-    pub openmc: f64,
+    pub(crate) openmc: f64,
     /// 1-sigma of [`Self::openmc`] from the two statepoints `[pcm]`.
-    pub openmc_sigma: f64,
+    pub(crate) openmc_sigma: f64,
     /// `atome - openmc` `[pcm]`.
-    pub abs_err: f64,
+    pub(crate) abs_err: f64,
     /// `atome / openmc - 1`.
-    pub rel_err: f64,
+    pub(crate) rel_err: f64,
     /// Every gate of this effect met.
-    pub pass: bool,
+    pub(crate) pass: bool,
     /// Reference noise small enough to decide the gate (`sigma <= gate / 4`).
-    pub reference_ok: bool,
+    pub(crate) reference_ok: bool,
 }
 
-// - functions section                                                                - //
+// - accuracy pass runner section                                                     - //
 /// CE-condensed region cross sections of the newest statepoint in `<openmc_dir>/<sub>`, and
 /// the current-weighted `Sigma_t1` under `--sig-t1 current*`. `None` if the state has no
 /// statepoint.
@@ -2105,8 +2093,8 @@ fn worth_and_sigma((k1, s1): (f64, f64), (k2, s2): (f64, f64)) -> (f64, f64) {
     (drho_pcm(k1, k2), (s1 / (k1 * k1)).hypot(s2 / (k2 * k2)))
 }
 
-/// Compares Atome's `CMP` reactivity effects (Trigonal-Z NEM, bundle cross sections, the M10
-/// model) with `OpenMC` CE statepoints, one sub-directory of `--openmc-dir` per state:
+/// Compares Atome's `CMP` reactivity effects (Trigonal-Z NEM with bundle cross sections)
+/// with `OpenMC` CE statepoints, one sub-directory of `--openmc-dir` per state:
 ///
 /// - **rod worth**: `cmp` (all rods out) -> `cmp_ari` (`emit-openmc-core --scp-ins 1`, the 21
 ///   `SCP`), gate `|rel| <= 1.8 %`;
@@ -2324,21 +2312,23 @@ fn run_effects(
         (Some(e0), Some(e1)) => {
             let (t_lo, t_hi) = DOPPLER_T_K;
             let ln_t = (t_hi / t_lo).ln();
+            let mut t_buf = vec![t_lo; n_cols];
             let (lo, lo_ce, lo_warm) = solve(
                 "Doppler 600 K",
                 "cmp_dop600",
                 &regs_aro,
-                &vec![t_lo; n_cols],
+                &t_buf,
                 &t_na_fuel_zone(t_lo),
                 &rho,
                 aro_warm.as_ref(),
             )?;
             drop(aro_warm.take());
+            t_buf.fill(t_hi);
             let (hi, hi_ce, hi_warm) = solve(
                 "Doppler 2500 K",
                 "cmp_dop2500",
                 &regs_aro,
-                &vec![t_hi; n_cols],
+                &t_buf,
                 &t_na_fuel_zone(t_hi),
                 &rho,
                 Some(&lo_warm),
@@ -2350,15 +2340,16 @@ fn run_effects(
                 let mut xs_csv = String::from(
                     "state,region,quantity,group,bundle,ce,rel_diff_pct,flux_frac\n",
                 );
-                let mut rows: Vec<Vec<(String, f64)>> = Vec::new();
+                let mut rows: Vec<Vec<(String, f64)>> = Vec::with_capacity(2);
                 for (label, sub, t, run) in [
                     ("600K", "cmp_dop600", t_lo, &lo),
                     ("2500K", "cmp_dop2500", t_hi, &hi),
                 ] {
+                    t_buf.fill(t);
                     let xs = pack_spx_macro_xs_opts(
                         &ctx,
                         &regs_aro,
-                        &vec![t; n_cols],
+                        &t_buf,
                         &t_na_fuel_zone(t),
                         &rho,
                         true,
@@ -2524,7 +2515,7 @@ pub(crate) fn run_accuracy_pass(
         ),
         attribution: String::from("preset,kind,step,drho_pcm\n"),
     };
-    let mut failed_steps: Vec<String> = Vec::new();
+    let mut failed_steps: Vec<String> = Vec::with_capacity(4);
     let mut presets = Vec::with_capacity(opts.presets.len());
     for &preset in &opts.presets {
         let Some(sp) = resolve_preset_statepoint(Some(&opts.openmc_dir), preset, single)
@@ -2591,7 +2582,7 @@ fn write_outputs(
         "preset,k_openmc,sigma_k_pcm,n_active,openmc_power_rel_std_max_pct,reference_ok,k_bundle,k_ce,dk_total_pcm,drho_total_pcm,drho_data_pcm,drho_solver_pcm,power_mean_pct,power_rms_pct,power_max_pct,ce_power_mean_pct,ce_power_rms_pct,ce_power_max_pct,gate_k,gate_power,nem_updates,nem_secs,c3_power_mean_pct,c3_power_rms_pct,c3_power_max_pct,openmc_c3_asym_rms_pct\n",
     );
     let mut rep = format!(
-        "ATOME M10 Feat 1 accuracy pass: Trigonal-Z NEM vs OpenMC CE (hom decks)\n\
+        "ATOME CE accuracy pass: Trigonal-Z NEM vs OpenMC CE (hom decks)\n\
          =======================================================================\n\
          Library : {library_id}\n\
          Mesh    : {:?} x {} planes | NEM tier {} (k <= {:e}, D_hat <= {:e})\n\
@@ -2651,7 +2642,7 @@ fn write_outputs(
             if p.reference_ok {
                 ""
             } else {
-                "  [reference below Feat 1 spec: provisional]"
+                "  [reference below CE reference spec: provisional]"
             },
             p.k_bundle,
             p.dk_total_pcm,
@@ -2698,11 +2689,11 @@ fn write_outputs(
     Ok(())
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 /// Usage string printed by `atome-cli accuracy-pass` on missing or invalid arguments.
 const ACCURACY_USAGE: &str = "usage: atome-cli accuracy-pass <out_dir> --openmc-dir <dir> [--presets cmp,c1d,nominal|all] [--bundle <dir>] [--t-fuel <K>] [--t-na <K>] [--subdivision hex1|tri1|tri2 (default tri2)] [--nz N] [--tol precision|basic] [--no-attribution] [--solver-diag] [--ce-only] [--solver nem|sn] [--sn-quad s4|s6|s8|cl2x12|cl3x12|cl4x12] [--sn-scatter p0|p1|p3] [--legendre-fixup] [--aniso-part all|diag|offdiag] [--sig-t1 flux|current|current-l1] [--effects] [--swap-regions r1,r2] [--swap-modes all|transport|transport-resolved|transport-unresolved|transport-axial,...] [--mesh-sph] [--mesh-sph-save <path>] [--mesh-sph-from <path>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 /// Parses `atome-cli accuracy-pass` CLI flags into `(out_dir, AccuracyPassOpts)`.
 #[allow(
     clippy::too_many_lines,
@@ -2894,7 +2885,7 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
     Ok((out, o))
 }
 
-/// CLI entry point of `accuracy-pass`: exits `0` when every Feat 1 gate measured passes, `3` when
+/// CLI entry point of `accuracy-pass`: exits `0` when every CE accuracy gate measured passes, `3` when
 /// the run completed but a gate failed, `1` on error and `2` on bad arguments.
 pub(crate) fn dispatch_accuracy_pass(args: &[String]) -> ExitCode {
     let (out, opts) = match parse_accuracy_args(args) {

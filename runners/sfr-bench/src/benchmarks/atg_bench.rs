@@ -333,8 +333,8 @@ fn build_sn_p3_fixture(
     for cell in 0..nc {
         let base = cell * ng;
         let mut indptr = Vec::with_capacity(ng + 1);
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
+        let mut indices = Vec::with_capacity(2 * ng - 1);
+        let mut values = Vec::with_capacity(2 * ng - 1);
         indptr.push(0_u32);
         for g in 0..ng {
             if g > 0 {
@@ -435,16 +435,14 @@ fn run_insight2(
         "rel_eps,weighted,accepted,best_perm,ranks,dense_params,compressed_params,ratio,ey_bound,phi0_rel_l2_err,delta_keff_pcm,proj_220k_96ang_33g_dense_gib,proj_220k_96ang_33g_tt_gib\n",
     );
     for r in &rows {
-        let perm_s: Vec<String> = r.best_perm.iter().map(ToString::to_string).collect();
-        let rank_s: Vec<String> = r.ranks.iter().map(ToString::to_string).collect();
+        let perm_s = fmt_space_sep(&r.best_perm);
+        let rank_s = fmt_space_sep(&r.ranks);
         let _ = writeln!(
             csv,
-            "{:.1e},{},{},\"[{}]\",\"[{}]\",{},{},{:.3},{:.3e},{:.3e},{:.4},{:.3},{:.3}",
+            "{:.1e},{},{},\"[{perm_s}]\",\"[{rank_s}]\",{},{},{:.3},{:.3e},{:.3e},{:.4},{:.3},{:.3}",
             r.rel_eps,
             r.weighted,
             r.accepted,
-            perm_s.join(" "),
-            rank_s.join(" "),
             r.dense_params,
             r.compressed_params,
             r.compression_ratio,
@@ -578,7 +576,7 @@ fn run_insight3(
         let w4_sum = run_bepu_hero_with_backend(&w4, backend)?;
         let s_w4 = &w4_sum[0];
 
-        let mut atg = w4.clone();
+        let mut atg = w4;
         atg.out_dir = out_dir.join(format!("atg_screen_{}", regime.as_str()));
         atg.atg_screen = true;
         atg.atg_pilot = Some(opts.pilot.min(opts.replicas));
@@ -646,15 +644,36 @@ fn run_insight3(
         .map_err(|e| format!("write insight3 CSV: {e}"))
 }
 
-/// Exact `L2`-optimal non-decreasing Pool Adjacent Violators (`PAV`) projection.
-fn pav_non_decreasing(y: &[f64]) -> Vec<f64> {
+/// Formats slice elements separated by single spaces without intermediate `Vec<String>` allocations.
+fn fmt_space_sep<T: std::fmt::Display>(vals: &[T]) -> String {
+    let mut s = String::with_capacity(vals.len().saturating_mul(3));
+    for (i, v) in vals.iter().enumerate() {
+        if i > 0 {
+            s.push(' ');
+        }
+        let _ = write!(s, "{v}");
+    }
+    s
+}
+
+/// Exact `L2`-optimal non-decreasing Pool Adjacent Violators (`PAV`) projection into `out`,
+/// reusing caller-provided scratch buffers.
+fn pav_non_decreasing_into(
+    y: &[f64],
+    out: &mut Vec<f64>,
+    vals: &mut Vec<f64>,
+    wts: &mut Vec<f64>,
+    cnts: &mut Vec<usize>,
+) {
+    out.clear();
     let n = y.len();
     if n <= 1 {
-        return y.to_vec();
+        out.extend_from_slice(y);
+        return;
     }
-    let mut vals: Vec<f64> = Vec::with_capacity(n);
-    let mut wts: Vec<f64> = Vec::with_capacity(n);
-    let mut cnts: Vec<usize> = Vec::with_capacity(n);
+    vals.clear();
+    wts.clear();
+    cnts.clear();
     for &yi in y {
         vals.push(yi);
         wts.push(1.0);
@@ -670,11 +689,9 @@ fn pav_non_decreasing(y: &[f64]) -> Vec<f64> {
             cnts[idx] += last_c;
         }
     }
-    let mut out = Vec::with_capacity(n);
-    for (v, c) in vals.into_iter().zip(cnts) {
+    for (&v, &c) in vals.iter().zip(cnts.iter()) {
         out.extend(std::iter::repeat_n(v, c));
     }
-    out
 }
 
 /// Projects every monotone `(rx, T, g)` slice of `rec` along ascending `sigma0` onto the
@@ -688,6 +705,11 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
         |rx: usize, t: usize, s0: usize, g: usize| ((rx * n_t + t) * n_s0 + s0) * n_g + g;
     let mut slice_o = vec![0.0_f64; n_s0];
     let mut slice_r = vec![0.0_f64; n_s0];
+    let mut neg = vec![0.0_f64; n_s0];
+    let mut proj = Vec::with_capacity(n_s0);
+    let mut vals = Vec::with_capacity(n_s0);
+    let mut wts = Vec::with_capacity(n_s0);
+    let mut cnts = Vec::with_capacity(n_s0);
     let mut violations = 0_usize;
     for rx in 0..n_rx {
         for t in 0..n_t {
@@ -713,7 +735,9 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
                     }
                 }
                 if inc {
-                    let proj = pav_non_decreasing(&slice_r);
+                    pav_non_decreasing_into(
+                        &slice_r, &mut proj, &mut vals, &mut wts, &mut cnts,
+                    );
                     for (s0, &pv) in proj.iter().enumerate() {
                         rec[idx4(rx, t, s0, g)] = pv.clamp(lo_o, hi_o);
                     }
@@ -724,8 +748,12 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
                         }
                     }
                 } else if dec {
-                    let neg: Vec<f64> = slice_r.iter().map(|&v| -v).collect();
-                    let proj = pav_non_decreasing(&neg);
+                    for (dst, &v) in neg.iter_mut().zip(slice_r.iter()) {
+                        *dst = -v;
+                    }
+                    pav_non_decreasing_into(
+                        &neg, &mut proj, &mut vals, &mut wts, &mut cnts,
+                    );
                     for (s0, &pv) in proj.iter().enumerate() {
                         rec[idx4(rx, t, s0, g)] = (-pv).clamp(lo_o, hi_o);
                     }
@@ -783,15 +811,12 @@ fn run_insight4(
                     best_ratio = best_ratio.max(tt.compression_ratio());
                     total_violations += violations;
                 }
-                let ps: Vec<String> =
-                    dec.best_perm.iter().map(ToString::to_string).collect();
-                let rs: Vec<String> = tt.ranks.iter().map(ToString::to_string).collect();
+                let ps = fmt_space_sep(&dec.best_perm);
+                let rs = fmt_space_sep(&tt.ranks);
                 let _ = writeln!(
                     csv,
-                    "bondarenko_4d,{},{rel_eps:.1e},\"[{}]\",\"[{}]\",{},{},{:.3},{ok},{err:.3e},{violations}",
+                    "bondarenko_4d,{},{rel_eps:.1e},\"[{ps}]\",\"[{rs}]\",{},{},{:.3},{ok},{err:.3e},{violations}",
                     nuc.zai,
-                    ps.join(" "),
-                    rs.join(" "),
                     tt.dense_params(),
                     tt.num_params(),
                     tt.compression_ratio()
@@ -863,9 +888,10 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
         let mut chi = vec![0.0_f64; nc * ng];
         let mut sig_s0 = Vec::with_capacity(nc);
         for c in 0..nc {
-            let mut indptr = vec![0_u32];
-            let mut indices = Vec::new();
-            let mut values = Vec::new();
+            let mut indptr = Vec::with_capacity(ng + 1);
+            indptr.push(0_u32);
+            let mut indices = Vec::with_capacity(2 * ng - 1);
+            let mut values = Vec::with_capacity(2 * ng - 1);
             for g in 0..ng {
                 if g > 0 {
                     indices.push(u32::try_from(g - 1).unwrap_or(0));
@@ -959,15 +985,13 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
         if (eps - 1.0e-6).abs() < 1.0e-9 {
             r_1e6 = m.compression_ratio;
         }
-        let ps: Vec<String> = m.perm.iter().map(ToString::to_string).collect();
-        let rs: Vec<String> = m.ranks.iter().map(ToString::to_string).collect();
+        let ps = fmt_space_sep(&m.perm);
+        let rs = fmt_space_sep(&m.ranks);
         let _ = writeln!(
             csv,
-            "{eps:.1e},{},{},\"[{}]\",\"[{}]\",{},{},{:.3},{:.3e},{:.3e}",
+            "{eps:.1e},{},{},\"[{ps}]\",\"[{rs}]\",{},{},{:.3},{:.3e},{:.3e}",
             bits.map_or_else(|| "f64".to_owned(), |b| b.to_string()),
             m.accepted_tt,
-            ps.join(" "),
-            rs.join(" "),
             m.dense_bytes,
             m.compressed_bytes,
             m.compression_ratio,
@@ -1017,7 +1041,7 @@ pub(crate) fn run_atg_bench(opts: &AtgBenchOpts) -> Result<(), String> {
         }
         None => build_builtin_spx_ecco33_bundle()?,
     };
-    let mut summary = Vec::new();
+    let mut summary = Vec::with_capacity(5);
     run_insight1(&opts.out_dir, &backend, &mut summary)?;
     run_insight2(&opts.out_dir, opts.fast, &mut summary)?;
     run_insight3(&opts.out_dir, opts, &mut backend, &mut summary)?;

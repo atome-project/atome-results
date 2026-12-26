@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Automated M10/M15 multi-repo SQA & benchmark gate scorecard.
+# Automated multi-repo SQA & benchmark gate scorecard.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +39,7 @@ row() {
     FAIL) FAIL_CNT=$((FAIL_CNT + 1)) ;;
     G4-RERUN) G4_RERUN_CNT=$((G4_RERUN_CNT + 1)) ;;
     EXTERNAL) EXT_CNT=$((EXT_CNT + 1)) ;;
-    DEFERRED-M15) DEFER_CNT=$((DEFER_CNT + 1)) ;;
+    DEFERRED) DEFER_CNT=$((DEFER_CNT + 1)) ;;
   esac
 }
 
@@ -52,9 +52,9 @@ core_proofs="$(find "${ATOME_CORE_DIR}/why3find.proofs" -maxdepth 1 -name '*.jso
 nuc_proofs="$(find "${ATOME_NUCLEAR_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 proof_cnt="$((core_proofs + nuc_proofs))"
 if [ "$proof_cnt" -ge 344 ]; then
-  row PASS "Creusot proofs (C1-C47)" "${proof_cnt} proof files (${core_proofs} core + ${nuc_proofs} nuclear)"
+  row PASS "Creusot proofs" "${proof_cnt} proof files (${core_proofs} core + ${nuc_proofs} nuclear)"
 else
-  row FAIL "Creusot proofs (C1-C47)" "${proof_cnt} proof files (< 344)"
+  row FAIL "Creusot proofs" "${proof_cnt} proof files (< 344)"
 fi
 
 # 2. Kani harnesses (atome-core + atome-nuclear)
@@ -167,10 +167,10 @@ fi
 # 6. External in-flight & post-split items
 row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "Running externally (scripts/vps_openmc_run.sh)"
 row EXTERNAL "Hopper H100 sm_90 (80 GB) run" "Pending Colab H100 slot availability"
-row DEFERRED-M15 "ndgen 150-300 burnup + schema-v21" "Post-split atome-ndgen roadmap (M25)"
+row DEFERRED "ndgen 150-300 burnup + schema-v21" "Post-split atome-ndgen multi-cycle burnup roadmap"
 
 echo "--------------------------------------------------------------------------------"
-printf "SUMMARY: PASS=%d  FAIL=%d  G4-RERUN=%d  EXTERNAL=%d  DEFERRED-M15=%d\n" \
+printf "SUMMARY: PASS=%d  FAIL=%d  G4-RERUN=%d  EXTERNAL=%d  DEFERRED=%d\n" \
   "$PASS_CNT" "$FAIL_CNT" "$G4_RERUN_CNT" "$EXT_CNT" "$DEFER_CNT"
 echo "================================================================================"
 

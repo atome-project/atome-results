@@ -247,7 +247,8 @@ pub(super) fn format_power_and_rings(
         cmp.c3_folded_mox_rms_pct,
         cmp.c3_folded_mox_max_pct
     );
-    let mut ring_str = String::from("    ring mean signed diff(%):");
+    let mut ring_str = String::with_capacity(128);
+    ring_str.push_str("    ring mean signed diff(%):");
     for (r, (&rs, &rc)) in ring_sum.iter().zip(&ring_cnt).enumerate() {
         if rc > 0 {
             let _ = write!(ring_str, " r{r}={:+.2}", rs / usize_to_f64(rc));
@@ -335,7 +336,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
 
     let _ = writeln!(
         rep,
-        "\n=== D2: Track B Solver & Spatial Matrix on CE 33G XS (k_openmc = {k_omc:.6}) ==="
+        "\n=== D2: Solver & Spatial Matrix on CE 33G XS (k_openmc = {k_omc:.6}) ==="
     );
     let _ = writeln!(
         rep,
@@ -651,6 +652,15 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
     Ok(())
 }
 
+/// Per-region integrated reaction-rate balance accumulators for D3 diagnostics.
+struct RegionBalanceAcc {
+    flux_g: Vec<f64>,
+    abs: f64,
+    nufiss: f64,
+    mult: f64,
+    flux: f64,
+}
+
 /// Appends per-region integrated reaction-rate balance diagnostics (absorption, `nu*fission`,
 /// multiplication, and flux ratio vs. `OpenMC`) to `rep` for `S_N` and `FVM` solver checks.
 pub(super) fn diag_d3_region_balance(ctx: &DiagCtx<'_>, rep: &mut String) {
@@ -669,32 +679,30 @@ pub(super) fn diag_d3_region_balance(ctx: &DiagCtx<'_>, rep: &mut String) {
         }
         s0_col_sum_by_r.insert(r, sums);
     }
-    let mut at_flux_g: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
-    let mut at_abs: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut at_nufiss: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut at_mult: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut at_flux: BTreeMap<usize, f64> = BTreeMap::new();
+    let mut balances: BTreeMap<usize, RegionBalanceAcc> = BTreeMap::new();
     for (c, (&r, &vol)) in ctx.regs.iter().zip(vols).enumerate() {
         let s0_col = &s0_col_sum_by_r[&r];
-        let fg = at_flux_g.entry(r).or_insert_with(|| vec![0.0_f64; ng]);
-        let a_acc = at_abs.entry(r).or_insert(0.0);
-        let p_acc = at_nufiss.entry(r).or_insert(0.0);
-        let m_acc = at_mult.entry(r).or_insert(0.0);
-        let f_acc = at_flux.entry(r).or_insert(0.0);
+        let acc = balances.entry(r).or_insert_with(|| RegionBalanceAcc {
+            flux_g: vec![0.0_f64; ng],
+            abs: 0.0,
+            nufiss: 0.0,
+            mult: 0.0,
+            flux: 0.0,
+        });
         let base = c * ng;
         for g in 0..ng {
             let pvg = ctx.phi0_c[base + g] * vol;
-            fg[g] += pvg;
-            *f_acc += pvg;
+            acc.flux_g[g] += pvg;
+            acc.flux += pvg;
             let st = ctx.xs_ce.sig_t(c, g);
             let sa = ctx.xs_ce.sig_a(c, g);
-            *a_acc += sa * pvg;
-            *p_acc += ctx.xs_ce.nu_sig_f(c, g) * pvg;
-            *m_acc += (s0_col[g] - (st - sa)) * pvg;
+            acc.abs += sa * pvg;
+            acc.nufiss += ctx.xs_ce.nu_sig_f(c, g) * pvg;
+            acc.mult += (s0_col[g] - (st - sa)) * pvg;
         }
     }
     let tot_p_omc: f64 = ctx.ce.values().map(|rx| rx.tot_nufiss).sum();
-    let tot_p_at: f64 = at_nufiss.values().sum();
+    let tot_p_at: f64 = balances.values().map(|b| b.nufiss).sum();
     let k_omc = ctx.sp_sa.k_combined;
     let k_at = ctx.run_c.keff;
 
@@ -714,10 +722,11 @@ pub(super) fn diag_d3_region_balance(ctx: &DiagCtx<'_>, rep: &mut String) {
         let a_omc = rx.tot_abs / tot_p_omc;
         let m_omc = rx.tot_net_mult / tot_p_omc;
         let phi_omc = rx.tot_flux / tot_p_omc;
-        let p_at = at_nufiss.get(&r).copied().unwrap_or(0.0) / tot_p_at;
-        let a_at = at_abs.get(&r).copied().unwrap_or(0.0) / tot_p_at;
-        let m_at = at_mult.get(&r).copied().unwrap_or(0.0) / tot_p_at;
-        let phi_at = at_flux.get(&r).copied().unwrap_or(0.0) / tot_p_at;
+        let b = balances.get(&r);
+        let p_at = b.map_or(0.0, |v| v.nufiss) / tot_p_at;
+        let a_at = b.map_or(0.0, |v| v.abs) / tot_p_at;
+        let m_at = b.map_or(0.0, |v| v.mult) / tot_p_at;
+        let phi_at = b.map_or(0.0, |v| v.flux) / tot_p_at;
         a_tot_omc += a_omc;
         a_tot_at += a_at;
         m_tot_omc += m_omc;
@@ -750,12 +759,12 @@ pub(super) fn diag_d3_region_balance(ctx: &DiagCtx<'_>, rep: &mut String) {
         drho_pcm(k_omc, k_at)
     );
 
-    write_d3_flux_ratios(ctx, &at_flux_g, tot_p_omc, tot_p_at, rep);
+    write_d3_flux_ratios(ctx, &balances, tot_p_omc, tot_p_at, rep);
 }
 
 fn write_d3_flux_ratios(
     ctx: &DiagCtx<'_>,
-    at_flux_g: &BTreeMap<usize, Vec<f64>>,
+    balances: &BTreeMap<usize, RegionBalanceAcc>,
     tot_p_omc: f64,
     tot_p_at: f64,
     rep: &mut String,
@@ -780,9 +789,9 @@ fn write_d3_flux_ratios(
     for g in 0..ng.min(29) {
         let mut vals = [f64::NAN; 6];
         for (idx, &r) in spec_regs.iter().enumerate() {
-            if let (Some(rx), Some(fg)) = (ctx.ce.get(&r), at_flux_g.get(&r)) {
+            if let (Some(rx), Some(acc)) = (ctx.ce.get(&r), balances.get(&r)) {
                 let fo = rx.flux[g] / tot_p_omc;
-                let fa = fg[g] / tot_p_at;
+                let fa = acc.flux_g[g] / tot_p_at;
                 if fo > 0.0 {
                     vals[idx] = fa / fo;
                 }
@@ -808,6 +817,7 @@ fn overwrite_region_groups(
     let mut out =
         MacroXsField::with_capacity(dst.n_states(), dst.n_cells, ng, dst.delayed_groups);
     let mut state_map: BTreeMap<(usize, Option<usize>), u32> = BTreeMap::new();
+    let mut s0_dense = vec![0.0_f64; ng * ng];
     for (c, &r) in cell_regions.iter().enumerate() {
         let dst_s = dst.state_of_cell(c);
         let src_opt = (r == target_r).then(|| src.state_of_cell(c));
@@ -834,7 +844,7 @@ fn overwrite_region_groups(
                 st.d0[g] = src.d0(c, g);
                 st.d2[g] = src.d2(c, g);
             }
-            let mut s0_dense = vec![0.0_f64; ng * ng];
+            s0_dense.fill(0.0);
             for row in 0..ng {
                 for col in 0..ng {
                     s0_dense[row * ng + col] = if g_range.contains(&col) {
@@ -929,7 +939,7 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
 
     let _ = writeln!(
         rep,
-        "\n=== D4a: Track A ic_mox Group-Band Attribution on Hex1 x 18L (total ic_mox drho = {:+.2} pcm) ===",
+        "\n=== D4a: ic_mox Group-Band Attribution on Hex1 x 18L (total ic_mox drho = {:+.2} pcm) ===",
         drho_pcm(run_prev.keff, run_all_ce.keff)
     );
     let _ = writeln!(
@@ -981,8 +991,8 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
     let nuf = xs_ce_h1.cell_nu_sig_f(c0_ic);
     let s0_mat = xs_ce_h1.sig_s0_cell(c0_ic);
 
-    let solve_0d = |b2: f64| -> (Vec<f64>, f64) {
-        let mut phi = vec![0.0_f64; ng];
+    let solve_0d = |b2: f64, phi: &mut [f64]| -> f64 {
+        phi.fill(0.0);
         for _ in 0..16 {
             for g in 0..ng {
                 let s_gg = scatter_entry(s0_mat, g, g);
@@ -996,25 +1006,27 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
                 phi[g] = (rhs / rem).max(0.0);
             }
         }
-        let k: f64 = (0..ng).map(|g| nuf[g] * phi[g]).sum();
-        (phi, k)
+        (0..ng).map(|g| nuf[g] * phi[g]).sum()
     };
-    let (phi_0d_inf, k_inf) = solve_0d(0.0);
+    let mut phi_work = vec![0.0_f64; ng];
+    let k_inf = solve_0d(0.0, &mut phi_work);
+    let phi_0d_inf = phi_work.clone();
     let mut b2_lo = 0.0_f64;
     let mut b2_hi = 1.0e-4_f64;
-    while solve_0d(b2_hi).1 > 1.0 && b2_hi < 1.0 {
+    while solve_0d(b2_hi, &mut phi_work) > 1.0 && b2_hi < 1.0 {
         b2_hi *= 2.0;
     }
     for _ in 0..40 {
         let mid = f64::midpoint(b2_lo, b2_hi);
-        if solve_0d(mid).1 > 1.0 {
+        if solve_0d(mid, &mut phi_work) > 1.0 {
             b2_lo = mid;
         } else {
             b2_hi = mid;
         }
     }
     let b2_crit = f64::midpoint(b2_lo, b2_hi);
-    let (phi_0d_crit, k_crit) = solve_0d(b2_crit);
+    let k_crit = solve_0d(b2_crit, &mut phi_work);
+    let phi_0d_crit = phi_work;
 
     let g_ref = 10_usize.min(ng - 1);
     let s3d = rx.flux[g_ref];
@@ -1054,7 +1066,7 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
 
 pub(super) fn run_solver_diagnostics(ctx: &DiagCtx<'_>) -> Result<(), String> {
     let mut rep = format!(
-        "ATOME M10 Solver & Data Diagnostics [preset={}] (OpenMC k={:.6}+/-{:.1}pcm, bundle k={:.6}, CE NEM k={:.6})\n",
+        "ATOME Solver & Data Diagnostics [preset={}] (OpenMC k={:.6}+/-{:.1}pcm, bundle k={:.6}, CE NEM k={:.6})\n",
         ctx.preset.as_str(),
         ctx.sp_sa.k_combined,
         ctx.sp_sa.k_std * 1.0e5,

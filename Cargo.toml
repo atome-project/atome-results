@@ -4,7 +4,15 @@
 # - workspace section                                                                  - #
 
 [workspace]
-members = ["runners/sfr-bench", "studies/sfr/superphenix/model"]
+members = [
+    "runners/sfr-bench",
+    "studies/msr/msre/model",
+    "studies/pwr/vera/model",
+    "studies/sfr/astrid/model",
+    "studies/sfr/ebr2/model",
+    "studies/sfr/phenix/model",
+    "studies/sfr/superphenix/model",
+]
 resolver = "3"
 
 [workspace.package]
@@ -38,7 +46,7 @@ cargo = { level = "warn", priority = 0 }
 # - `multiple_crate_versions`: transitive upstream crates (`creusot-std`, `plotters`, `rayon`)
 #   pull duplicate versions of `syn`, `bitflags`, `miniz_oxide`, and `windows-sys`.
 # - `similar_names` & `many_single_char_names`: physics and linear-algebra equations preserve
-#   `ATOME-SPEC-01`/`02` mathematical notation (`h00/h01`, `t_in/t_na`, `d0/d2`, `a/b/c/d`, `r/z`).
+#   canonical mathematical notation (`h00/h01`, `t_in/t_na`, `d0/d2`, `a/b/c/d`, `r/z`).
 # - `suboptimal_flops` is intentionally NOT enabled globally because `f64::mul_add` emits slow
 #   software `libm::fma()` calls on default x86_64 builds without `+fma` and obscures equations;
 #   `imprecise_flops` IS enabled below to catch genuine catastrophic-cancellation patterns.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Figures of the `M8c` ensemble stages: the S-curve, the steady-state `CDFs`, and the transient
+//! Figures of the `BEPU` ensemble stages: the S-curve, the steady-state `CDFs`, and the transient
 //! envelopes. Each figure is drawn by one function, used both by the live run and by
 //! `atome-cli bepu-replot <dir>`, which redraws a results folder from its `CSVs` (for example the
 //! GPU-run folders under `docs/results_gpu/<slot>/m8c_bench`) without solving anything again.
@@ -15,7 +15,7 @@ use atome_viz::charts::{
     write_ecdf_chart_svg, write_multi_line_chart_svg,
 };
 
-// - constants section                                                                - //
+// - color constants section                                                          - //
 /// Dark tone of series blue for the ensemble mean drawn over its (blue) envelope.
 const MEAN_COLOR: &str = "#1e3a8a";
 /// Ink of the nominal-value reference line.
@@ -23,15 +23,16 @@ const NOMINAL_COLOR: &str = "#0f172a";
 /// Replicas needed for a first-order one-sided Wilks 95/95 bound.
 const WILKS_95_95_MIN: usize = 59;
 
-// - functions section                                                                - //
+// - label formatting helpers section                                                 - //
 /// The quantity of an axis label without its unit: "Peak fuel temperature [K]" gives
 /// "Peak fuel temperature". Titles carry the quantity, axes carry quantity and unit.
+#[inline]
 fn quantity(label: &str) -> &str {
     label.split(" [").next().unwrap_or(label)
 }
 
 /// The bank S-curve: inserted worth against insertion fraction.
-pub(crate) fn write_scurve_svg(
+pub(super) fn write_scurve_svg(
     path: &Path,
     points: &[(f64, f64)],
     cells: usize,
@@ -53,19 +54,19 @@ pub(crate) fn write_scurve_svg(
     .map_err(|e| format!("S-curve svg: {e:?}"))
 }
 
-// - structures section                                                               - //
+// - steady cdf structures section                                                    - //
 /// One steady-state output: its replica values, the nominal run and the Wilks bounds.
-pub(crate) struct SteadyCdf<'a> {
-    pub(crate) label: &'a str,
-    pub(crate) values: &'a [f64],
-    pub(crate) nominal: Option<f64>,
-    pub(crate) bounds: Option<(f64, f64)>,
+pub(super) struct SteadyCdf<'a> {
+    pub(super) label: &'a str,
+    pub(super) values: &'a [f64],
+    pub(super) nominal: Option<f64>,
+    pub(super) bounds: Option<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - steady cdf plotting section                                                      - //
 /// Empirical CDF of a steady-state output across the replicas, with the nominal value and the
 /// one-sided 95/95 bounds marked.
-pub(crate) fn write_steady_cdf_svg(
+pub(super) fn write_steady_cdf_svg(
     path: &Path,
     cdf: &SteadyCdf<'_>,
 ) -> Result<(), String> {
@@ -75,7 +76,7 @@ pub(crate) fn write_steady_cdf_svg(
         .copied()
         .filter(|v| v.is_finite())
         .collect();
-    let mut refs: Vec<VLineSpec<'_>> = Vec::new();
+    let mut refs: Vec<VLineSpec<'_>> = Vec::with_capacity(3);
     if let Some(x) = cdf.nominal.filter(|x| x.is_finite()) {
         refs.push(VLineSpec {
             label: "nominal",
@@ -119,22 +120,22 @@ pub(crate) fn write_steady_cdf_svg(
     .map_err(|e| format!("cdf svg: {e:?}"))
 }
 
-// - structures section                                                               - //
+// - transient fan structures section                                                 - //
 /// A transient envelope on the time grid.
-pub(crate) struct Fan<'a> {
-    pub(crate) scenario: &'a str,
-    pub(crate) label: &'a str,
-    pub(crate) replicas: usize,
-    pub(crate) time: &'a [f64],
-    pub(crate) mean: &'a [f64],
-    pub(crate) lower: &'a [f64],
-    pub(crate) upper: &'a [f64],
+pub(super) struct Fan<'a> {
+    pub(super) scenario: &'a str,
+    pub(super) label: &'a str,
+    pub(super) replicas: usize,
+    pub(super) time: &'a [f64],
+    pub(super) mean: &'a [f64],
+    pub(super) lower: &'a [f64],
+    pub(super) upper: &'a [f64],
 }
 
-// - functions section                                                                - //
+// - transient fan plotting section                                                   - //
 /// Transient envelope: the shaded band between the lower and upper bounds (Wilks 95/95 from 59
 /// replicas on, the sample range below) with the ensemble mean on top.
-pub(crate) fn write_fan_svg(path: &Path, fan: &Fan<'_>) -> Result<(), String> {
+pub(super) fn write_fan_svg(path: &Path, fan: &Fan<'_>) -> Result<(), String> {
     let band_label = if fan.replicas >= WILKS_95_95_MIN {
         "95/95 envelope"
     } else {
@@ -172,7 +173,7 @@ pub(crate) fn write_fan_svg(path: &Path, fan: &Fan<'_>) -> Result<(), String> {
     .map_err(|e| format!("fan svg: {e:?}"))
 }
 
-// - structures section                                                               - //
+// - csv reader structures section                                                    - //
 /// A parsed CSV file: header and rows of fields.
 struct Csv {
     header: Vec<String>,
@@ -227,7 +228,7 @@ impl Csv {
     }
 }
 
-// - functions section                                                                - //
+// - scurve replot section                                                            - //
 /// Redraws `scurve.svg` in `dir` from `scurve.csv` and optional `scurve_summary.csv`.
 fn replot_scurve(dir: &Path, written: &mut Vec<PathBuf>) -> Result<(), String> {
     let csv = Csv::read(&dir.join("scurve.csv"))?;
@@ -249,14 +250,14 @@ fn replot_scurve(dir: &Path, written: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-// - constants section                                                                - //
+// - steady cdf constants section                                                     - //
 /// Steady outputs drawn as CDFs: `(column, axis label)`.
-pub(crate) const STEADY_CDFS: [(&str, &str); 2] = [
+pub(super) const STEADY_CDFS: [(&str, &str); 2] = [
     ("t_fuel_peak_k", "Peak fuel temperature [K]"),
     ("k_hot", "k_{eff} at hot full power [-]"),
 ];
 
-// - functions section                                                                - //
+// - steady and transient replot section                                              - //
 /// Redraws empirical CDF SVGs (`cdf_<name>.svg`) for every [`STEADY_CDFS`] column present in
 /// `replicas.csv`, overlaying `nominal.csv` and `summary.csv` Wilks bounds when available.
 fn replot_steady(dir: &Path, written: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -333,9 +334,9 @@ fn replot_transient(
     Ok(())
 }
 
-/// Redraws every M8c figure found under `dir` (an `m8c_bench` folder) from its CSVs.
-pub(crate) fn replot_bepu_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut written = Vec::new();
+/// Redraws every BEPU ensemble figure found under `dir` (an `m8c_bench` folder) from its CSVs.
+fn replot_bepu_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut written = Vec::with_capacity(17);
     if dir.join("scurve").join("scurve.csv").is_file() {
         replot_scurve(&dir.join("scurve"), &mut written)?;
     }
@@ -351,7 +352,7 @@ pub(crate) fn replot_bepu_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(written)
 }
 
-/// `atome-cli bepu-replot <m8c_bench dir> [...]`: redraw the M8c figures from their CSVs.
+/// `atome-cli bepu-replot <m8c_bench dir> [...]`: redraw the BEPU figures from their CSVs.
 pub(crate) fn dispatch_bepu_replot(args: &[String]) -> ExitCode {
     let dirs: Vec<&String> = args.iter().skip(2).collect();
     if dirs.is_empty() {
@@ -365,7 +366,7 @@ pub(crate) fn dispatch_bepu_replot(args: &[String]) -> ExitCode {
                     println!("bepu-replot: wrote {}", p.display());
                 }
                 if written.is_empty() {
-                    eprintln!("bepu-replot: no M8c CSV found under {d}");
+                    eprintln!("bepu-replot: no BEPU CSV found under {d}");
                     return ExitCode::FAILURE;
                 }
             }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Result pruner removing ParaView VTU/PVD dumps, duplicate GPU tier SVGs, and raw
-# unreferenced time-series CSVs from docs/results/ and docs/results_gpu/.
+# unreferenced time-series CSVs from studies/sfr/superphenix/results/ and benchmarks/results_gpu/.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

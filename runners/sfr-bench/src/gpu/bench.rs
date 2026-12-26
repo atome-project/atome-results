@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! Feature-gated (`--features cuda`) CLI drivers for `M8b` GPU probe, 4-suite CPU-oracle
-//! parity verification (`cuda-verify-oracle`), and full-core Blackwell RTX benchmarks (`gpu-kernels-bench`).
+//! Feature-gated (`--features cuda`) CLI drivers for GPU probe, 4-suite CPU-oracle
+//! parity verification (`cuda-verify-oracle`), and full-core GPU benchmarks (`gpu-kernels-bench`).
 
 use std::collections::HashMap;
 use std::fs;
@@ -52,7 +52,7 @@ use crate::precision::{
     PrecisionTier, SimPrecision, clamp_gpu_shells, parse_precision_flag, subdiv_label,
 };
 
-// - structures section                                                               - //
+// - oracle verify structures section                                                 - //
 /// Parsed CLI options for `atome-cli cuda-verify-oracle`.
 struct OracleVerifyOpts {
     oracle: PathBuf,
@@ -71,7 +71,7 @@ struct M8bBenchOpts {
     prec: SimPrecision,
 }
 
-/// Quantitative Milestone 8b GPU summary returned to `report-assets-gpu`.
+/// Quantitative full-core GPU benchmark summary returned to `report-assets-gpu`.
 #[derive(Clone, Debug)]
 pub(crate) struct GpuBenchResult {
     pub(crate) gpu_name: String,
@@ -91,7 +91,7 @@ pub(crate) struct GpuBenchResult {
     pub(crate) energy_joules: Option<f64>,
 }
 
-// - functions section                                                                - //
+// - oracle verify helpers section                                                    - //
 /// Consumes the path argument following `flag` and advances `idx` by two.
 fn next_path_arg(
     args: &[String],
@@ -490,7 +490,7 @@ fn run_gpu_cram_bench(
     ))
 }
 
-// - structures section                                                               - //
+// - tier 2b metrics structures section                                               - //
 /// Aggregated metrics and optional visualization payload from a Tier 2b GPU subchannel solve.
 struct Tier2bBatchMetrics {
     n_pins: usize,
@@ -503,8 +503,8 @@ struct Tier2bBatchMetrics {
     viz: Option<GpuTier2bVizData>,
 }
 
-/// Outlet subchannel sodium temperatures `[K]` and axial peak-pin profiles extracted for `M8b`
-/// SVG plots.
+/// Outlet subchannel sodium temperatures `[K]` and axial peak-pin profiles extracted for
+/// GPU Tier 2b SVG plots.
 struct GpuTier2bVizData {
     sa_index: usize,
     q: i32,
@@ -519,7 +519,7 @@ struct GpuTier2bVizData {
     t_na_adj_z: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - tier 2b viz helpers section                                                      - //
 /// Extracts outlet subchannel temperatures `[K]` and axial profiles of the hottest pin in
 /// `local_sa` from a GPU Tier 2b batch output.
 fn extract_tier2b_viz(
@@ -603,7 +603,7 @@ fn extract_tier2b_viz(
     })
 }
 
-// - structures section                                                               - //
+// - tier 2b input structures section                                                 - //
 /// Packed homogeneous assembly-group inputs for a Tier 2b GPU subchannel batch solve.
 struct Tier2bGroupInputs {
     sa_indices: Vec<usize>,
@@ -622,7 +622,7 @@ struct SpxRealM8bPowersAndFlows {
     mdot_sa_kg_s: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - tier 2b power and flow section                                                   - //
 /// Normalizes the 3D `SP3` forward flux to core thermal power (`3.0 GW` full / `1.0 GW` sector)
 /// and runs a Tier 1 flow-split solve to obtain per-SA mass flows `[kg/s]`.
 fn compute_spx_real_m8b_powers_and_flows(
@@ -757,11 +757,17 @@ fn build_group_tier2b_inputs(
 ) -> Result<Tier2bGroupInputs, String> {
     let nz_3d = conf1.mesh.nz();
     let z_edges = conf1.mesh.z_edges();
-    let mut sa_indices = Vec::new();
-    let mut sa_qr = Vec::new();
-    let mut mdot_sa = Vec::new();
-    let mut sa_total_powers_w = Vec::new();
-    let mut pin_power_flat = Vec::new();
+    let n_match = conf1
+        .map
+        .assemblies
+        .iter()
+        .filter(|sa| zone_pred(sa.zone))
+        .count();
+    let mut sa_indices = Vec::with_capacity(n_match);
+    let mut sa_qr = Vec::with_capacity(n_match);
+    let mut mdot_sa = Vec::with_capacity(n_match);
+    let mut sa_total_powers_w = Vec::with_capacity(n_match);
+    let mut pin_power_flat = Vec::with_capacity(n_match * graph.n_pins * nz_th);
     let inv_pins = 1.0_f64 / usize_to_f64(graph.n_pins);
 
     for (sa_idx, sa) in conf1.map.assemblies.iter().enumerate() {
@@ -1221,7 +1227,7 @@ fn run_m8b_oracle_stage(
     Ok((Some(rep), bytes))
 }
 
-// - structures section                                                               - //
+// - scale metrics structures section                                                 - //
 /// Timing, eigenvalue, bandwidth, and VRAM metrics from the 33-group `ECCO-33` `SP3` scale bench.
 struct Spx33gScaleMetrics {
     library_id: String,
@@ -1246,7 +1252,7 @@ struct Spx33gScaleMetrics {
     host_setup_s: f64,
 }
 
-// - functions section                                                                - //
+// - scale benchmark driver section                                                   - //
 /// Assembles and solves the full 919-SA `ECCO-33` `SP3` benchmark (`Tri(1) × 40L` or `Hex1 × 8L`
 /// in `fast` tier) on the resident GPU `1G-odCMFD` solver. Uses the real `bundle_dir` cross
 /// sections when `Some(dir)` is supplied for a 33-group bundle; falls back to synthetic `ECCO-33`
@@ -1408,7 +1414,7 @@ fn run_spx_33g_tier2b_scale_bench(
     })
 }
 
-// - structures section                                                               - //
+// - stage timing structures section                                                  - //
 /// Stage wall times `[s]` and `NVRTC`/`PTX` cache statistics for one `gpu-kernels-bench` run.
 struct M8bStageTimes {
     sp3_s: f64,
@@ -1423,11 +1429,11 @@ struct M8bStageTimes {
     total_dur: std::time::Duration,
 }
 
-// - functions section                                                                - //
+// - report assembly helpers section                                                  - //
 /// Assembles the canonical key-value metric vector serialized to `m8b_summary.csv`.
 #[allow(
     clippy::too_many_arguments,
-    reason = "packs full M8b neutronics, 33G scale, CRAM-16, Tier 2b TH, precision, and telemetry metrics"
+    reason = "packs full-core GPU neutronics, 33G scale, CRAM-16, Tier 2b TH, precision, and telemetry metrics"
 )]
 fn build_m8b_summary_rows(
     sample: &GpuTelemetrySample,
@@ -1537,7 +1543,7 @@ fn build_m8b_summary_rows(
     ]
 }
 
-// - structures section                                                               - //
+// - gpu pass structures section                                                      - //
 /// Bundled outputs from all GPU execution stages of `gpu-kernels-bench`.
 struct M8bGpuPassOut {
     oracle_report: Option<GpuOracleParityReport>,
@@ -1558,8 +1564,8 @@ struct M8bGpuPassOut {
     solver_bytes: usize,
 }
 
-// - functions section                                                                - //
-/// Builds the `M8b` Conf-1 `SP3` setup, rebuilding if the loaded bundle's group count selects a
+// - gpu kernels bench driver section                                                 - //
+/// Builds the GPU Conf-1 `SP3` setup, rebuilding if the loaded bundle's group count selects a
 /// different effective precision grid.
 fn prepare_m8b_conf1_setup(
     prec: &SimPrecision,
@@ -1783,7 +1789,7 @@ fn execute_m8b_gpu_stages(
 /// Prints a compact single-line completion summary for `gpu-kernels-bench`.
 #[allow(
     clippy::too_many_arguments,
-    reason = "prints compact one-line summary of M8b GPU benchmark stage metrics and telemetry"
+    reason = "prints compact one-line summary of GPU benchmark stage metrics and telemetry"
 )]
 fn print_m8b_complete_summary(
     sample: &GpuTelemetrySample,
@@ -1834,7 +1840,7 @@ fn print_m8b_complete_summary(
     );
 }
 
-/// Executes Milestone 8b GPU full-core benchmark on an active `ComputeBackend::Cuda` session.
+/// Executes the full-core GPU benchmark on an active `ComputeBackend::Cuda` session.
 ///
 /// # Errors
 /// Returns an error string if `backend` is not CUDA, parity gates fail, VRAM exceeds budget, or I/O fails.
@@ -1883,7 +1889,7 @@ pub(crate) fn run_gpu_kernels_bench_with_backend(
     let vram_bytes = sample.peak_vram_mib * 1024.0 * 1024.0;
     if vram_bytes > usize_to_f64(DEFAULT_GPU_VRAM_CAP_BYTES) {
         return Err(format!(
-            "peak VRAM {:.1} MiB exceeded 6 GiB M8b budget",
+            "peak VRAM {:.1} MiB exceeded 6 GiB single-core GPU budget",
             sample.peak_vram_mib
         ));
     }

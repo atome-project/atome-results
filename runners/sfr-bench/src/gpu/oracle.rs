@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 
 //! Deterministic CPU-oracle golden parity fixture exporter (`atome-cli dump-oracle <dir>`)
-//! locking `M8b`/`M8c` Blackwell GPU parity tolerances against pure-Rust CPU solvers.
+//! locking GPU parity tolerances against pure-Rust CPU solvers.
 //!
 //! Exports four SHA-256-sealed JSON suites: `spmv_1g_33g_tri1`, `full_core_steady_pins`,
 //! `cram16_batched_64zones`, and `m8a_subchannel_slot`.
 
 use std::path::Path;
 use std::process::ExitCode;
+
+use rayon::prelude::*;
 
 use atome_data::{CsrMatrixF64, MacroXsField};
 use atome_depletion::{
@@ -193,25 +195,13 @@ fn build_spmv_suite(fast: bool) -> Result<SpmvOracleSuiteJson, String> {
     let xs33 = build_ecco33_xs(mesh33.cell_regions())?;
     let xs1 = build_1g_from_33g(&xs33)?;
 
-    let coords_1g = hex_ring_coords(1);
-    let base_1g = Hex2dMesh::new(
-        &coords_1g,
-        &regs_2d,
-        17.9,
-        HexSubdivision::Tri(1),
-        None,
-        BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("oracle hex2d 1g: {e:?}"))?;
-    let z_1g: Vec<f64> = (0..=nz).map(|iz| usize_to_f64(iz) * 25.0).collect();
-    let mesh1 = HexZMesh::new(base_1g, z_1g, None, BoundaryCond::Vacuum)
-        .map_err(|e| format!("oracle hexz1: {e:?}"))?;
-
-    let c1 = pack_spmv_case("1g_tri1_hexz", &mesh1, &xs1, 0)?;
-    let c33 = pack_spmv_case("33g_ecco33_tri1_hexz_g18", &mesh33, &xs33, 18)?;
+    let (c1, c33) = rayon::join(
+        || pack_spmv_case("1g_tri1_hexz", &mesh33, &xs1, 0),
+        || pack_spmv_case("33g_ecco33_tri1_hexz_g18", &mesh33, &xs33, 18),
+    );
     Ok(SpmvOracleSuiteJson {
         suite: "spmv_1g_33g_tri1".to_owned(),
-        cases: vec![c1, c33],
+        cases: vec![c1?, c33?],
     })
 }
 
@@ -254,23 +244,25 @@ pub(crate) fn closed_chain_csr(
     n_nuc: usize,
     zone_id: usize,
 ) -> Result<CsrMatrixF64, String> {
-    let mut cols_in_row: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_nuc];
     let zf = 1.0 + 0.03 * usize_to_f64(zone_id);
-    for j in 0..n_nuc {
-        let rate = 1.0e-6 * zf * 10.0_f64.powi(i32::try_from(j % 7).unwrap_or(0));
-        cols_in_row[j].push((j, -rate));
-        let dst1 = (j + 1) % n_nuc;
-        let dst2 = (j + 3) % n_nuc;
-        cols_in_row[dst1].push((j, 0.72 * rate));
-        cols_in_row[dst2].push((j, 0.28 * rate));
-    }
+    let rate_of =
+        |j: usize| 1.0e-6 * zf * 10.0_f64.powi(i32::try_from(j % 7).unwrap_or(0));
     let mut indptr = Vec::with_capacity(n_nuc + 1);
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
+    let mut indices = Vec::with_capacity(n_nuc * 3);
+    let mut values = Vec::with_capacity(n_nuc * 3);
     indptr.push(0_u32);
-    for row_entries in &mut cols_in_row {
-        row_entries.sort_by_key(|&(c, _)| c);
-        for &(c, v) in row_entries.iter() {
+    // Each row `i` receives exactly three entries: diagonal `i`, predecessor `(i - 1) mod n`,
+    // and predecessor `(i - 3) mod n`. Sort them on the stack without nested `Vec<Vec<>>`.
+    for i in 0..n_nuc {
+        let p1 = (i + n_nuc - 1 % n_nuc) % n_nuc;
+        let p3 = (i + n_nuc - 3 % n_nuc) % n_nuc;
+        let mut entries = [
+            (i, -rate_of(i)),
+            (p1, 0.72 * rate_of(p1)),
+            (p3, 0.28 * rate_of(p3)),
+        ];
+        entries.sort_by_key(|&(c, _)| c);
+        for (c, v) in entries {
             let cu = usize_to_u32(c).map_err(|e| format!("cram col: {e:?}"))?;
             indices.push(cu);
             values.push(v);
@@ -298,44 +290,48 @@ fn build_cram16_suite() -> Result<Cram16OracleSuiteJson, String> {
         m_sub: 1,
         clamp_negative: true,
     };
-    let mut zones = Vec::with_capacity(n_zones);
-    let mut max_err = 0.0_f64;
-    for zone_id in 0..n_zones {
-        let csr = closed_chain_csr(n_nuc, zone_id)?;
-        let bal = check_closed_chain_column_balance(&csr);
-        if bal > 1.0e-13 {
-            return Err(format!("oracle cram zone {zone_id} unbalanced: {bal:.3e}"));
-        }
-        let n_init: Vec<f64> = (0..n_nuc)
-            .map(|i| 1.0e-3 * (1.0 + 0.1 * usize_to_f64((i + zone_id) % 5)))
-            .collect();
-        let (n_final, _) = cram_expm_vec(&csr, dt_s, &n_init, cfg)
-            .map_err(|e| format!("cram step: {e:?}"))?;
-        let sum0: f64 = n_init.iter().sum();
-        let sum1: f64 = n_final.iter().sum();
-        let atom_err = (sum1 - sum0).abs() / sum0.max(1.0e-30);
-        if atom_err > 1.0e-13 {
-            return Err(format!(
-                "oracle cram zone {zone_id} atom conservation failed: {atom_err:.3e}"
-            ));
-        }
-        max_err = max_err.max(atom_err);
-        let cu = csr
-            .to_cusparse_i32()
-            .map_err(|e| format!("cram cusparse: {e:?}"))?;
-        zones.push(CramZoneOracleJson {
-            zone_id,
-            n_rows: cu.n_rows,
-            nnz: cu.nnz,
-            dt_s,
-            row_ptr: cu.row_ptr,
-            col_idx: cu.col_idx,
-            values: cu.values,
-            n_init,
-            n_final_cpu: n_final,
-            closed_chain_atom_err: atom_err,
-        });
-    }
+    let zones: Vec<CramZoneOracleJson> = (0..n_zones)
+        .into_par_iter()
+        .map(|zone_id| {
+            let csr = closed_chain_csr(n_nuc, zone_id)?;
+            let bal = check_closed_chain_column_balance(&csr);
+            if bal > 1.0e-13 {
+                return Err(format!("oracle cram zone {zone_id} unbalanced: {bal:.3e}"));
+            }
+            let n_init: Vec<f64> = (0..n_nuc)
+                .map(|i| 1.0e-3 * (1.0 + 0.1 * usize_to_f64((i + zone_id) % 5)))
+                .collect();
+            let (n_final, _) = cram_expm_vec(&csr, dt_s, &n_init, cfg)
+                .map_err(|e| format!("cram step: {e:?}"))?;
+            let sum0: f64 = n_init.iter().sum();
+            let sum1: f64 = n_final.iter().sum();
+            let atom_err = (sum1 - sum0).abs() / sum0.max(1.0e-30);
+            if atom_err > 1.0e-13 {
+                return Err(format!(
+                    "oracle cram zone {zone_id} atom conservation failed: {atom_err:.3e}"
+                ));
+            }
+            let cu = csr
+                .to_cusparse_i32()
+                .map_err(|e| format!("cram cusparse: {e:?}"))?;
+            Ok(CramZoneOracleJson {
+                zone_id,
+                n_rows: cu.n_rows,
+                nnz: cu.nnz,
+                dt_s,
+                row_ptr: cu.row_ptr,
+                col_idx: cu.col_idx,
+                values: cu.values,
+                n_init,
+                n_final_cpu: n_final,
+                closed_chain_atom_err: atom_err,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let max_err = zones
+        .iter()
+        .map(|z| z.closed_chain_atom_err)
+        .fold(0.0_f64, f64::max);
     Ok(Cram16OracleSuiteJson {
         suite: "cram16_batched_64zones".to_owned(),
         order: 16,
@@ -418,7 +414,7 @@ fn layer_pin_aggregates(
     (t_favg / np, t_fmax, t_ci, t_co, t_na_mean)
 }
 
-/// Solves the 271-pin, 546-subchannel `SPX` assembly steady state and packs the `M8a` oracle suite.
+/// Solves the 271-pin, 546-subchannel `SPX` assembly steady state and packs the subchannel oracle suite.
 fn build_subchannel_slot_suite() -> Result<SubchannelOracleSuiteJson, String> {
     let nz = 10_usize;
     let graph =
@@ -535,16 +531,20 @@ fn build_subchannel_slot_suite() -> Result<SubchannelOracleSuiteJson, String> {
 pub fn run_dump_oracle(out_dir: &Path, fast: bool) -> Result<(), String> {
     let hw = detect_host_hardware();
     let row = hw.to_metadata_row("dump_oracle", std::time::Duration::from_secs(0));
+    let ((full_core, spmv), (cram16, subchannel_slot)) = rayon::join(
+        || rayon::join(|| build_spx_suite(fast), || build_spmv_suite(fast)),
+        || rayon::join(build_cram16_suite, build_subchannel_slot_suite),
+    );
     let artifacts = CpuOracleArtifacts {
         manifest_generator: "atome-cli dump-oracle".to_owned(),
         host_hardware: format!(
             "{} ({}, {} cores)",
             row.platform, row.cpu_model, row.cpu_cores
         ),
-        spmv: build_spmv_suite(fast)?,
-        full_core: build_spx_suite(fast)?,
-        cram16: build_cram16_suite()?,
-        subchannel_slot: build_subchannel_slot_suite()?,
+        spmv: spmv?,
+        full_core: full_core?,
+        cram16: cram16?,
+        subchannel_slot: subchannel_slot?,
     };
     write_cpu_oracle_dir(out_dir, &artifacts)
         .map(|_| ())

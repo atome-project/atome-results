@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0.0",
+  "name": "EBR-II-SHRT-17-45R",
+  "reference": "IAEA-TECDOC-1819 (Benchmark Analysis of EBR-II Shutdown Heat Removal Tests SHRT-17 and SHRT-45R)",
+  "duration_s": 300.0,
+  "dt_s": 0.5,
+  "t_sink_amb_k": 588.15,
+  "plant_loop": {
+    "primary_mass_kg": [1800.0, 2900.0, 2200.0, 4600.0],
+    "secondary_mass_kg": [1600.0, 2000.0, 2600.0],
+    "primary_dz_m": [0.7, 3.4, -1.6, -2.5],
+    "cp_primary_j_kgk": 1275.0,
+    "cp_secondary_j_kgk": 1275.0,
+    "rho_ref_kg_m3": 858.0,
+    "t_ref_k": 688.15,
+    "beta_k_inv": 2.7e-4,
+    "ua_ihx_w_k": 1.25e6,
+    "ua_sink_w_k": 1.25e6,
+    "dp_pump_nom_pa": 3.0e5,
+    "tau_pump_s": 8.0,
+    "inertia_l_over_a_m_inv": 18.0,
+    "k_laminar_pa_s_kg": 4.2,
+    "k_quad_pa_s2_kg2": 0.92,
+    "mdot_primary_nom_kg_s": 540.0,
+    "mdot_secondary_kg_s": 540.0,
+    "initial_primary_t_k": [715.15, 745.15, 690.15, 644.15],
+    "initial_secondary_t_k": [665.15, 688.15, 616.15]
+  },
+  "scenarios": {
+    "shrt_17": {
+      "label": "SHRT-17 (Protected LOF)",
+      "thermal_power_nom_w": 57.3e6,
+      "scram_active": true,
+      "decay_heat_asymp_frac": 0.035,
+      "power_decay_tau_s": 6.0,
+      "peak_outlet_temp_k_est": 785.0
+    },
+    "shrt_45r": {
+      "label": "SHRT-45R (Unprotected ULOF)",
+      "thermal_power_nom_w": 60.0e6,
+      "scram_active": false,
+      "decay_heat_asymp_frac": 0.14,
+      "power_decay_tau_s": 25.0,
+      "peak_outlet_temp_k_est": 920.0
+    }
+  },
+  "core_mechanics": {
+    "t_ref_k": 644.15,
+    "alpha_diagrid_k_inv": 1.86e-5,
+    "alpha_duct_k_inv": 1.92e-5,
+    "alpha_crdl_k_inv": 1.92e-5,
+    "alpha_vessel_k_inv": 1.86e-5,
+    "l_active_mid_m": 0.65,
+    "l_aclp_m": 1.05,
+    "l_tlp_m": 1.85,
+    "l_crdl_m": 4.2,
+    "l_vessel_m": 5.8,
+    "radial_reactivity_coeff_pcm": -1.1e5,
+    "crdl_reactivity_coeff_pcm_per_cm": -12.0,
+    "aclp_initial_gap_m": 6.0e-4,
+    "tlp_initial_gap_m": 1.2e-3,
+    "radial_grad_k_per_m": -380.0,
+    "pad_trial_traction_pa": 3.5e5
+  }
+}

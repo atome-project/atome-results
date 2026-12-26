@@ -2,7 +2,7 @@
 
 //! Feature-isolated compute backend abstraction (`ComputeBackend::Cpu` vs. `--features cuda`)
 //! unifying SP3 within-group solves, `1G`/`2G` `odCMFD` sweeps, pin reconstruction, CRAM-16 batch
-//! checks, and 18-column `run_meta.csv` GPU telemetry across Milestones M0–M8b.
+//! checks, and 18-column `run_meta.csv` GPU telemetry across all CLI benchmark drivers.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,7 +36,7 @@ use atome_cuda::{
 
 // - constants section                                                                - //
 /// Minimum 3D problem unknown count required to dispatch an eigensolve onto the GPU instead of fast
-/// in-L2 CPU solvers (keeps `< 65k` `DoF` 3D sweeps like `m7b` cusping on CPU `IC(0)`).
+/// in-L2 CPU solvers (keeps `< 65k` `DoF` 3D sweeps like rod-cusping sweeps on CPU `IC(0)`).
 const GPU_MIN_TOTAL_DOF: usize = 65_536;
 
 /// Smallest nodal mesh whose NEM accelerator solves its cell-level 1G CMFD eigenproblems on the
@@ -48,7 +48,7 @@ use atome_depletion::{CramConfig, CramForm, CramOrder, cram_expm_vec};
 #[cfg(feature = "cuda")]
 use atome_kernel::cast::usize_to_u32;
 
-// - structures section                                                               - //
+// - cuda context structures section                                                  - //
 /// Active CUDA runtime, compiled NVRTC kernel bundle, and per-stage / suite telemetry state.
 #[cfg(feature = "cuda")]
 pub(crate) struct CudaBackendCtx {
@@ -122,7 +122,7 @@ impl CudaBackendCtx {
         }
     }
 
-    /// Records device memory in use measured outside this context's own calls (the M8c batched
+    /// Records device memory in use measured outside this context's own calls (batched BEPU
     /// lanes allocate their own sessions) into the stage and suite peaks.
     pub(crate) fn note_used_vram(&mut self, used: usize) {
         self.stage_peak_vram_bytes = self.stage_peak_vram_bytes.max(used);
@@ -218,34 +218,34 @@ impl CudaBackendCtx {
 /// stalled solves finished by the device Wielandt solve and their time `[ns]`.
 static GPU_EIGEN_COUNTERS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 
-// - structures section                                                               - //
+// - gpu telemetry structures section                                                 - //
 /// GPU CMFD eigensolve counters taken by [`take_gpu_eigen_stats`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GpuEigenStats {
     /// Forward and adjoint CMFD eigensolves on the GPU.
-    pub solves: u64,
+    pub(crate) solves: u64,
     /// Of which ran on the device-resident path.
-    pub resident: u64,
+    pub(crate) resident: u64,
     /// CMFD cycles.
-    pub cycles: u64,
+    pub(crate) cycles: u64,
     /// Fine multigroup sweeps.
-    pub sweeps: u64,
+    pub(crate) sweeps: u64,
     /// Device coarse solves that broke down.
-    pub coarse_failed: u64,
+    pub(crate) coarse_failed: u64,
     /// Wall time of the calls `[s]`.
-    pub wall_s: f64,
+    pub(crate) wall_s: f64,
     /// Backend construction: operator preparation and table uploads `[s]`.
-    pub setup_s: f64,
+    pub(crate) setup_s: f64,
     /// Device restriction plus node-data download `[s]`.
-    pub restrict_s: f64,
+    pub(crate) restrict_s: f64,
     /// Device fine sweeps `[s]`.
-    pub sweep_s: f64,
+    pub(crate) sweep_s: f64,
     /// Device coarse eigensolves `[s]`.
-    pub coarse_s: f64,
+    pub(crate) coarse_s: f64,
     /// Stalled solves finished by the device Wielandt solve.
-    pub fallbacks: u64,
+    pub(crate) fallbacks: u64,
     /// Time in those device Wielandt fallbacks `[s]`.
-    pub fallback_s: f64,
+    pub(crate) fallback_s: f64,
 }
 
 impl GpuEigenStats {
@@ -263,7 +263,7 @@ impl GpuEigenStats {
     }
 }
 
-// - functions section                                                                - //
+// - gpu telemetry functions section                                                  - //
 /// Takes (and resets) the GPU CMFD eigensolve counters accumulated by the CUDA backend.
 pub(crate) fn take_gpu_eigen_stats() -> GpuEigenStats {
     let take = |i: usize| GPU_EIGEN_COUNTERS[i].swap(0, Ordering::Relaxed);
@@ -325,7 +325,7 @@ fn warn_nem_coarse_fallbacks(failed: usize, solves: usize) {
 }
 
 // - enumerations section                                                             - //
-/// Execution backend selector shared by all M0–M8b CLI drivers.
+/// Execution backend selector shared by all CPU and CUDA CLI drivers.
 #[cfg_attr(
     feature = "cuda",
     allow(
@@ -348,6 +348,7 @@ pub(crate) enum ComputeBackend {
 impl ComputeBackend {
     // functions
     /// Returns `true` when executing on the CUDA backend.
+    #[inline]
     #[must_use]
     pub(crate) const fn is_cuda(&self) -> bool {
         match self {
@@ -358,6 +359,7 @@ impl ComputeBackend {
     }
 
     /// Returns the CPU assembly preconditioner (`BlockJacobi` on CUDA avoids wasted `IC(0)` work).
+    #[inline]
     #[must_use]
     pub(crate) const fn precond_kind(&self) -> PrecondKind {
         if self.is_cuda() {
@@ -368,12 +370,14 @@ impl ComputeBackend {
     }
 
     /// Returns the 2D `RZ` solver preconditioner (`Auto` selects exact multifrontal/envelope Cholesky).
+    #[inline]
     #[must_use]
     pub(crate) const fn precond_for_rz(&self) -> PrecondKind {
         PrecondKind::Auto
     }
 
     /// Returns the 3D FVM preconditioner (`BlockJacobi` when offloaded to CUDA, `Ic0` on CPU).
+    #[inline]
     #[must_use]
     pub(crate) const fn precond_for_3d(&self, expected_total_dof: usize) -> PrecondKind {
         if self.is_cuda() && expected_total_dof >= GPU_MIN_TOTAL_DOF {
@@ -447,7 +451,7 @@ impl ComputeBackend {
         write_run_metadata_csv(path, &row).map_err(|e| format!("write run_meta.csv: {e}"))
     }
 
-    /// Writes `run_meta.csv` using a pre-captured `GpuTelemetrySample` (e.g. batched `M8c` runs).
+    /// Writes `run_meta.csv` using a pre-captured `GpuTelemetrySample` (e.g. batched BEPU runs).
     #[cfg(feature = "cuda")]
     pub(crate) fn write_run_meta_with_sample(
         path: &Path,
@@ -855,7 +859,7 @@ impl ComputeBackend {
     ///
     /// Depletion runs re-solve one `RZ` mesh with slowly changing cross sections: on the standard
     /// `deplete-demo` (`100 x 100` cells, 241 warm solves) the 20-cell nodes take 8 CMFD cycles per
-    /// solve and halve the M2 time of the Wielandt solve (6.1 s against 11.3 s), with `k` within
+    /// solve and halve the Apple M2 CPU time of the Wielandt solve (6.1 s against 11.3 s), with `k` within
     /// `1.3e-13`.
     ///
     /// # Errors
@@ -1125,7 +1129,7 @@ impl ComputeBackend {
     }
 }
 
-// - constants section                                                                - //
+// - rz cmfd constants section                                                        - //
 /// Largest radial segment of an `RZ` CMFD node, in cells.
 const RZ_CMFD_NODE_CELLS: usize = 20;
 
@@ -1134,18 +1138,20 @@ const RZ_CMFD_NODE_CELLS: usize = 20;
 /// on every solve.
 const RZ_CMFD_MIN_NODES_PER_ROW: usize = 5;
 
-// - functions section                                                                - //
+// - rz cmfd helpers section                                                          - //
 /// CMFD node size of an `RZ` mesh with `nr` radial cells: the largest divisor of `nr` between 4
 /// and [`RZ_CMFD_NODE_CELLS`] that leaves at least [`RZ_CMFD_MIN_NODES_PER_ROW`] nodes per row.
 /// Every node is then a radial segment of one axial row (cells are numbered `iz * nr + ir`).
 /// `None` when there is no such divisor: smaller nodes make the coarse solve as costly as the
 /// fine one (cell-level CMFD took 10x the Wielandt time on the standard `deplete-demo`).
+#[inline]
 pub(crate) fn rz_cmfd_block(nr: usize) -> Option<usize> {
     let largest = RZ_CMFD_NODE_CELLS.min(nr / RZ_CMFD_MIN_NODES_PER_ROW);
     (4..=largest).rev().find(|b| nr.is_multiple_of(*b))
 }
 
 /// Whether the environment switch `name` is on (anything but `0`; on when unset).
+#[inline]
 fn env_switch_on(name: &str) -> bool {
     std::env::var(name).map_or(true, |v| v.trim() != "0")
 }

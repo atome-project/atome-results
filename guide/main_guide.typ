@@ -903,7 +903,7 @@ Options: `--skip-jeff` (`gpu`: no `JEFF-3.3` step); `--rebuild-jeff` (`gpu`: reb
 
 Where the runner keeps things:
 - *Build caches* (the `cargo` target, `sccache`, the NVRTC PTX cache and the CPU-oracle fixtures) live under `ATOME_CACHE_DIR`: `/content/drive/MyDrive/atome_cache` when Drive is mounted, `~/.cache/atome` otherwise.
-- *Service A's executable* is cached there once, as `bin/atome_service_a-<tree>` with `<tree>` the git tree hash of `service_a/`. A new runtime copies it instead of building the OxCaml switch, which is rebuilt only when `service_a/` changes.
+- *`atome-ndgen`'s executable* is cached there once, as `bin/atome-ndgen-<tree>` with `<tree>` the git tree hash of `atome-ndgen/`. A new runtime copies it instead of building the OxCaml switch, which is rebuilt only when `atome-ndgen/` changes.
 - *All `JEFF-3.3` work* (the ENDF download, `NJOY2016`, OpenMC and its library, the tapes and the bundle) runs on the runtime's local disk under `ATOME_JEFF33_ROOT`, `/content/atome_local` on Colab and `~/.cache/atome_local` elsewhere, never on Drive, whose mount is slow for many small files.
 
 Back on the Mac, from the repository root (stage archives unpack the same way):

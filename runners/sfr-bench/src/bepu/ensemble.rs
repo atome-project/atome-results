@@ -8,9 +8,8 @@
 //! - **the problem**: a `Hex1` ECCO-33 core with a six-assembly control bank. Sampled multipliers
 //!   scale region cross sections; the bank's rodded planes mix the base cross sections with an
 //!   absorber by their rodded fraction;
-//! - **the point backends** ([`PointBackend`]): independent CPU solves in parallel, or one GPU
-//!   device session solving the replicas in turn (Phase 1), or the warp-batched device engine
-//!   (Phase 2);
+//! - **the point backends** ([`PointBackend`]): independent CPU solves in parallel, a sequential
+//!   GPU resident device session solving the replicas in turn, or the warp-batched device engine;
 //! - **three modes**: fixed configuration (`k`, power peaking), operational critical search (each
 //!   replica trims its bank to `k = 1`, all replicas advancing one Brent step per batched round)
 //!   and a parametric sweep (an S-curve of the bank solved as one batch).
@@ -59,25 +58,25 @@ const SEARCH_TOL_K: f64 = 1.0e-7;
 /// Brent evaluation budget per replica.
 const SEARCH_MAX_EVALS: usize = 60;
 
-// - enumerations section                                                             - //
+// - uq kind enum section                                                             - //
 
 /// Which cross section of a region a sampled multiplier scales.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UqKind {
+pub(super) enum UqKind {
     /// `nu Sigma_f` (fission production).
     Production,
     /// `Sigma_a`, with `Sigma_t` shifted by the same amount (scattering unchanged).
     Absorption,
 }
 
-// - structures section                                                               - //
+// - uq parameter structures section                                                  - //
 
 /// One uncertain parameter: a relative standard deviation on one cross section of one region.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct UqParam {
-    pub(crate) region: usize,
-    pub(crate) kind: UqKind,
-    pub(crate) rel_std: f64,
+struct UqParam {
+    region: usize,
+    kind: UqKind,
+    rel_std: f64,
 }
 
 impl UqParam {
@@ -98,11 +97,11 @@ impl UqParam {
     }
 }
 
-// - enumerations section                                                             - //
+// - uq mode enum section                                                             - //
 
 /// What an ensemble computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UqMode {
+enum UqMode {
     /// Fixed configuration (rods out): `k`, power peaking.
     Fixed,
     /// Operational critical search: each replica trims its bank to `k = 1`.
@@ -114,19 +113,19 @@ pub(crate) enum UqMode {
     },
 }
 
-// - structures section                                                               - //
+// - ensemble config structures section                                               - //
 
 /// An ensemble on the ECCO-33 `Hex1` core of `rings` hexagon rings and `nz` planes.
 #[derive(Clone, Debug)]
-pub(crate) struct UqEnsembleConfig {
-    pub(crate) n_replicas: usize,
-    pub(crate) seed: u64,
-    pub(crate) rings: usize,
-    pub(crate) nz: usize,
-    pub(crate) params: Vec<UqParam>,
-    pub(crate) scheme: Scheme,
-    pub(crate) mode: UqMode,
-    pub(crate) covariance: Option<CovarianceFactor>,
+struct UqEnsembleConfig {
+    n_replicas: usize,
+    seed: u64,
+    rings: usize,
+    nz: usize,
+    params: Vec<UqParam>,
+    scheme: Scheme,
+    mode: UqMode,
+    covariance: Option<CovarianceFactor>,
 }
 
 impl UqEnsembleConfig {
@@ -134,7 +133,7 @@ impl UqEnsembleConfig {
 
     /// The default 59-replica (first-order Wilks) fixed-configuration ensemble on the 546-cell
     /// ECCO-33 core, with synthetic uncertainties on the fuel, blanket and reflector cross sections.
-    pub(crate) fn default_ecco33() -> Self {
+    fn default_ecco33() -> Self {
         let p = |region, kind, rel_std| UqParam {
             region,
             kind,
@@ -159,7 +158,7 @@ impl UqEnsembleConfig {
     }
 
     /// The sampling design of the uncertain parameters.
-    pub(crate) fn design(&self) -> Design {
+    fn design(&self) -> Design {
         let params = self
             .params
             .iter()
@@ -177,7 +176,7 @@ impl UqEnsembleConfig {
     }
 }
 
-// - functions section                                                                - //
+// - table perturbation helpers section                                               - //
 
 /// ECCO-33 region tables with replica multipliers applied.
 fn perturbed_tables(
@@ -242,15 +241,16 @@ fn mix(a: &Ecco33RegionData, b: &Ecco33RegionData, x: f64) -> Ecco33RegionData {
 
 /// Rodded fraction of active plane `j` (`0` at the bottom of the `n` fissile planes) for a bank
 /// inserted from the top of the fissile height by the fraction `insertion` of it.
+#[inline]
 fn rodded_fraction(insertion: f64, j: usize, n: usize) -> f64 {
     let depth = insertion.clamp(0.0, 1.0) * usize_to_f64(n);
     (depth - usize_to_f64(n - 1 - j)).clamp(0.0, 1.0)
 }
 
-// - structures section                                                               - //
+// - uq problem structures section                                                    - //
 
 /// The ensemble's shared problem: mesh, regions, unperturbed ECCO-33 tables and control bank.
-pub(crate) struct UqProblem {
+struct UqProblem {
     mesh: HexZMesh,
     regions: Vec<usize>,
     base: Vec<Ecco33RegionData>,
@@ -263,28 +263,28 @@ pub(crate) struct UqProblem {
 }
 
 /// One replica state to solve: multipliers, bank insertion and optional warm start.
-pub(crate) struct PointJob<'a> {
-    pub(crate) mult: &'a [f64],
-    pub(crate) insertion: f64,
-    pub(crate) guess: Option<(&'a FluxVec, f64)>,
+pub(super) struct PointJob<'a> {
+    pub(super) mult: &'a [f64],
+    pub(super) insertion: f64,
+    pub(super) guess: Option<(&'a FluxVec, f64)>,
 }
 
 /// A solved replica state.
 #[derive(Clone, Debug)]
-pub(crate) struct PointState {
-    pub(crate) k: f64,
-    pub(crate) flux: FluxVec,
-    pub(crate) cycles: usize,
-    pub(crate) peak: f64,
+pub(super) struct PointState {
+    pub(super) k: f64,
+    pub(super) flux: FluxVec,
+    pub(super) cycles: usize,
+    pub(super) peak: f64,
 }
 
-// - traits section                                                                   - //
+// - point problem trait section                                                      - //
 
 /// A core whose replica states the point backends solve: the shared mesh, the cross sections
 /// and operator of one set of multipliers and bank insertion, and the power peaking of a
-/// solution. The synthetic ECCO-33 core ([`UqProblem`]) and the Superphénix core of the M8c
+/// solution. The synthetic ECCO-33 core ([`UqProblem`]) and the Superphénix core of the BEPU
 /// showcases implement it.
-pub(crate) trait PointProblem: Sync {
+pub(super) trait PointProblem: Sync {
     // required functions
 
     /// The mesh shared by every replica.
@@ -321,7 +321,7 @@ pub(crate) trait PointProblem: Sync {
     }
 }
 
-// - functions section                                                                - //
+// - host lane helpers section                                                        - //
 
 /// Replica states of `problem` that fit at once in half the host memory (at least one).
 fn host_lane_cap(problem: &dyn PointProblem) -> usize {
@@ -342,7 +342,7 @@ fn host_lane_cap(problem: &dyn PointProblem) -> usize {
 ///
 /// # Errors
 /// Returns an error if the assembly or the eigen solve fails.
-pub(crate) fn solve_point_cpu(
+fn solve_point_cpu(
     problem: &dyn PointProblem,
     mult: &[f64],
     insertion: f64,
@@ -369,15 +369,12 @@ pub(crate) fn solve_point_cpu(
     })
 }
 
-// - structures section                                                               - //
+// - uq problem impl section                                                          - //
 
 impl UqProblem {
     // constructors
 
-    pub(crate) fn new(
-        cfg: &UqEnsembleConfig,
-        prec: &SimPrecision,
-    ) -> Result<Self, String> {
+    fn new(cfg: &UqEnsembleConfig, prec: &SimPrecision) -> Result<Self, String> {
         let coords = hex_ring_coords(cfg.rings);
         let ring_max = u32::try_from(cfg.rings).map_err(|e| format!("rings: {e}"))?;
         let core_ring = ring_max.saturating_sub(2);
@@ -444,7 +441,7 @@ impl UqProblem {
     }
 
     /// CPU solve of one replica state (`1G-odCMFD`, cold or warm).
-    pub(crate) fn solve_cpu(
+    fn solve_cpu(
         &self,
         mult: &[f64],
         insertion: f64,
@@ -460,7 +457,7 @@ impl UqProblem {
     /// central differences (exact for the production multipliers, on which `F` is linear).
     /// Returns `k`, the sensitivities and the relative eigen-residuals of the forward and adjoint
     /// pairs.
-    pub(crate) fn adjoint_sensitivities(
+    fn adjoint_sensitivities(
         &self,
         prec: &SimPrecision,
     ) -> Result<(f64, Vec<f64>, [f64; 2]), String> {
@@ -503,30 +500,26 @@ impl UqProblem {
         let norm = dot(phi_adj, &f_phi);
         let eps = 1.0e-4;
         let mut sens = Vec::with_capacity(self.params.len());
+        let mut pert = ones;
+        let inv_2eps = 1.0 / (2.0 * eps);
         for p in 0..self.params.len() {
-            let (mut up, mut down) = (ones.clone(), ones.clone());
-            up[p] += eps;
-            down[p] -= eps;
-            let (_, op_up) = self.assemble(&up, 0.0)?;
-            let (_, op_down) = self.assemble(&down, 0.0)?;
-            let diff = |a: Vec<f64>, b: Vec<f64>| -> Vec<f64> {
-                a.iter()
-                    .zip(&b)
-                    .map(|(x, y)| (x - y) / (2.0 * eps))
-                    .collect()
-            };
-            let d_f = diff(
-                op_up.apply_f(&phi.0).map_err(err)?,
-                op_down.apply_f(&phi.0).map_err(err)?,
-            );
-            let d_m = diff(
-                op_up.apply_m(&phi.0).map_err(err)?,
-                op_down.apply_m(&phi.0).map_err(err)?,
-            );
+            pert[p] = 1.0 + eps;
+            let (_, op_up) = self.assemble(&pert, 0.0)?;
+            pert[p] = 1.0 - eps;
+            let (_, op_down) = self.assemble(&pert, 0.0)?;
+            pert[p] = 1.0;
+            let f_up = op_up.apply_f(&phi.0).map_err(err)?;
+            let f_down = op_down.apply_f(&phi.0).map_err(err)?;
+            let m_up = op_up.apply_m(&phi.0).map_err(err)?;
+            let m_down = op_down.apply_m(&phi.0).map_err(err)?;
             let num: f64 = phi_adj
                 .iter()
-                .zip(d_f.iter().zip(&d_m))
-                .map(|(w, (df, dm))| w * (df - k * dm))
+                .enumerate()
+                .map(|(i, &w)| {
+                    let df = (f_up[i] - f_down[i]) * inv_2eps;
+                    let dm = (m_up[i] - m_down[i]) * inv_2eps;
+                    w * (df - k * dm)
+                })
                 .sum();
             sens.push(num / norm);
         }
@@ -557,16 +550,21 @@ impl PointProblem for UqProblem {
                 t.2.iter_mut().for_each(|v| *v *= self.fuel_scale);
             }
         }
-        let mut regions = self.regions.clone();
-        for &(cell, j, n_active) in &self.control {
-            let x = rodded_fraction(insertion, j, n_active);
-            if x > 0.0 {
-                let mixed = mix(&tables[0], &absorber(&tables[0]), x);
-                regions[cell] = tables.len();
-                tables.push(mixed);
+        let xs = if insertion > 0.0 {
+            let mut regions = self.regions.clone();
+            let abs_table = absorber(&tables[0]);
+            for &(cell, j, n_active) in &self.control {
+                let x = rodded_fraction(insertion, j, n_active);
+                if x > 0.0 {
+                    let mixed = mix(&tables[0], &abs_table, x);
+                    regions[cell] = tables.len();
+                    tables.push(mixed);
+                }
             }
-        }
-        let xs = pack_ecco33_from_table(&regions, &tables, 2);
+            pack_ecco33_from_table(&regions, &tables, 2)
+        } else {
+            pack_ecco33_from_table(&self.regions, &tables, 2)
+        };
         let op = FvmNeutronicsSolver::new(TransportMode::TransportSp3, eigen_config())
             .assemble_system(&self.mesh, &xs)
             .map_err(|e| format!("assemble: {e:?}"))?;
@@ -615,14 +613,15 @@ fn eigen_config() -> EigenConfig {
 }
 
 /// Computes the Euclidean dot product of two equal-length slices.
+#[inline]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-// - traits section                                                                   - //
+// - point backend trait section                                                      - //
 
 /// Solves batches of replica states.
-pub(crate) trait PointBackend {
+pub(super) trait PointBackend {
     // required functions
 
     /// Largest batch one call accepts.
@@ -640,11 +639,11 @@ pub(crate) trait PointBackend {
     }
 }
 
-// - structures section                                                               - //
+// - independent backend structures section                                           - //
 
 /// Independent CPU solves, in parallel or one by one (identical results).
-pub(crate) struct CpuPoints {
-    pub(crate) parallel: bool,
+pub(super) struct CpuPoints {
+    pub(super) parallel: bool,
 }
 
 impl PointBackend for CpuPoints {
@@ -673,11 +672,11 @@ impl PointBackend for CpuPoints {
     }
 }
 
-/// Phase 1 on the GPU: one device session solving the replica states in turn (resident
-/// `1G-odCMFD`; the session cache keeps the shared pattern, each replica uploads its values).
+/// Sequential resident GPU backend: one device session solving the replica states in turn
+/// (the session cache keeps the shared pattern, each replica uploads its values).
 #[cfg(feature = "cuda")]
-pub(crate) struct GpuPoints<'b> {
-    pub(crate) backend: &'b mut ComputeBackend,
+pub(super) struct GpuPoints<'b> {
+    pub(super) backend: &'b mut ComputeBackend,
 }
 
 #[cfg(feature = "cuda")]
@@ -716,7 +715,7 @@ impl PointBackend for GpuPoints<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - batched dispatch helpers section                                                 - //
 
 /// Solves `jobs` in batches of at most `lanes` through the lockstep batched resident driver:
 /// every batch's operators are assembled in parallel on the CPU, then `solve_chunk` runs them.
@@ -764,13 +763,13 @@ where
     Ok(out)
 }
 
-// - structures section                                                               - //
+// - batched backend structures section                                               - //
 
-/// M8c Phase 2 on the CPU: the lockstep batched driver over host lanes (the reference of the
-/// device batched engine; every lane equals its independent CPU solve bit for bit).
-pub(crate) struct CpuBatchedPoints {
-    pub(crate) lanes: usize,
-    pub(crate) last_lanes: usize,
+/// Lockstep batched CPU backend: the reference of the device batched engine (every lane equals
+/// its independent CPU solve bit for bit).
+pub(super) struct CpuBatchedPoints {
+    pub(super) lanes: usize,
+    pub(super) last_lanes: usize,
 }
 
 impl PointBackend for CpuBatchedPoints {
@@ -803,18 +802,18 @@ impl PointBackend for CpuBatchedPoints {
     }
 }
 
-/// M8c Phase 2 on the GPU: the lockstep batched driver over device lanes, the within-group PCG
-/// of all lanes batched (`GpuBatchedResidentCmfd`).
+/// Lockstep batched GPU backend: within-group PCG of all device lanes batched
+/// (`GpuBatchedResidentCmfd`).
 #[cfg(feature = "cuda")]
-pub(crate) struct GpuBatchedPoints<'c> {
-    pub(crate) ctx: &'c crate::backend::CudaBackendCtx,
-    pub(crate) lanes: usize,
-    pub(crate) last_lanes: usize,
+pub(super) struct GpuBatchedPoints<'c> {
+    pub(super) ctx: &'c crate::backend::CudaBackendCtx,
+    pub(super) lanes: usize,
+    pub(super) last_lanes: usize,
     /// Largest device memory in use seen at the end of a batch, lanes allocated `[bytes]`.
-    pub(crate) peak_used_bytes: usize,
+    pub(super) peak_used_bytes: usize,
 }
 
-// - functions section                                                                - //
+// - vram estimation helpers section                                                  - //
 
 /// Device bytes of one batched lane on `n_cells` cells, `n_groups` groups and at most
 /// `blocks_per_row` `2x2` BSR blocks per row: 5 resident + 2 sweep flux vectors (`7 * 2 * nc * ng`),
@@ -823,7 +822,7 @@ pub(crate) struct GpuBatchedPoints<'c> {
 /// (`f64`) and diagonal inverse (`f32`), with an `8 %` margin for restriction/scatter/batch
 /// pointer tables.
 #[cfg(feature = "cuda")]
-pub(crate) fn lane_bytes_estimate(
+pub(super) fn lane_bytes_estimate(
     n_cells: usize,
     n_groups: usize,
     blocks_per_row: usize,
@@ -845,7 +844,7 @@ pub(crate) fn lane_bytes_estimate(
     1.08 * (vectors + tables + pcg + bsr)
 }
 
-// - structures section                                                               - //
+// - gpu batched impl section                                                         - //
 
 #[cfg(feature = "cuda")]
 impl PointBackend for GpuBatchedPoints<'_> {
@@ -862,7 +861,7 @@ impl PointBackend for GpuBatchedPoints<'_> {
         jobs: &[PointJob<'_>],
     ) -> Result<Vec<PointState>, String> {
         let (rt, lib) = (&self.ctx.rt, &self.ctx.lib);
-        // The memory plan (M8c): as many lanes as fit in 80 % of the free device memory.
+        // Memory plan: as many lanes as fit in 80 % of the free device memory.
         let (free, _) = rt
             .context()
             .mem_get_info()
@@ -941,21 +940,21 @@ impl PointBackend for GpuBatchedPoints<'_> {
 }
 
 /// The ensemble's [`BatchSolver`]: one mode on one point backend.
-pub(crate) struct ModeSolver<'p, 'b> {
-    pub(crate) problem: &'p dyn PointProblem,
-    pub(crate) prec: &'p SimPrecision,
-    pub(crate) points: &'b mut dyn PointBackend,
-    pub(crate) mode: UqMode,
+struct ModeSolver<'p, 'b> {
+    problem: &'p dyn PointProblem,
+    prec: &'p SimPrecision,
+    points: &'b mut dyn PointBackend,
+    mode: UqMode,
 }
 
-// - functions section                                                                - //
+// - error mapping helpers section                                                    - //
 
 /// Wraps a formatted solver error string into `UqError::Solver`.
 fn uq_err(e: String) -> UqError {
     UqError::Solver(e)
 }
 
-// - structures section                                                               - //
+// - mode solver impl section                                                         - //
 
 impl ModeSolver<'_, '_> {
     // functions
@@ -971,9 +970,14 @@ impl ModeSolver<'_, '_> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut last: Vec<Option<PointState>> = vec![None; n];
         let mut cycles = vec![0_usize; n];
+        let mut pending = Vec::with_capacity(n);
         loop {
-            let pending: Vec<usize> =
-                (0..n).filter(|&i| !searches[i].is_done()).collect();
+            pending.clear();
+            for (i, search) in searches.iter().enumerate() {
+                if !search.is_done() {
+                    pending.push(i);
+                }
+            }
             if pending.is_empty() {
                 break;
             }
@@ -1108,27 +1112,27 @@ impl BatchSolver for ModeSolver<'_, '_> {
 
 /// Nonlinear ensemble against its adjoint linearization on the same samples.
 #[derive(Clone, Debug)]
-pub(crate) struct UqLinearCheck {
+struct UqLinearCheck {
     /// Unperturbed `k`.
-    pub(crate) k0: f64,
+    k0: f64,
     /// Adjoint sensitivities `S_p`.
-    pub(crate) sensitivities: Vec<f64>,
+    sensitivities: Vec<f64>,
     /// Sample variance of `dk / k` from the replica solves.
-    pub(crate) var_nonlinear: f64,
+    var_nonlinear: f64,
     /// Sample variance of the first-order prediction `sum_p S_p (m_p - 1)`.
-    pub(crate) var_linear: f64,
+    var_linear: f64,
     /// Largest replica deviation `|dk/k_solve - dk/k_linear|` over the linear standard deviation.
-    pub(crate) max_dev_over_std: f64,
+    max_dev_over_std: f64,
     /// Relative eigen-residuals of the forward and adjoint pairs.
-    pub(crate) residuals: [f64; 2],
+    residuals: [f64; 2],
 }
 
-// - functions section                                                                - //
+// - linear cross check section                                                       - //
 
 /// Runs the fixed ensemble with every standard deviation scaled by `scale` and compares each
-/// replica's `dk / k` with the first-order adjoint prediction (M8c: in the small-perturbation
+/// replica's `dk / k` with the first-order adjoint prediction (in the small-perturbation
 /// limit the ensemble variance must reproduce the sandwich `S^T C S` within 1 %).
-pub(crate) fn linear_cross_check(
+fn linear_cross_check(
     cfg: &UqEnsembleConfig,
     prec: &SimPrecision,
     scale: f64,
@@ -1185,7 +1189,7 @@ pub(crate) fn linear_cross_check(
 }
 
 /// The replica inputs of `cfg`: sampled multipliers, or the sweep's insertion points.
-pub(crate) fn ensemble_inputs(
+fn ensemble_inputs(
     cfg: &UqEnsembleConfig,
 ) -> Result<(Vec<String>, Vec<Vec<f64>>), String> {
     match cfg.mode {
@@ -1206,7 +1210,7 @@ pub(crate) fn ensemble_inputs(
 }
 
 /// Runs the ensemble of `cfg` on `points`.
-pub(crate) fn run_uq_ensemble(
+fn run_uq_ensemble(
     cfg: &UqEnsembleConfig,
     prec: &SimPrecision,
     points: &mut dyn PointBackend,
@@ -1292,7 +1296,7 @@ fn write_linear_check(
     fs::write(out_dir.join("uq_linear_check.csv"), csv).map_err(|e| format!("write: {e}"))
 }
 
-// - structures section                                                               - //
+// - cli options structures section                                                   - //
 
 /// Parsed `uq-ensemble` options.
 struct UqOpts {
@@ -1304,12 +1308,12 @@ struct UqOpts {
     lanes: usize,
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 
 /// Usage string printed by `atome-cli uq-ensemble` on argument errors.
 const USAGE: &str = "usage: atome-cli uq-ensemble <out_dir> [--precision fast|standard|fine|ultra|extreme] [--replicas N] [--seed S] [--sampling srs|lhs] [--covariance <csv>] [--mode fixed|critical|sweep] [--points N] [--rings R] [--nz NZ] [--backend cpu|cpu-serial|cpu-batched|gpu|gpu-batched] [--lanes 1..64] [--linear-check <scale>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses CLI value `v` into `T` with a flag-tagged error message.
 fn parse_value<T: std::str::FromStr>(flag: &str, v: &str) -> Result<T, String> {
