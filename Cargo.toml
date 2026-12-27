@@ -6,13 +6,16 @@
 [workspace]
 members = [
     "runners/sfr-bench",
-    "studies/msr/msre/model",
-    "studies/pwr/beavrs/model",
-    "studies/pwr/vera/model",
-    "studies/sfr/astrid/model",
-    "studies/sfr/ebr2/model",
-    "studies/sfr/phenix/model",
-    "studies/sfr/superphenix/model",
+    "studies/astro/black_hole/kerr/model",
+    "studies/astro/black_hole/schwarzschild/model",
+    "studies/astro/galaxy/model",
+    "studies/nuclear/msr/msre/model",
+    "studies/nuclear/pwr/beavrs/model",
+    "studies/nuclear/pwr/vera/model",
+    "studies/nuclear/sfr/astrid/model",
+    "studies/nuclear/sfr/ebr2/model",
+    "studies/nuclear/sfr/phenix/model",
+    "studies/nuclear/sfr/superphenix/model",
 ]
 resolver = "3"
 

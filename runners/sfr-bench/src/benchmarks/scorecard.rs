@@ -1439,7 +1439,7 @@ mod tests {
     #[test]
     fn canonical_superphenix_919_json_loads_cleanly() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../studies/sfr/superphenix/core_map");
+            .join("../../studies/nuclear/sfr/superphenix/core_map");
         for (fname, expected) in [
             (
                 "superphenix_919.json",

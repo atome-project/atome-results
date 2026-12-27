@@ -25,6 +25,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-astro"
+version = "0.2.0"
+dependencies = [
+ "atome-astro-galaxy",
+ "atome-astro-rt",
+]
+
+[[package]]
+name = "atome-astro-galaxy"
+version = "0.2.0"
+dependencies = [
+ "atome-astro-rt",
+ "atome-mc-cuda",
+ "atome-mc-kernel",
+ "sha2",
+]
+
+[[package]]
+name = "atome-astro-rt"
+version = "0.2.0"
+dependencies = [
+ "atome-mc-cuda",
+ "atome-mc-kernel",
+ "sha2",
+]
+
+[[package]]
 name = "atome-cuda"
 version = "0.2.0"
 dependencies = [
@@ -85,6 +112,21 @@ dependencies = [
 [[package]]
 name = "atome-kernel"
 version = "0.2.0"
+dependencies = [
+ "creusot-std",
+]
+
+[[package]]
+name = "atome-mc-cuda"
+version = "0.2.0"
+dependencies = [
+ "atome-mc-kernel",
+ "sha2",
+]
+
+[[package]]
+name = "atome-mc-kernel"
+version = "0.1.0"
 dependencies = [
  "creusot-std",
 ]
@@ -631,6 +673,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-nbody-model"
+version = "0.2.0"
+dependencies = [
+ "atome-astro",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -696,6 +747,15 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kerr-bh-model"
+version = "0.2.0"
+dependencies = [
+ "atome-astro",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1020,6 +1080,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "schwarzschild-bh-model"
+version = "0.2.0"
+dependencies = [
+ "atome-astro",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

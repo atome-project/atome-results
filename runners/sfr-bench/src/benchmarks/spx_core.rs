@@ -2773,7 +2773,8 @@ pub(crate) type SpxNzSegs = (usize, usize, usize, usize, usize);
 // - core map path constants section                                                  - //
 
 /// Repository-relative path of the canonical Superphénix core map.
-const SPX_CORE_MAP_REL: &str = "studies/sfr/superphenix/core_map/superphenix_919.json";
+const SPX_CORE_MAP_REL: &str =
+    "studies/nuclear/sfr/superphenix/core_map/superphenix_919.json";
 
 // - core map source structures section                                               - //
 
@@ -2781,7 +2782,7 @@ const SPX_CORE_MAP_REL: &str = "studies/sfr/superphenix/core_map/superphenix_919
 pub(crate) struct SpxCoreMapSource {
     pub(crate) map: CoreMap,
     /// `env:<path>` (from `ATOME_CORE_MAP`),
-    /// `file:studies/sfr/superphenix/core_map/superphenix_919.json`
+    /// `file:studies/nuclear/sfr/superphenix/core_map/superphenix_919.json`
     /// (found from the working directory or one of its ancestors) or `builtin:superphenix_919`.
     pub(crate) source: String,
     /// SHA-256 of the map's canonical JSON.
@@ -2791,7 +2792,7 @@ pub(crate) struct SpxCoreMapSource {
 // - core map loader section                                                          - //
 
 /// Loads the core map for an optional [`SpxCorePreset`] (if `None`, follows `ATOME_CORE_MAP`,
-/// then `studies/sfr/superphenix/core_map/superphenix_919.json`, then the built-in `CMP` map).
+/// then `studies/nuclear/sfr/superphenix/core_map/superphenix_919.json`, then the built-in `CMP` map).
 ///
 /// # Errors
 /// Returns `Err(String)` if a map file fails to load or validate.
@@ -2802,10 +2803,10 @@ pub(crate) fn load_spx_core_map_for_preset(
         let rel = match p {
             SpxCorePreset::Cmp => SPX_CORE_MAP_REL,
             SpxCorePreset::Nominal => {
-                "studies/sfr/superphenix/core_map/superphenix_919_nominal.json"
+                "studies/nuclear/sfr/superphenix/core_map/superphenix_919_nominal.json"
             }
             SpxCorePreset::C1d => {
-                "studies/sfr/superphenix/core_map/superphenix_919_c1d.json"
+                "studies/nuclear/sfr/superphenix/core_map/superphenix_919_c1d.json"
             }
         };
         let found = std::env::current_dir().ok().and_then(|cwd| {

@@ -516,10 +516,8 @@ pub(crate) fn run_spx_het_sph_from_openmc(
     let mut pel_to_hom_ratio = Vec::with_capacity(4 * NG);
     let mut raw_pel_phi = Vec::with_capacity(4 * NG);
     let mut raw_hom_phi = Vec::with_capacity(4 * NG);
-    for ((&m_het, &m_hom), &f_pel) in HET_MAT_IDX
-        .iter()
-        .zip(&HOM_MAT_IDX)
-        .zip(&pellet_vol_frac)
+    for ((&m_het, &m_hom), &f_pel) in
+        HET_MAT_IDX.iter().zip(&HOM_MAT_IDX).zip(&pellet_vol_frac)
     {
         for g in 0..NG {
             let e = NG - 1 - g;

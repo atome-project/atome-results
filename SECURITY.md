@@ -21,5 +21,5 @@ We aim to acknowledge reports within **72 hours** and coordinate disclosure once
 ## Security & Integrity Posture
 
 - **Binary archive integrity:** Large archives (`> 10 MB`: HDF5 bundles, OpenMC statepoints, compiled PDFs) are hosted on GitHub Releases with published SHA-256 manifests and verified before consumption.
-- **Strict Rust runner hygiene:** All `7` workspace crates (`runners/sfr-bench` and all `6` reactor study models under `studies/`) enforce strict workspace lints (`clippy -D warnings`, `RUSTDOCFLAGS="-D warnings"`), `cargo-deny`, `cargo-machete`, and 90-column SPDX/banner style checks in CI.
+- **Strict Rust runner hygiene:** All `11` workspace crates (`runners/sfr-bench`, `7` nuclear study models under `studies/nuclear/`, and `3` astrophysics study models under `studies/astro/`) enforce strict workspace lints (`clippy -D warnings`, `RUSTDOCFLAGS="-D warnings"`), `cargo-deny`, `cargo-machete`, and 90-column SPDX/banner style checks in CI.
 - **Out of scope:** Upstream vulnerabilities inside `OpenMC`, `NJOY2016`, `Typst`, or system `libhdf5`; regulatory nuclear safety-licensing qualification.

@@ -205,7 +205,7 @@ pub fn run_report_assets_with_config(
 }
 
 /// Generates clean lightweight `.svg`, `.csv`, and scorecard `.json` report assets into
-/// `out_dir` for `studies/sfr/superphenix/report/main_results.typ` and `guide/main_guide.typ`
+/// `out_dir` for `studies/nuclear/sfr/superphenix/report/main_results.typ` and `guide/main_guide.typ`
 /// using the verified `Standard` preset.
 ///
 /// # Errors

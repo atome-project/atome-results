@@ -1,0 +1,4 @@
+scenario,solver,n_particles,steps,e0,ef,rel_energy_drift,virial_ratio,momentum_drift,energy_bits,pos0_bits
+parity_cluster,direct,64,8,-1.323708503e-1,-1.323708337e-1,+1.253e-7,0.3155,8.498e-18,0xbfc0f18708e4f452,0xc012096f866d71b8
+isolated_spiral,tree,4096,120,-1.550551252e-1,-1.550646929e-1,-6.171e-5,1.0963,2.697e-5,0xbfc3d928ec6f7aee,0xbfb8470549ab8e37
+major_merger,tree,4096,120,-4.558965902e-1,-4.558782061e-1,+4.033e-5,1.0607,6.321e-5,0xbfdd2d1bc885d1c6,0xc00810c4a1b67416

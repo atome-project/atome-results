@@ -35,6 +35,14 @@ jobs:
         with:
           repository: atome-project/atome-nuclear
           path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-astro
+          path: atome-astro
       - name: Install system HDF5 (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
@@ -47,7 +55,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: atome-results
-      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+      - name: Patch sibling atome-core, atome-nuclear, atome-mc, and atome-astro crates for pre-publish CI
         run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
       - working-directory: atome-results
         run: make fmt-check
@@ -78,10 +86,18 @@ jobs:
         with:
           repository: atome-project/atome-nuclear
           path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-astro
+          path: atome-astro
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-deny
       - uses: taiki-e/install-action@cargo-machete
-      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+      - name: Patch sibling atome-core, atome-nuclear, atome-mc, and atome-astro crates for pre-publish CI
         run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
       - working-directory: atome-results
         run: shellcheck -S error scripts/*.sh scripts/lib/*.sh
@@ -106,12 +122,20 @@ jobs:
         with:
           repository: atome-project/atome-nuclear
           path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-astro
+          path: atome-astro
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.89.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: atome-results
-      - name: Patch sibling atome-core and atome-nuclear crates for pre-publish CI
+      - name: Patch sibling atome-core, atome-nuclear, atome-mc, and atome-astro crates for pre-publish CI
         run: cp atome-results/.cargo/config.toml.example atome-results/.cargo/config.toml
       - working-directory: atome-results
         run: cargo check --workspace --all-targets --locked

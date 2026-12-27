@@ -2,7 +2,7 @@
 
 **`atome-results`** holds all reactor studies, validation benchmarks, hardware scorecards, and Typst PDF reports for the **[Atome Project](https://github.com/atome-project)**.
 
-It is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runnable reactor study models**: `superphenix`, `astrid`, `phenix`, `ebr2`, `vera`, and `msre`) organized under **`studies/<family>/<name>/`** mirroring [`atome-nuclear`](https://github.com/atome-project/atome-nuclear)'s family feature gates (`sfr`, `pwr`, `msr`) built atop [`atome-core`](https://github.com/atome-project/atome-core). All result directories are named by **physics domain** rather than internal development phases.
+It is an **11-crate Cargo workspace** (`atome-sfr-bench` plus **7 nuclear reactor study models** under `studies/nuclear/` and **3 astrophysics study models** under `studies/astro/`) mirroring [`atome-nuclear`](https://github.com/atome-project/atome-nuclear)'s family feature gates (`sfr`, `pwr`, `msr`) and [`atome-astro`](https://github.com/atome-project/atome-astro) atop [`atome-core`](https://github.com/atome-project/atome-core) and [`atome-mc`](https://github.com/atome-project/atome-mc). All result directories are named by **physics domain** rather than internal development phases.
 
 ---
 
@@ -10,13 +10,13 @@ It is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runnable reactor
 
 | Gate / Inventory | Verified Count | Command |
 | :--- | :--- | :--- |
-| Cargo workspace crates | **7** (`atome-sfr-bench` + **6** study models) | `Cargo.toml` |
+| Cargo workspace crates | **11** (`atome-sfr-bench` + **7** nuclear + **3** astro models) | `Cargo.toml` |
 | Workspace unit tests (`--lib`) | **109** active passing (`103` runner + `6` study models; `7` ignored heavy timing baselines) | `make test` |
 | Workspace doc-tests (`--doc`) | **33** passing (`19` runner + `14` across study models) | `make test` |
 | Prototype integration tests | **3** passing (`2` `atg_physics_prototype` + `1` `jfnk_prototype`) | `make test` |
 | Cross-language OxCaml↔Rust tests | **6/6** passing (`atome-ndgen` → HDF5/JSON → Rust `atome-io`/`atome-neutronics`) | `OPAM_SWITCH=<switch> make test-cross-language` |
 | Offline study runners & scorecard | **Verified** (`lattice-burnup-study`, `multilib-glls-study`, `oracle-dashboard`, `check-njoy-free-parity --dry-run`, `scorecard` **12/12** PASS / `0` FAIL) | `make lattice-burnup-study`, `make multilib-glls-study`, `make oracle-dashboard`, `make scorecard` |
-| Typst PDF reports (`export/*.pdf`) | **9/9** compiling cleanly (**0** warnings) | `make docs` |
+| Typst PDF reports (`export/*.pdf`) | **12/12** compiling cleanly (**0** warnings) | `make docs` |
 | Static checks & hygiene | **0** warnings (`fmt`, 90-col unique style: `72` files / `507` banners / `0 UNSAFE`, `clippy -D warnings`, `rustdoc -D warnings`, `cuda-check`, `deny`, `machete`) | `make check-all` |
 
 ---
@@ -29,10 +29,16 @@ It is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runnable reactor
 atome-core (kernel, mesh, uq, viz)
    └── atome-nuclear (data, io, neutronics, depletion, th, sfr/pwr/msr, cuda, atome-sdk)
           ├── runners/sfr-bench (atome-sfr-bench CLI: benchmarks, BEPU, OpenMC CE, lattice/burnup, GLLS, dual-oracle)
-          └── studies/<family>/<name>/model (6 standalone reactor crates consuming atome-sdk)
+          └── studies/nuclear/<family>/<name>/model (7 reactor crates consuming atome-sdk)
                  ├── sfr: superphenix-model, astrid-model, phenix-model, ebr2-model  (features = ["sfr"])
-                 ├── pwr: vera-model                                                 (default-features = false, features = ["pwr"])
+                 ├── pwr: beavrs-model, vera-model                                   (default-features = false, features = ["pwr"])
                  └── msr: msre-model                                                 (default-features = false, features = ["msr"])
+atome-mc (kernel, adapter, cuda)
+   └── atome-astro (rt, galaxy)
+          └── studies/astro/<domain>/model (3 astrophysics crates consuming atome-astro)
+                 ├── black_hole/schwarzschild/model (schwarzschild-bh-model)
+                 ├── black_hole/kerr/model          (kerr-bh-model)
+                 └── galaxy/model                   (galaxy-nbody-model)
 atome-ndgen (OxCaml nuclear-data builder) ──▶ SHA-256 HDF5 NuclearDataBundle ──▶ runners/sfr-bench + cross_language tests
 ```
 
@@ -60,15 +66,16 @@ make scorecard              # Multi-repo SQA & live GPU CSV gate summary (script
 OPAM_SWITCH=/path/to/oxcaml-switch make test-cross-language
 
 # Compile Typst PDF reports into export/ (0 warnings)
-make docs                   # All 9 Typst PDFs
+make docs                   # All 12 Typst PDFs
 make docs-results           # Superphénix monograph       -> export/main_results.pdf
 make docs-bench             # Cross-hardware GPU report   -> export/main_benchmarks.pdf
 make docs-guide             # Plain-language visual guide -> export/main_guide.pdf
 make docs-studies           # 5 reactor study PDFs        -> export/main_{astrid,phenix,vera,msre,ebr2}.pdf
+make docs-astro             # 3 astrophysics study PDFs   -> export/main_{schwarzschild_bh,kerr_bh,galaxy}.pdf
 make docs-m35               # Multi-library GLLS report   -> export/main_m35_assimilation.pdf
 
 # Offline benchmark, assimilation, parity & dual-oracle workflows
-make check-spx-model        # Run studies/sfr/superphenix/model against atome-sdk (sfr)
+make check-spx-model        # Run studies/nuclear/sfr/superphenix/model against atome-sdk (sfr)
 make lattice-burnup-study   # 2D MOC / 2D-1D axial lattice & 180-nuclide multi-cycle burnup (studies_m25.rs)
 make multilib-glls-study    # Multi-library C-E schema & exact CSR GPT/GLLS assimilation (studies_m35.rs)
 make oracle-dashboard       # Dual-oracle (--oracle openmc|atome-mc|dual) 2-sigma promotion dashboard (oracle.rs)
@@ -99,7 +106,7 @@ Key subcommand families:
 
 | Path | Contents |
 | :--- | :--- |
-| `studies/` | Reactor studies under `studies/<family>/<name>/`: **6** runnable workspace crates (`sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/vera`, `msr/msre`); see [`studies/README.md`](studies/README.md) |
+| `studies/` | Domain-separated studies: `studies/nuclear/` (**7** crates: `sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/{beavrs,vera}`, `msr/msre`) and `studies/astro/` (**3** crates: `black_hole/{schwarzschild,kerr}`, `galaxy`); see [`studies/README.md`](studies/README.md) |
 | `runners/sfr-bench/` | Multi-physics benchmark, validation, BEPU, lattice/burnup, dual-oracle, and GLLS CLI (`atome-sfr-bench`); see [`runners/sfr-bench/README.md`](runners/sfr-bench/README.md) |
 | `benchmarks/` | Cross-hardware GPU result slots (`l4/`, `a100/`, `g4/`, `h100/`), `main_benchmarks.typ`, and `main_m35_assimilation.typ` |
 | `guide/` | Plain-language visual simulation handbook (`main_guide.typ`) |
@@ -116,14 +123,17 @@ Key subcommand families:
 
 | Output PDF | Typst Source | Make Target | Scope |
 | :--- | :--- | :--- | :--- |
-| `export/main_results.pdf` | `studies/sfr/superphenix/report/main_results.typ` | `make docs-results` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
+| `export/main_results.pdf` | `studies/nuclear/sfr/superphenix/report/main_results.typ` | `make docs-results` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
 | `export/main_benchmarks.pdf` | `benchmarks/main_benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
 | `export/main_guide.pdf` | `guide/main_guide.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
-| `export/main_astrid.pdf` | `studies/sfr/astrid/report/main_astrid.typ` | `make docs-studies` | ASTRID `CFV` low-void sodium-plenum study & `APOLLO3` gates |
-| `export/main_phenix.pdf` | `studies/sfr/phenix/report/main_phenix.typ` | `make docs-studies` | Phénix `EOL` `IAEA-TECDOC-1703` natural circulation & `ACLP` flowering |
-| `export/main_ebr2.pdf` | `studies/sfr/ebr2/report/main_ebr2.typ` | `make docs-studies` | `EBR-II` `SHRT-17` (LOF) & `SHRT-45R` (ULOF) `300 s` transients |
-| `export/main_vera.pdf` | `studies/pwr/vera/report/main_vera.typ` | `make docs-studies` | CASL `VERA` PWR `P1`–`P5` (`Xyz3dMesh`, `GET` ADF, boron, `W-3`, `.vtu`) |
-| `export/main_msre.pdf` | `studies/msr/msre/report/main_msre.typ` | `make docs-studies` | ORNL `MSRE` `FLiBe` circulating-precursor `beta_eff` & salt EOS margins |
+| `export/main_astrid.pdf` | `studies/nuclear/sfr/astrid/report/main_astrid.typ` | `make docs-studies` | ASTRID `CFV` low-void sodium-plenum study & `APOLLO3` gates |
+| `export/main_phenix.pdf` | `studies/nuclear/sfr/phenix/report/main_phenix.typ` | `make docs-studies` | Phénix `EOL` `IAEA-TECDOC-1703` natural circulation & `ACLP` flowering |
+| `export/main_ebr2.pdf` | `studies/nuclear/sfr/ebr2/report/main_ebr2.typ` | `make docs-studies` | `EBR-II` `SHRT-17` (LOF) & `SHRT-45R` (ULOF) `300 s` transients |
+| `export/main_vera.pdf` | `studies/nuclear/pwr/vera/report/main_vera.typ` | `make docs-studies` | CASL `VERA` PWR `P1`–`P5` (`Xyz3dMesh`, `GET` ADF, boron, `W-3`, `.vtu`) |
+| `export/main_msre.pdf` | `studies/nuclear/msr/msre/report/main_msre.typ` | `make docs-studies` | ORNL `MSRE` `FLiBe` circulating-precursor `beta_eff` & salt EOS margins |
+| `export/main_schwarzschild_bh.pdf` | `studies/astro/black_hole/schwarzschild/report/main_schwarzschild_bh.typ` | `make docs-astro` | Schwarzschild BH (`r_s = 2M`) Woodcock RT, Planck+`asinh` & A100 18K IMAX |
+| `export/main_kerr_bh.pdf` | `studies/astro/black_hole/kerr/report/main_kerr_bh.typ` | `make docs-astro` | Rotating Kerr BH (`a* = 0.998`) Kerr–Schild RK4 & Bardeen D-shadow |
+| `export/main_galaxy.pdf` | `studies/astro/galaxy/report/main_galaxy.typ` | `make docs-astro` | Z-up N-body spiral & major merger, KDK leapfrog & Barnes-Hut octree |
 | `export/main_m35_assimilation.pdf` | `benchmarks/main_m35_assimilation.typ` | `make docs-m35` | Multi-library `C - E` matrix schema & discrete-adjoint `GPT`/`GLLS` assimilation |
 
 ---

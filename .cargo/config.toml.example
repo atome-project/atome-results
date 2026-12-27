@@ -17,3 +17,4 @@ atome-pwr = { path = "../atome-nuclear/crates/atome-pwr" }
 atome-msr = { path = "../atome-nuclear/crates/atome-msr" }
 atome-sdk = { path = "../atome-nuclear/crates/atome-sdk" }
 atome-cuda = { path = "../atome-nuclear/crates/atome-cuda" }
+atome-astro = { path = "../atome-astro" }

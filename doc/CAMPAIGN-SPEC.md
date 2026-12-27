@@ -15,7 +15,7 @@ For the actionable checklist, see [`TODO.md`](TODO.md). For numeric pass/fail ga
    - Populate/confirm `G4 Blackwell`, `A100 80 GB`, `L4`, and optional `H100` (`sm_90`) columns in `ATOME-BENCH-01`.
    - Record `make cuda-sanitize` (`memcheck`/`racecheck`/`initcheck`) and NVRTC `--fmad=false` timing/parity deltas feeding `atome-nuclear`'s Gate 3 checkbox.
 3. **Report Lock & Release Archives:**
-   - Finalize `ATOME-REPORT-01 v3.0` (`studies/sfr/superphenix/report/main_results.typ`) and lock Paper 1 / Paper 2 numeric tables (`0` Typst warnings, 100% prose/table/figure parity).
+   - Finalize `ATOME-REPORT-01 v3.0` (`studies/nuclear/sfr/superphenix/report/main_results.typ`) and lock Paper 1 / Paper 2 numeric tables (`0` Typst warnings, 100% prose/table/figure parity).
    - Upload large binary archives (`> 10 MB`: `bundle.h5`, OpenMC `statepoint.*.h5`, compiled PDFs) to GitHub Releases with SHA-256 manifests; keep shallow clone `< 50 MB`.
 4. **Post-`0.1.0` `crates.io` Transition:**
    - Once `atome-core 0.1.0` and `atome-nuclear 0.1.0` publish, remove reliance on `.cargo/config.toml` sibling patches for Colab/VPS runs so single-repo runs pull published `0.1.0` crates directly.
@@ -28,9 +28,9 @@ Every new study follows [`../studies/README.md`](../studies/README.md) (`core_ma
 
 | Study Path | Family Feature | Core / Benchmark | Primary Reference Gates | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `studies/sfr/astrid/` | `sfr` | Low-void `CFV` axially heterogeneous sodium core (upper sodium plenum) | APOLLO3 vs `TRIPOLI-4` (Faure 2019): `<= 32 / 15 pcm`, void `<= 47 pcm`, fissile mean `<= 0.6%` | Offline model + `main_astrid.pdf` complete; external CE pending |
-| `studies/pwr/vera/` | `pwr` | CASL `VERA` PWR progression benchmarks 1–5 (`Xyz3dMesh`, `WaterEos`, boron search) | `<= 100 pcm` / `±1–2%` power map (tightened after literature sprint) | Offline model + `main_vera.pdf` complete; external CE pending |
-| `studies/msr/msre/` | `msr` | Molten-Salt Reactor Experiment (`SaltEos`) | `<= 100 pcm` / `±1–2%` (tightened after literature sprint) | Offline model + `main_msre.pdf` complete; external CE pending |
+| `studies/nuclear/sfr/astrid/` | `sfr` | Low-void `CFV` axially heterogeneous sodium core (upper sodium plenum) | APOLLO3 vs `TRIPOLI-4` (Faure 2019): `<= 32 / 15 pcm`, void `<= 47 pcm`, fissile mean `<= 0.6%` | Offline model + `main_astrid.pdf` complete; external CE pending |
+| `studies/nuclear/pwr/vera/` | `pwr` | CASL `VERA` PWR progression benchmarks 1–5 (`Xyz3dMesh`, `WaterEos`, boron search) | `<= 100 pcm` / `±1–2%` power map (tightened after literature sprint) | Offline model + `main_vera.pdf` complete; external CE pending |
+| `studies/nuclear/msr/msre/` | `msr` | Molten-Salt Reactor Experiment (`SaltEos`) | `<= 100 pcm` / `±1–2%` (tightened after literature sprint) | Offline model + `main_msre.pdf` complete; external CE pending |
 | `studies/lfr/` *(optional)* | `lfr` | `ALFRED` / `MYRRHA` lead-cooled fast reactor | `<= 100 pcm` / `±1–2%` (tightened after literature sprint) | Planned |
 
 ---
@@ -42,7 +42,7 @@ Every new study follows [`../studies/README.md`](../studies/README.md) (`core_ma
    - Shadow-mode comparison and promotion gate implemented via `atome-sfr-bench oracle-dashboard` (`make oracle-dashboard`), computing combined `2 sigma` divergence (`|k_atome_mc - k_openmc| / sqrt(sigma_1^2 + sigma_2^2)`) across `N >= 3` consecutive releases per domain before promoting `--oracle atome-mc` (`atome-mc` `MC-7`). Live campaign promotion data remains pending.
 2. **`NJOY`-Free Bundle Parity Check (`atome-ndgen` `ND-4`):**
    - Automated checker implemented in `scripts/check_njoy_free_parity.sh` (`make check-njoy-free-parity`, `--dry-run` verified) comparing native `atome-ndgen` (`--no-njoy`) bundles against legacy `NJOY2016` bundles (**`< 10 pcm`** reactivity parity gate). Live `JEFF-3.3` bundle run remains pending.
-3. **Whole-Plant Transients (`studies/sfr/ebr2/` & `studies/sfr/phenix/`):**
+3. **Whole-Plant Transients (`studies/nuclear/sfr/ebr2/` & `studies/nuclear/sfr/phenix/`):**
    - Offline `SHRT-17` and `SHRT-45R` `300 s` transient models (`ebr2-model`, `main_ebr2.pdf`) and `IAEA-TECDOC-1703` Phénix natural circulation (`phenix-model`, `main_phenix.pdf`) are complete. External transient archive comparisons and live `95/95` Wilks campaigns remain pending.
 
 ---

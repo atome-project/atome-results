@@ -9,11 +9,11 @@ For upcoming studies (`M20`–`M35`), see [ROADMAP.md](ROADMAP.md). For release 
 ## Summary of Completed Studies & Tooling
 
 ### Monographs, Templates & Classic Benchmarks
-- Published `ATOME-REPORT-01` (`studies/sfr/superphenix/report/main_results.typ`), `ATOME-BENCH-01` (`benchmarks/main_benchmarks.typ`), and `ATOME-GUIDE-01` (`guide/main_guide.typ`) with shared `templates/`.
+- Published `ATOME-REPORT-01` (`studies/nuclear/sfr/superphenix/report/main_results.typ`), `ATOME-BENCH-01` (`benchmarks/main_benchmarks.typ`), and `ATOME-GUIDE-01` (`guide/main_guide.typ`) with shared `templates/`.
 - Archived `O(h^2)` convergence plots, discrete adjoint parity, fuel-cycle depletion, sodium TH balances, `PCQM` vs. `BDF-2` rod-ejection kinetics, and `KGH` feedbacks.
 
 ### Superphénix 919-SA Core, `OECD/NEA` & `Phénix` (`core_scorecard/`)
-- Validated `studies/sfr/superphenix/core_map/superphenix_919.json` against the 8-zone `CMP` commissioning core (Garcia et al., 2019), supporting `C1D` and `Nominal` variants.
+- Validated `studies/nuclear/sfr/superphenix/core_map/superphenix_919.json` against the 8-zone `CMP` commissioning core (Garcia et al., 2019), supporting `C1D` and `Nominal` variants.
 - Added `OECD/NEA` 3-core burnup (Oxide, Carbide, Metallic) and `Phénix` end-of-life control-rod withdrawal benchmarks.
 
 ### Nodal Accuracy, `odCMFD` Speedup & Subchannel Zoom (`nodal_cmfd/`, `subchannel_zoom/`)

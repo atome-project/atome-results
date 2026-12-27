@@ -1,0 +1,3 @@
+# atome-astro reproducible frame manifest (atome-results provenance)
+file=spiral.ppm mode=spiral dims=480x360 spp=1 seed=0x0000a70e6a1a0001 red_bits=0x40a3a90834cb8a70 sha256=565c7d3614aa4cb09587d2994a6ad005ad97277d7d669c0a0c4494e678b9b721
+file=merger.ppm mode=merger dims=480x360 spp=1 seed=0x0000a70e6a1a0001 red_bits=0x40a34b04e4931ee0 sha256=5a74d614fc2863056249021b84fe8a54cb51ce573c80b506ec8d15f23d7faf52

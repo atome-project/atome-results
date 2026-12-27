@@ -17,8 +17,8 @@
   list-of-figures: true,
 )
 
-#let m7a-spx-meta = csv("../studies/sfr/superphenix/results/core_scorecard/spx_startup/run_meta.csv").at(1)
-#let m7b-meta = csv("../studies/sfr/superphenix/results/nodal_cmfd/run_meta.csv").at(1)
+#let m7a-spx-meta = csv("../studies/nuclear/sfr/superphenix/results/core_scorecard/spx_startup/run_meta.csv").at(1)
+#let m7b-meta = csv("../studies/nuclear/sfr/superphenix/results/nodal_cmfd/run_meta.csv").at(1)
 #let m8a-meta = csv("results_gpu/subchannel_zoom/run_meta.csv").at(1)
 #let l4-meta-rows = csv("results_gpu/l4/run_meta.csv")
 #let a100-meta-rows = csv("results_gpu/a100/run_meta.csv")
@@ -176,7 +176,7 @@ The CUDA backend compiles five self-contained CUDA C++20 kernel sources (`sp3_bs
       },
     )
   ],
-  caption: [Cross-architecture hardware provenance comparing M2 CPU baselines (`studies/sfr/superphenix/results/` and `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) against Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) `M8b` runs.],
+  caption: [Cross-architecture hardware provenance comparing M2 CPU baselines (`studies/nuclear/sfr/superphenix/results/` and `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) against Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`), and H100 Hopper (`sm_90`) `M8b` runs.],
 ) <tab:bench-hw-provenance>
 
 #v(4pt)
@@ -383,7 +383,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
 
 `make report-assets-gpu GPU_SLOT=<slot> GPU_PRECISION=<tier>` runs the full `M0`--`M8c` suite in one process on one CUDA context, recording the precision preset (`precision_config.csv`) and one row per stage (`gpu_suite_timings.csv`). `./scripts/colab.sh <t4|l4|a100|g4|h100|auto> --precision <tier>` (modes `full` and `gpu`, default tier `ultra`) runs the same suite as six `report-assets-gpu` phases (`GPU_PHASE=m0-m6`, `m7-m8a`, `m8b`, then `m8c` once per stage through `M8C_REPORT_STAGES`), each merging its rows into the slot's `gpu_suite_timings.csv`. Two `M8c` rows are not plain stage times: `m8c_scurve` records only the batched pass (the stage also solves every point independently for the parity check, and its energy is prorated to the batched share), and `m8c_transient` runs its 59 CRW and 59 ULOF replicas on the host CPU, where the transient time loop runs (REVIEW §22.4).
 
-#let cpu-prec = kv-map(csv("../studies/sfr/superphenix/results/precision_config.csv"))
+#let cpu-prec = kv-map(csv("../studies/nuclear/sfr/superphenix/results/precision_config.csv"))
 #let cpu-tier = cpu-prec.at("tier", default: "standard")
 
 #let prec-val(pkv, key) = {
@@ -438,16 +438,16 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [CPU (#raw(cpu-tier)) preset (`studies/sfr/superphenix/results/precision_config.csv`) vs. GPU parameterized precision configurations read from `benchmarks/results_gpu/{l4,a100,g4,h100}/precision_config.csv`.],
+  caption: [CPU (#raw(cpu-tier)) preset (`studies/nuclear/sfr/superphenix/results/precision_config.csv`) vs. GPU parameterized precision configurations read from `benchmarks/results_gpu/{l4,a100,g4,h100}/precision_config.csv`.],
 ) <tab:bench-precision-config>
 
-#let cpu-viz-meta = csv("../studies/sfr/superphenix/results/viz_demo/run_meta.csv").at(1)
-#let cpu-eig-meta = csv("../studies/sfr/superphenix/results/eigen_demo/run_meta.csv").at(1)
-#let cpu-dep-meta = csv("../studies/sfr/superphenix/results/deplete_demo/run_meta.csv").at(1)
-#let cpu-th-meta = csv("../studies/sfr/superphenix/results/th_demo/run_meta.csv").at(1)
-#let cpu-tr-meta = csv("../studies/sfr/superphenix/results/transient_demo/run_meta.csv").at(1)
-#let cpu-kgh-meta = csv("../studies/sfr/superphenix/results/kgh_bench/run_meta.csv").at(1)
-#let cpu-m7a-meta = csv("../studies/sfr/superphenix/results/core_scorecard/run_meta.csv").at(1)
+#let cpu-viz-meta = csv("../studies/nuclear/sfr/superphenix/results/viz_demo/run_meta.csv").at(1)
+#let cpu-eig-meta = csv("../studies/nuclear/sfr/superphenix/results/eigen_demo/run_meta.csv").at(1)
+#let cpu-dep-meta = csv("../studies/nuclear/sfr/superphenix/results/deplete_demo/run_meta.csv").at(1)
+#let cpu-th-meta = csv("../studies/nuclear/sfr/superphenix/results/th_demo/run_meta.csv").at(1)
+#let cpu-tr-meta = csv("../studies/nuclear/sfr/superphenix/results/transient_demo/run_meta.csv").at(1)
+#let cpu-kgh-meta = csv("../studies/nuclear/sfr/superphenix/results/kgh_bench/run_meta.csv").at(1)
+#let cpu-m7a-meta = csv("../studies/nuclear/sfr/superphenix/results/core_scorecard/run_meta.csv").at(1)
 
 #let cpu-stage-s(meta) = str(float(meta.at(8)) / 1000.0)
 
@@ -498,7 +498,7 @@ Before any benchmark or `JEFF-3.3` @plompen2020 claim is accepted on GPU, `make 
       },
     )
   ],
-  caption: [Full `M0`--`M8c` pipeline timing comparison between M2 CPU baselines (`studies/sfr/superphenix/results/*/run_meta.csv` & `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) and complete CUDA suite runs (`benchmarks/results_gpu/{l4,a100,g4,h100}/gpu_suite_timings.csv`). `m8c_scurve` is the batched pass only; `m8c_transient` runs on the host CPU.],
+  caption: [Full `M0`--`M8c` pipeline timing comparison between M2 CPU baselines (`studies/nuclear/sfr/superphenix/results/*/run_meta.csv` & `benchmarks/results_gpu/subchannel_zoom/run_meta.csv`) and complete CUDA suite runs (`benchmarks/results_gpu/{l4,a100,g4,h100}/gpu_suite_timings.csv`). `m8c_scurve` is the batched pass only; `m8c_transient` runs on the host CPU.],
 ) <tab:bench-m0-m8-suite>
 
 #let g4-m8c-cell(stage, target-s, target-label) = {

@@ -1,0 +1,2 @@
+# atome-astro reproducible frame manifest (atome-results provenance)
+file=imax_18k.ppm mode=imax dims=480x336 spp=16 seed=0x00000000b1ac401e red_bits=0x40b0ab0de934531e sha256=34f0513f065783fe14b01f9b0c45643c2c65127d303b2c38082ab28e5eade246

@@ -1,0 +1,16 @@
+{
+  "study_id": "galaxy_nbody",
+  "description": "Multi-population Z-up N-body galaxy dynamics (isolated spiral + major merger) with symplectic KDK leapfrog, arena Barnes-Hut octree, and 0-ULP direct-sum parity.",
+  "n_particles_visual": 4096,
+  "steps_visual": 120,
+  "n_particles_verify": 256,
+  "steps_verify": 20,
+  "parity_particles": 64,
+  "parity_steps": 8,
+  "dt": 0.01,
+  "softening": 0.15,
+  "theta": 0.5,
+  "r_max_curve": 15.0,
+  "n_bins_curve": 12,
+  "seed": 1780107009
+}

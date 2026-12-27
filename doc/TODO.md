@@ -19,9 +19,9 @@ For the campaign & study blueprint, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); 
 ## Track 1 — `R-M20`: Multi-Reactor Studies (`studies/<family>/<name>/`)
 
 - [x] Literature sprint (offline scaffolding): locked representative specs & APOLLO3/Faure 2019 gates for `ASTRID` (`CFV`), CASL `VERA` 1–5, and `MSRE` (optional `ALFRED` LFR still pending).
-- [x] Create `studies/sfr/astrid/` (`core_map/`, `model/`, `report/`) and verify nominal/voided/Doppler/rod-worth/safety gates offline (`astrid-model`, `main_astrid.pdf`).
-- [x] Create `studies/pwr/vera/` consuming `atome-sdk` `features = ["pwr"]` (`vera-model`, `Xyz3dMesh`, `WaterEos`, critical boron search, W-3 DNBR, VTU export test, `main_vera.pdf`).
-- [x] Create `studies/msr/msre/` consuming `atome-sdk` `features = ["msr"]` (`msre-model`, `RzMesh`, `SaltEos::flibe()`, precursor drift, `main_msre.pdf`).
+- [x] Create `studies/nuclear/sfr/astrid/` (`core_map/`, `model/`, `report/`) and verify nominal/voided/Doppler/rod-worth/safety gates offline (`astrid-model`, `main_astrid.pdf`).
+- [x] Create `studies/nuclear/pwr/vera/` consuming `atome-sdk` `features = ["pwr"]` (`vera-model`, `Xyz3dMesh`, `WaterEos`, critical boron search, W-3 DNBR, VTU export test, `main_vera.pdf`).
+- [x] Create `studies/nuclear/msr/msre/` consuming `atome-sdk` `features = ["msr"]` (`msre-model`, `RzMesh`, `SaltEos::flibe()`, precursor drift, `main_msre.pdf`).
 - [ ] Replace representative synthetic 2G cross sections in `astrid`, `vera`, and `msre` with external `JEFF-3.3` / `OpenMC` CE reference archive runs (and optional `studies/lfr/`).
 
 ---
@@ -39,7 +39,7 @@ For the campaign & study blueprint, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); 
 
 - [x] Add `--oracle openmc|atome-mc|dual` runner switch and combined-`2 sigma` divergence dashboard across `N >= 3` consecutive releases (`atome-sfr-bench oracle-dashboard`, `make oracle-dashboard`; emits `dual_oracle_dashboard.csv` and `dual_oracle_promotion_gate.csv`).
 - [x] Add automated `NJOY`-free parity check script (`scripts/check_njoy_free_parity.sh`, `make check-njoy-free-parity`, `< 10 pcm` default gate; `--dry-run` self-check verified).
-- [x] Add `studies/sfr/ebr2/` (`SHRT-17` and `SHRT-45R` `300 s` transients via `PlantLoopSolver` + `evaluate_core_mechanics`, `ebr2-model`, `main_ebr2.pdf`) and `studies/sfr/phenix/` (`IAEA-TECDOC-1703` & `ACLP` natural circulation, `phenix-model`, `main_phenix.pdf`).
+- [x] Add `studies/nuclear/sfr/ebr2/` (`SHRT-17` and `SHRT-45R` `300 s` transients via `PlantLoopSolver` + `evaluate_core_mechanics`, `ebr2-model`, `main_ebr2.pdf`) and `studies/nuclear/sfr/phenix/` (`IAEA-TECDOC-1703` & `ACLP` natural circulation, `phenix-model`, `main_phenix.pdf`).
 - [x] Sync `atome-ndgen` `M11` package rename (`atome_service_a` → `atome-ndgen`) across `cross_language.rs` (`6/6` passing), `bench_1968.sh`, `colab.sh`, and `guide/main_guide.typ` (keeping `ATOME_SERVICE_A_BIN` fallback in shell scripts/tests).
 - [ ] Close remaining `NJOY`-free vs `NJOY2016` reactivity gap (`v8b` reached `+22.9 pcm` on 3D 919-SA Superphénix; target `< 10 pcm`) and run live dual-oracle promotion against external `OpenMC` / `atome-mc` campaign outputs.
 

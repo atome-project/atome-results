@@ -1,0 +1,20 @@
+{
+  "study_id": "kerr_bh_a998",
+  "description": "Rotating Kerr black hole (M = 1, a* = 0.998) in outgoing Kerr-Schild coordinates with exact Hamiltonian RK4 null geodesics and unclamped covariant Planck emission.",
+  "mass": 1.0,
+  "spin": 0.998,
+  "r_outer": 60.0,
+  "disk_sigma0": 14.0,
+  "corona_sigma0": 0.0014,
+  "albedo": 0.08,
+  "hg_asymmetry": 0.48,
+  "t_peak_k": 10492.0,
+  "camera_radius": 36.0,
+  "camera_elevation": 0.045,
+  "fov_y_rad": 0.72,
+  "max_steps": 1536,
+  "parity_width": 12,
+  "parity_height": 8,
+  "parity_spp": 2,
+  "seed": 1313165906
+}
