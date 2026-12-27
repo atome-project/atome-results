@@ -1,0 +1,4 @@
+preset,k_openmc,sigma_k_pcm,n_active,openmc_power_rel_std_max_pct,reference_ok,k_bundle,k_ce,dk_total_pcm,drho_total_pcm,drho_data_pcm,drho_solver_pcm,power_mean_pct,power_rms_pct,power_max_pct,ce_power_mean_pct,ce_power_rms_pct,ce_power_max_pct,gate_k,gate_power,nem_updates,nem_secs,c3_power_mean_pct,c3_power_rms_pct,c3_power_max_pct,openmc_c3_asym_rms_pct
+cmp,1.03798369,2.58,648,0.109,true,1.05871236,1.03766872,2072.87,1886.27,1915.51,-29.24,0.4297,0.5120,1.2518,0.3708,0.4384,1.0762,false,true,32,14.23,0.4181,0.4937,1.1485,0.1364
+c1d,1.00497708,2.60,648,0.100,true,1.02452011,1.00494091,1954.30,1898.08,1901.67,-3.58,0.6928,0.9370,2.7199,0.5522,0.6665,1.3242,false,false,36,14.40,0.6713,0.9116,2.7087,0.2181
+nominal,1.05715485,2.60,648,0.114,true,1.07839168,1.05687521,2123.68,1862.84,1887.86,-25.03,0.4780,0.5941,1.5540,0.5068,0.5912,1.2825,false,true,40,15.43,0.3516,0.4153,0.9395,0.4279

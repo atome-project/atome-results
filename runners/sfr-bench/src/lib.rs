@@ -63,15 +63,17 @@ pub use spx_presets::{
 };
 mod studies_m25;
 mod studies_m35;
+mod studies_thermal;
 mod validation;
 mod verify;
 
 use crate::backend::ComputeBackend;
 pub use benchmarks::{
-    CutoutClusterSel, CutoutClusterSummary, NemCmfdSummary, PinCutoutOpts,
-    PinCutoutSummary, SpxBenchOpts, SubchannelBenchSummary, run_nem_cmfd_bench,
-    run_oecd_sfr_bench, run_phenix_crw_bench, run_pin_cutout_bench, run_spx_bench,
-    run_spx_scorecard, run_subchannel_bench,
+    C5g7BenchOpts, C5g7BenchSummary, CutoutClusterSel, CutoutClusterSummary,
+    NemCmfdSummary, PinCutoutOpts, PinCutoutSummary, SpxBenchOpts,
+    SubchannelBenchSummary, run_c5g7_bench, run_nem_cmfd_bench, run_oecd_sfr_bench,
+    run_phenix_crw_bench, run_pin_cutout_bench, run_spx_bench, run_spx_scorecard,
+    run_subchannel_bench,
 };
 pub(crate) use demos::{
     DemoScale, ThDemoMesh, ThScaleSpec, build_th_cell_state, build_th_demo_channels,
@@ -108,6 +110,10 @@ pub use studies_m25::{
 pub use studies_m35::{
     GllsAssimilationRow, LibraryEval, MultiLibCeRow, MultilibGllsSummary,
     run_multilib_glls_study,
+};
+pub use studies_thermal::{
+    SpxHetSphSummary, ThermalDepletionSummary, run_emit_openmc_pwr, run_spx_het_sph,
+    run_thermal_depletion_study,
 };
 pub use verify::{ContractsSummary, run_verify_contracts};
 
@@ -437,6 +443,10 @@ pub fn run() -> ExitCode {
         "bepu-replot" => bepu::figures::dispatch_bepu_replot(&args),
         "dump-oracle" => gpu::oracle::dispatch_dump_oracle(&args),
         "lattice-burnup-study" => studies_m25::dispatch_lattice_burnup_study(&args),
+        "c5g7-bench" => benchmarks::c5g7::dispatch_c5g7_bench(&args),
+        "thermal-depletion-study" => studies_thermal::dispatch_thermal_depletion(&args),
+        "emit-openmc-pwr" => studies_thermal::dispatch_emit_openmc_pwr(&args),
+        "spx-het-sph" => studies_thermal::dispatch_spx_het_sph(&args),
         "oracle-dashboard" => oracle::dispatch_oracle_dashboard(&args),
         "multilib-glls-study" => studies_m35::dispatch_multilib_glls_study(&args),
         "cuda-probe" => dispatch_cuda_only_cmd("cuda-probe", &args),

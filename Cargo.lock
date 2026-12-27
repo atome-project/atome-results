@@ -19,14 +19,14 @@ dependencies = [
 
 [[package]]
 name = "astrid-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
 ]
 
 [[package]]
 name = "atome-cuda"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-depletion",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "atome-data"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-kernel",
  "atome-mesh",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "atome-depletion"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-kernel",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "atome-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-kernel",
@@ -84,14 +84,14 @@ dependencies = [
 
 [[package]]
 name = "atome-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "creusot-std",
 ]
 
 [[package]]
 name = "atome-mesh"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-kernel",
  "thiserror",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "atome-msr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-mesh",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "atome-neutronics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-kernel",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "atome-nuclear-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-kernel",
  "creusot-std",
@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "atome-pwr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-mesh",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "atome-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-depletion",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "atome-sfr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-depletion",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "atome-sfr-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-cuda",
  "atome-data",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "atome-th"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-data",
  "atome-kernel",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "atome-uq"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-kernel",
  "rayon",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "atome-viz"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "plotters",
  "png",
@@ -237,6 +237,15 @@ name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
+name = "beavrs-model"
+version = "0.2.0"
+dependencies = [
+ "atome-sdk",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "bitflags"
@@ -489,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "ebr2-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
  "serde",
@@ -773,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "msre-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
  "serde",
@@ -842,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "phenix-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
  "serde",
@@ -1108,7 +1117,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "superphenix-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
 ]
@@ -1274,7 +1283,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vera-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "atome-sdk",
  "serde",

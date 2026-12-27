@@ -1,0 +1,4 @@
+effect,atome_pcm,openmc_pcm,openmc_sigma_pcm,abs_err_pcm,rel_err_pct,pass,reference_ok,ce_data_pcm,solver_err_pcm,data_err_pcm
+rod_21scp,-9213.938,-9315.925,6.287,101.987,-1.0948,true,true,,,
+na_void_core,1825.896,1798.502,4.259,27.394,1.5232,true,true,,,
+doppler_kd,-1092.105,-1088.555,5.146,-3.550,0.3261,true,true,,,

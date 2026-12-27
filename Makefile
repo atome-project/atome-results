@@ -72,6 +72,7 @@ CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CAC
 .PHONY: help fmt fmt-check clippy doc-check cuda-check test test-cross-language deny machete \
 	scorecard check-all docs docs-results docs-bench docs-guide docs-studies docs-m35 check-spx-model \
 	check-njoy-free-parity lattice-burnup-study multilib-glls-study oracle-dashboard \
+	c5g7-bench thermal-depletion-study emit-openmc-pwr spx-het-sph \
 	release-cpu release-cuda core-map dump-oracle \
 	cuda-probe cuda-test-gpu cuda-verify-oracle gpu-kernels-bench \
 	bepu-bench bepu-bench-gpu bepu-hero-gpu pin-cutout-bench-gpu spx-ce-bench-gpu \
@@ -181,6 +182,18 @@ check-njoy-free-parity:
 lattice-burnup-study:
 	$(BENCH_RUN) lattice-burnup-study "$(ABS_OUT_DIR)/lattice_burnup_study" \
 		$(if $(DEP_CYCLES),--cycles "$(DEP_CYCLES)",)
+
+c5g7-bench:
+	$(BENCH_RUN) c5g7-bench "$(ABS_OUT_DIR)/c5g7" $(if $(filter 1 true yes,$(FAST)),--fast,)
+
+thermal-depletion-study:
+	$(BENCH_RUN) thermal-depletion-study "$(ABS_OUT_DIR)/thermal_depletion_study"
+
+emit-openmc-pwr:
+	$(BENCH_RUN) emit-openmc-pwr "$(ABS_OUT_DIR)/openmc_pwr_decks"
+
+spx-het-sph:
+	$(BENCH_RUN) spx-het-sph "$(ABS_OUT_DIR)/spx_het_sph"
 
 multilib-glls-study:
 	$(BENCH_RUN) multilib-glls-study "$(ABS_OUT_DIR)/multilib_glls_study"

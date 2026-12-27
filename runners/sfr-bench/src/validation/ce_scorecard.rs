@@ -380,23 +380,40 @@ fn compute_c3_folding_metrics(
 fn find_statepoint_in_dir(dir: &Path) -> Option<PathBuf> {
     let entries = fs::read_dir(dir).ok()?;
     let mut best: Option<(u64, PathBuf)> = None;
+    let mut has_seed_sp = false;
     for entry in entries.flatten() {
         let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
         let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if let Some(rest) = fname.strip_prefix("statepoint.")
-            && let Some(num_s) = rest.strip_suffix(".h5")
-            && let Ok(batch) = num_s.parse::<u64>()
-            && best.as_ref().is_none_or(|(b, _)| batch > *b)
+        if p.is_file() {
+            if let Some(rest) = fname.strip_prefix("statepoint.")
+                && let Some(num_s) = rest.strip_suffix(".h5")
+                && let Ok(batch) = num_s.parse::<u64>()
+                && best.as_ref().is_none_or(|(b, _)| batch > *b)
+            {
+                best = Some((batch, p));
+            }
+        } else if p.is_dir()
+            && fname.starts_with("seed_")
+            && let Ok(sub_entries) = fs::read_dir(&p)
         {
-            best = Some((batch, p));
+            for sub in sub_entries.flatten() {
+                if let Some(sf) = sub.file_name().to_str()
+                    && sf.starts_with("statepoint.")
+                    && Path::new(sf)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
+                    && sub.path().is_file()
+                {
+                    has_seed_sp = true;
+                    break;
+                }
+            }
         }
     }
     best.map(|(_, p)| p)
+        .or_else(|| has_seed_sp.then(|| dir.to_path_buf()))
 }
 
 /// Resolves an `OpenMC` statepoint file for `preset` from either a direct file path,
@@ -660,12 +677,21 @@ fn evaluate_openmc_comparison(
     };
     let sp: OpenMcCoreStatepoint = load_openmc_core_statepoint(&sp_path, 1)
         .map_err(|e| format!("load OpenMC '{}': {e:?}", sp_path.display()))?;
-    let mut metrics = OpenMcEvalMetrics {
-        sp_label: sp_path
+    let sp_label = if sp_path.is_dir() {
+        let dir_name = sp_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pooled");
+        format!("{dir_name}/pooled")
+    } else {
+        sp_path
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("statepoint.h5")
-            .to_string(),
+            .to_string()
+    };
+    let mut metrics = OpenMcEvalMetrics {
+        sp_label,
         k_eff: sp.k_combined,
         k_std_pcm: sp.k_std * 1.0e5,
         dk_pcm: (k_aro - sp.k_combined) * 1.0e5,

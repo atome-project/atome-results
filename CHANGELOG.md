@@ -9,7 +9,7 @@ The initial **`0.1.0`** release aligns with `atome-core 0.1.0` and `atome-nuclea
 | Version | Milestone | Status | Goal in `atome-results` |
 | :--- | :--- | :--- | :--- |
 | **`0.1.0`** | **M10 + M15** | Ready for release | One-folder-per-reactor layout, domain-named outputs, `G4`/`A100`/`L4`/`M2` scorecard, unified Cargo workspace, standalone PDFs, and multi-job CI |
-| **`0.2.0`** | **M11** | In progress *(VPS OpenMC + optional H100)* | Multi-seed `JEFF-3.3` Superphénix continuous-energy `OpenMC` `C - E` completion & optional `H100` slot |
+| **`0.2.0`** | **M11 + Thermal/PWR Suite** | Ready for release | `c5g7-bench` (OECD/NEA C5G7 2D), `VERA P1–P5`, 193-FA MIT `BEAVRS` (`978.41 ppm` vs `975.0 ppm`), `thermal-depletion-study` (`atom_err=5.43e-16`, `interp_err=14.539 pcm`, `gate=true`), `spx-het-sph` (`+0.0000 pcm`), `emit-openmc-pwr`, `colab_pwr_openmc_ce.sh`, native `--no-njoy` `JEFF-3.3` parity (`+22.9 pcm` SPX), live `v0.2.0` G4/A100 Gate 3 & A100 GRRT |
 | **`0.4.0`** | **M20** | Offline complete *(external CE pending)* | Multi-reactor validation (`studies/pwr/vera/`, low-void `studies/sfr/astrid/`, `studies/msr/msre/`) vs. OpenMC CE |
 | **`0.6.0`** | **M25** | Offline complete *(external parity pending)* | Self-contained native 2D/1D lattice parity harness & multi-cycle 180-nuclide burnup validation |
 | **`0.8.0`** | **M30** | Offline complete *(external parity pending)* | Whole-plant transients (`ebr2`, `phenix`), `--oracle` dual-oracle dashboard, `NJOY`-free parity script, and `atome-ndgen` rename sync |

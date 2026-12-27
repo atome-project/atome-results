@@ -17,7 +17,7 @@ description = "ORNL MSRE FLiBe molten-salt reactor study model consuming atome-s
 # - dependencies section                                                               - #
 # runtime
 [dependencies]
-atome-sdk = { version = "0.1.0", default-features = false, features = ["msr"] }
+atome-sdk = { version = "0.2.0", default-features = false, features = ["msr"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

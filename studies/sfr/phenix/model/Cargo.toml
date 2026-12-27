@@ -17,7 +17,7 @@ description = "Phenix EOL IAEA-TECDOC-1703 natural-circulation and ACLP flowerin
 # - dependencies section                                                               - #
 # runtime
 [dependencies]
-atome-sdk = { version = "0.1.0", features = ["sfr"] }
+atome-sdk = { version = "0.2.0", features = ["sfr"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
