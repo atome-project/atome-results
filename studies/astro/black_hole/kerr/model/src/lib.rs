@@ -191,6 +191,7 @@ pub fn run_kerr_verification(cfg: &KerrStudyConfig) -> Result<KerrStudySummary, 
         camera_azimuth: FRAC_PI_2,
         camera_elevation: cfg.camera_elevation,
         fov_y_rad: cfg.fov_y_rad,
+        ..KerrRenderConfig::default()
     };
 
     let cpu = render_kerr_frame_cpu(&render_cfg, &medium).map_err(|e| e.to_string())?;
