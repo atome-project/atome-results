@@ -67,7 +67,7 @@ OPAM_SWITCH=/path/to/oxcaml-switch make test-cross-language
 
 # Compile Typst PDF reports into export/ (0 warnings)
 make docs                   # All 12 Typst PDFs
-make docs-results           # Superphénix monograph       -> export/main_results.pdf
+make docs-superphenix       # Superphénix monograph       -> export/main_superphenix.pdf
 make docs-bench             # Cross-hardware GPU report   -> export/main_benchmarks.pdf
 make docs-guide             # Plain-language visual guide -> export/main_guide.pdf
 make docs-studies           # 5 reactor study PDFs        -> export/main_{astrid,phenix,vera,msre,ebr2}.pdf
@@ -123,7 +123,7 @@ Key subcommand families:
 
 | Output PDF | Typst Source | Make Target | Scope |
 | :--- | :--- | :--- | :--- |
-| `export/main_results.pdf` | `studies/nuclear/sfr/superphenix/report/main_results.typ` | `make docs-results` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
+| `export/main_superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/main_superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
 | `export/main_benchmarks.pdf` | `benchmarks/main_benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
 | `export/main_guide.pdf` | `guide/main_guide.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
 | `export/main_astrid.pdf` | `studies/nuclear/sfr/astrid/report/main_astrid.typ` | `make docs-studies` | ASTRID `CFV` low-void sodium-plenum study & `APOLLO3` gates |
@@ -149,6 +149,7 @@ Key subcommand families:
 | `bepu_synthetic/` | Synthetic coupled steady & `CRW`/`ULOF` transient Wilks `95/95` envelopes |
 | `bepu_jeff33/` | Live 22-nuclide `JEFF-3.3` two-sided `95/95` Wilks `BEPU` outputs |
 | `pin_cutouts/` | Conformal 3D explicit 7-SA pin-mesh cutout parity maps |
+| `benchmarks/results_gpu/g4/v020_paper_closure/` | Stage 5 `v0.2.0` paper-review closure: `5×93` multi-seed BEPU, 2×2 same-mesh `NEM`/`S_N`, and decoupled pin-cutout ablation + `93`-rep UQ |
 | `openmc_ce_validation/` | Continuous-energy `OpenMC` `C - E` validation outputs |
 | `fullcore_workflows/` | Full-core GPU S-curve, depletion, and transient workflow telemetry |
 

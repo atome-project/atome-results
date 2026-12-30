@@ -47,7 +47,7 @@ use crate::precision::SimPrecision;
 const MT_CHI: u32 = 1018;
 
 /// Replica outputs.
-pub(super) const OUTPUTS: [&str; 7] = [
+pub(crate) const OUTPUTS: [&str; 7] = [
     "k_hot",
     "t_fuel_peak_k",
     "t_clad_inner_peak_k",
@@ -58,9 +58,31 @@ pub(super) const OUTPUTS: [&str; 7] = [
 ];
 
 // - closure parameter helpers section                                                - //
+/// Parses a CLI RNG seed accepting either decimal (`1592592402`) or hexadecimal
+/// (`0x5EED_0812` / `0X5eed0812`), ignoring ASCII underscores.
+///
+/// # Errors
+/// Returns an explanatory error string if `raw` is empty or cannot be parsed as `u64`.
+pub(crate) fn parse_seed_u64(raw: &str) -> Result<u64, String> {
+    let cleaned: String = raw.trim().chars().filter(|&c| c != '_').collect();
+    if cleaned.is_empty() {
+        return Err("empty seed value".to_owned());
+    }
+    if let Some(hex) = cleaned
+        .strip_prefix("0x")
+        .or_else(|| cleaned.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16).map_err(|e| format!("invalid hex seed '{raw}': {e}"))
+    } else {
+        cleaned
+            .parse::<u64>()
+            .map_err(|e| format!("invalid decimal seed '{raw}': {e}"))
+    }
+}
+
 /// The TH closure parameters and their relative standard deviations (usual SFR BEPU ranges:
 /// about ±10 % on the fuel conductivity and ±30 % on the gap conductance at two sigma).
-pub(super) fn closure_params() -> Vec<Parameter> {
+pub(crate) fn closure_params() -> Vec<Parameter> {
     vec![
         Parameter::new("fuel_conductivity", 0.05),
         Parameter::new("gap_conductance", 0.15),
@@ -72,7 +94,7 @@ pub(super) fn closure_params() -> Vec<Parameter> {
 // - synthetic nuclide constants section                                              - //
 /// Synthetic energy-flat nuclear-data uncertainties (one relative standard deviation), used
 /// without a covariance bundle: `(label, ZAI, MT, sigma)`.
-pub(super) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
+pub(crate) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
     ("u238_capture", 922_380, 102, 0.03),
     ("u238_fission", 922_380, 18, 0.05),
     ("pu239_fission", 942_390, 18, 0.02),
@@ -90,10 +112,10 @@ pub(super) const SYNTHETIC_ND: [(&str, u32, u32, f64); 12] = [
 // - nuclide edit structures section                                                  - //
 /// Per-group multipliers of one reaction of one nuclide.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct NdEdit {
-    pub(super) zai: u32,
-    pub(super) mt: u32,
-    pub(super) mult: Vec<f64>,
+pub(crate) struct NdEdit {
+    pub(crate) zai: u32,
+    pub(crate) mt: u32,
+    pub(crate) mult: Vec<f64>,
 }
 
 /// Reusable per-group scratch buffers avoiding repeated heap allocations while applying
@@ -445,7 +467,7 @@ fn apply_edits_to_nuclides(
 ///
 /// # Errors
 /// Returns an error if the perturbed bundle fails validation.
-pub(super) fn perturbed_bundle(
+pub(crate) fn perturbed_bundle(
     base: &NuclearDataBundle,
     edits: &[NdEdit],
 ) -> Result<NuclearDataBundle, String> {
@@ -472,7 +494,7 @@ pub(super) fn perturbed_bundle(
 
 // - enumerations section                                                             - //
 /// The nuclear-data part of the design.
-pub(super) enum NdModel {
+pub(crate) enum NdModel {
     /// Energy-flat synthetic uncertainties: `(label, ZAI, MT)` per parameter.
     Synthetic(Vec<(String, u32, u32)>),
     /// Bundle covariances: per nuclide, its covariance and its seeded multipliers
@@ -483,7 +505,7 @@ pub(super) enum NdModel {
 // - nuclear data model builders section                                              - //
 /// Builds the nuclear-data model of `bundle` for `replicas` replicas: covariances when the
 /// bundle has them, synthetic otherwise.
-pub(super) fn nd_model(
+pub(crate) fn nd_model(
     bundle: &NuclearDataBundle,
     replicas: usize,
     seed: u64,
@@ -594,7 +616,7 @@ fn weighted_group_mean(mult: &[f64], weights: &[f64], phi_g: &[f64]) -> f64 {
 
 /// The design inputs of the ensemble table (synthetic: the sampled multipliers; covariance: the
 /// fast-core reaction-rate-weighted multiplier of each nuclide reaction) and the edits of each replica.
-pub(super) fn nd_inputs(
+pub(crate) fn nd_inputs(
     bundle: &NuclearDataBundle,
     model: &NdModel,
     g: usize,

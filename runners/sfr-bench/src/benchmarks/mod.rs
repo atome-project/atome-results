@@ -9,6 +9,7 @@ pub(crate) mod c5g7;
 pub(crate) mod cpu_drivers;
 pub(crate) mod nem_cmfd;
 pub(crate) mod pin_cutout;
+pub(crate) mod pin_cutout_uq;
 pub(crate) mod scorecard;
 pub(crate) mod spx_core;
 pub(crate) mod subchannel_th;

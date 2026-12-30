@@ -50,7 +50,7 @@ use crate::benchmarks::spx_core::{
 };
 use crate::bepu::steady::{
     NdEdit, NdModel, OUTPUTS, SYNTHETIC_ND, closure_params, nd_inputs, nd_model, out_row,
-    perturbed_bundle, write_bepu_inputs_spec_csv, write_steady_outputs,
+    parse_seed_u64, perturbed_bundle, write_bepu_inputs_spec_csv, write_steady_outputs,
 };
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
@@ -254,9 +254,8 @@ fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
             }
             "--seed" => {
                 let v = next_arg(args, &mut i, flag)?;
-                opts.seed = v
-                    .parse::<u64>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                opts.seed =
+                    parse_seed_u64(v).map_err(|e| format!("{flag} {e}\n{HERO_USAGE}"))?;
             }
             "--bundle" => {
                 opts.bundle = Some(PathBuf::from(next_arg(args, &mut i, flag)?));

@@ -1,0 +1,1153 @@
+=== Stage 5: Paper-Review Closure (Items 1, 2a, 2b) ===
+Seeds            : 0x5EED_0812,0x5EED_0813,0x5EED_0814,0x5EED_0815,0x5EED_0816
+OpenMC live dir  : <none; using locked VPS CSVs>
+VPS summary CSV  : /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv (exists=yes)
+GPU tier         : G4 (96 GiB class) (HAS_GPU=1)
+=== [5A-1] Multi-seed BEPU Regime A (Tri(1)x40L Tier 2b subchannel TH) ===
+  [run] Regime A seed=0x5EED_0812 replicas=93 prec=extreme
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench bepu-hero /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a/seed_0x5EED_0812 --regime a --precision extreme --replicas 93 --seed 0x5EED_0812 --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --no-parity --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot=1.024581 T_fuel,peak=2851.8 K wall=3.72s (neut=2.78s, th=0.84s, peak_vram=3.93 GiB)
+bepu-hero COMPLETE [regime_a | gpu | tier2b_gpu_scaled]: Tri(1)x40L 220560 cells x 33G | 93 replicas (32 lanes, 3 batches) | peak_vram=73.62 GiB (79.04 GB) | k_std=826.4 pcm | wall=297.54s
+  [run] Regime A seed=0x5EED_0813 replicas=93 prec=extreme
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-hero /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a/seed_0x5EED_0813 --regime a --precision extreme --replicas 93 --seed 0x5EED_0813 --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --no-parity --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot=1.024581 T_fuel,peak=2851.8 K wall=3.89s (neut=2.94s, th=0.84s, peak_vram=66.43 GiB)
+bepu-hero COMPLETE [regime_a | gpu | tier2b_gpu_scaled]: Tri(1)x40L 220560 cells x 33G | 93 replicas (32 lanes, 3 batches) | peak_vram=73.65 GiB (79.08 GB) | k_std=852.1 pcm | wall=296.86s
+  [run] Regime A seed=0x5EED_0814 replicas=93 prec=extreme
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench bepu-hero /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a/seed_0x5EED_0814 --regime a --precision extreme --replicas 93 --seed 0x5EED_0814 --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --no-parity --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot=1.024581 T_fuel,peak=2851.8 K wall=3.68s (neut=2.72s, th=0.85s, peak_vram=4.40 GiB)
+bepu-hero COMPLETE [regime_a | gpu | tier2b_gpu_scaled]: Tri(1)x40L 220560 cells x 33G | 93 replicas (32 lanes, 3 batches) | peak_vram=72.96 GiB (78.34 GB) | k_std=917.7 pcm | wall=298.70s
+  [run] Regime A seed=0x5EED_0815 replicas=93 prec=extreme
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-hero /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a/seed_0x5EED_0815 --regime a --precision extreme --replicas 93 --seed 0x5EED_0815 --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --no-parity --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot=1.024581 T_fuel,peak=2851.8 K wall=3.68s (neut=2.72s, th=0.85s, peak_vram=7.12 GiB)
+bepu-hero COMPLETE [regime_a | gpu | tier2b_gpu_scaled]: Tri(1)x40L 220560 cells x 33G | 93 replicas (32 lanes, 3 batches) | peak_vram=73.33 GiB (78.74 GB) | k_std=867.7 pcm | wall=295.79s
+  [run] Regime A seed=0x5EED_0816 replicas=93 prec=extreme
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench bepu-hero /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a/seed_0x5EED_0816 --regime a --precision extreme --replicas 93 --seed 0x5EED_0816 --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --no-parity --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[bepu_g4_hero] Regime A coupled Tier 2b nominal: k_hot=1.024581 T_fuel,peak=2851.8 K wall=3.68s (neut=2.72s, th=0.84s, peak_vram=4.15 GiB)
+bepu-hero COMPLETE [regime_a | gpu | tier2b_gpu_scaled]: Tri(1)x40L 220560 cells x 33G | 93 replicas (32 lanes, 3 batches) | peak_vram=72.96 GiB (78.34 GB) | k_std=797.9 pcm | wall=297.81s
+   Compiling atome-sfr-bench v0.2.0 (/content/atome_work/atome-results/runners/sfr-bench)
+    Finished `release` profile [optimized] target(s) in 10.03s
+     Running `target/release/atome-sfr-bench bepu-multiseed-report /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a --out /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a`
+bepu-multiseed-report OK: 5 seeds, 465 total replicas, crossings=11/465 (CP95 [0.0119, 0.0419]) -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_regime_a
+=== [5A-2] Multi-seed BEPU Tier 1 steady (matches Table tab:bepu-drivers) ===
+  [run] Tier 1 steady seed=0x5EED_0812 replicas=93
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench bepu-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1/seed_0x5EED_0812 --stages steady --precision standard --replicas 93 --seed 0x5EED_0812 --backend gpu --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[m8c_bench] steady nominal (Tri(1)x40L 33G, 220560 cells): k_hot=1.024594 T_f,peak=2776.0K in 9.6s (setup included)
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.90s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.49s of 4.64s
+[m8c_bench] steady replica 0: k_hot=1.037338 T_f,peak=2698.8K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.88s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.49s of 4.37s
+[m8c_bench] steady replica 1: k_hot=1.018313 T_f,peak=2622.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.90s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.50s of 4.47s
+[m8c_bench] steady replica 2: k_hot=1.034235 T_f,peak=2806.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.89s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.54s
+[m8c_bench] steady replica 3: k_hot=1.029636 T_f,peak=2710.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.87s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.50s of 4.52s
+[m8c_bench] steady replica 4: k_hot=1.038246 T_f,peak=2794.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.87s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.49s of 4.41s
+[m8c_bench] steady replica 5: k_hot=1.023340 T_f,peak=2766.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.88s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.50s of 4.59s
+[m8c_bench] steady replica 6: k_hot=1.042587 T_f,peak=2760.9K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.89s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.49s of 4.38s
+[m8c_bench] steady replica 7: k_hot=1.039940 T_f,peak=2746.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.84s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.51s
+[m8c_bench] steady replica 8: k_hot=1.017744 T_f,peak=2756.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.83s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.49s of 4.45s
+[m8c_bench] steady replica 9: k_hot=1.030150 T_f,peak=2689.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.85s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.45s
+[m8c_bench] steady replica 10: k_hot=1.018884 T_f,peak=2636.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.83s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.48s of 4.47s
+[m8c_bench] steady replica 11: k_hot=1.020414 T_f,peak=2816.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.83s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.49s of 4.57s
+[m8c_bench] steady replica 12: k_hot=1.035035 T_f,peak=2844.0K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.86s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.48s
+[m8c_bench] steady replica 13: k_hot=1.030867 T_f,peak=2829.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.83s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.49s of 4.46s
+[m8c_bench] steady replica 14: k_hot=1.033229 T_f,peak=2845.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.82s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.49s of 4.34s
+[m8c_bench] steady replica 15: k_hot=1.007410 T_f,peak=2923.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 16: k_hot=1.027255 T_f,peak=2803.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.81s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 17: k_hot=1.020176 T_f,peak=2679.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.83s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.44s
+[m8c_bench] steady replica 18: k_hot=1.043123 T_f,peak=2719.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.49s of 4.40s
+[m8c_bench] steady replica 19: k_hot=1.019972 T_f,peak=2679.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.79s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.48s of 4.31s
+[m8c_bench] steady replica 20: k_hot=1.010593 T_f,peak=2786.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.82s eigensolve 1.77s TH 0.05s, rest (pins, peak pins) 0.48s of 4.26s
+[m8c_bench] steady replica 21: k_hot=1.015055 T_f,peak=2869.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.49s of 4.42s
+[m8c_bench] steady replica 22: k_hot=1.036760 T_f,peak=2734.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.48s of 4.52s
+[m8c_bench] steady replica 23: k_hot=1.020997 T_f,peak=2692.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.79s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.48s of 4.32s
+[m8c_bench] steady replica 24: k_hot=1.026200 T_f,peak=2728.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.81s TH 0.05s, rest (pins, peak pins) 0.48s of 4.27s
+[m8c_bench] steady replica 25: k_hot=1.032442 T_f,peak=2645.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 26: k_hot=1.022072 T_f,peak=2771.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.80s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 27: k_hot=1.022456 T_f,peak=2745.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 28: k_hot=1.013603 T_f,peak=2721.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.78s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 29: k_hot=1.014548 T_f,peak=2705.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.78s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 30: k_hot=1.024893 T_f,peak=2696.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.81s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.48s of 4.26s
+[m8c_bench] steady replica 31: k_hot=1.016073 T_f,peak=2752.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.41s
+[m8c_bench] steady replica 32: k_hot=1.029551 T_f,peak=2713.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.80s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 33: k_hot=1.028034 T_f,peak=2643.5K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.49s assembly 1.04s eigensolve 2.60s TH 0.07s, rest (pins, peak pins) 0.62s of 5.82s
+[m8c_bench] steady replica 34: k_hot=1.020167 T_f,peak=2632.2K in 5.8s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 1.80s TH 0.05s, rest (pins, peak pins) 0.48s of 4.24s
+[m8c_bench] steady replica 35: k_hot=1.020831 T_f,peak=2786.6K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.38s
+[m8c_bench] steady replica 36: k_hot=1.024185 T_f,peak=2867.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.78s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.49s
+[m8c_bench] steady replica 37: k_hot=1.022814 T_f,peak=2848.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 38: k_hot=1.007915 T_f,peak=2832.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 39: k_hot=1.023540 T_f,peak=2760.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.80s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 40: k_hot=1.028251 T_f,peak=2881.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 41: k_hot=1.024432 T_f,peak=2741.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 42: k_hot=1.029748 T_f,peak=2799.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 43: k_hot=1.020278 T_f,peak=2872.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 44: k_hot=1.030120 T_f,peak=2794.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 45: k_hot=1.020722 T_f,peak=2709.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.42s
+[m8c_bench] steady replica 46: k_hot=1.030279 T_f,peak=2791.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.49s of 4.39s
+[m8c_bench] steady replica 47: k_hot=1.014289 T_f,peak=2648.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.75s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.36s
+[m8c_bench] steady replica 48: k_hot=1.022101 T_f,peak=2761.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 49: k_hot=1.017963 T_f,peak=2790.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.38s
+[m8c_bench] steady replica 50: k_hot=1.015070 T_f,peak=2805.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 51: k_hot=1.023766 T_f,peak=2764.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.78s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 52: k_hot=1.031597 T_f,peak=2757.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.78s eigensolve 1.81s TH 0.05s, rest (pins, peak pins) 0.47s of 4.26s
+[m8c_bench] steady replica 53: k_hot=1.017483 T_f,peak=2683.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.75s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.47s of 4.25s
+[m8c_bench] steady replica 54: k_hot=1.019662 T_f,peak=2826.1K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 55: k_hot=1.029965 T_f,peak=2750.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.81s TH 0.05s, rest (pins, peak pins) 0.47s of 4.23s
+[m8c_bench] steady replica 56: k_hot=1.026233 T_f,peak=2771.0K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.33s
+[m8c_bench] steady replica 57: k_hot=1.029780 T_f,peak=2771.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.77s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.48s of 4.27s
+[m8c_bench] steady replica 58: k_hot=1.020396 T_f,peak=2813.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.77s eigensolve 2.08s TH 0.06s, rest (pins, peak pins) 0.47s of 4.53s
+[m8c_bench] steady replica 59: k_hot=1.009808 T_f,peak=3004.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.75s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 60: k_hot=1.018166 T_f,peak=2752.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.46s of 4.32s
+[m8c_bench] steady replica 61: k_hot=1.024662 T_f,peak=2734.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 62: k_hot=1.031615 T_f,peak=2768.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.75s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.49s
+[m8c_bench] steady replica 63: k_hot=1.027324 T_f,peak=2908.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.76s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.47s
+[m8c_bench] steady replica 64: k_hot=1.011887 T_f,peak=2953.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.76s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 65: k_hot=1.029819 T_f,peak=2852.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 66: k_hot=1.005766 T_f,peak=2765.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 67: k_hot=1.025240 T_f,peak=2779.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.76s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 68: k_hot=1.032338 T_f,peak=2888.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 69: k_hot=1.029658 T_f,peak=2928.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 70: k_hot=1.015372 T_f,peak=2737.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.31s
+[m8c_bench] steady replica 71: k_hot=1.017515 T_f,peak=2741.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.74s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.31s
+[m8c_bench] steady replica 72: k_hot=1.015763 T_f,peak=2790.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.46s
+[m8c_bench] steady replica 73: k_hot=1.018881 T_f,peak=2665.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.74s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 74: k_hot=1.025886 T_f,peak=2850.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.74s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.46s of 4.43s
+[m8c_bench] steady replica 75: k_hot=1.031824 T_f,peak=2961.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.77s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 76: k_hot=1.007323 T_f,peak=2884.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.78s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.46s of 4.45s
+[m8c_bench] steady replica 77: k_hot=1.021269 T_f,peak=2959.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.76s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 78: k_hot=1.023000 T_f,peak=2737.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 79: k_hot=1.013819 T_f,peak=2661.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.75s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.47s of 4.47s
+[m8c_bench] steady replica 80: k_hot=1.024831 T_f,peak=2920.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 81: k_hot=1.011355 T_f,peak=2822.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.46s of 4.38s
+[m8c_bench] steady replica 82: k_hot=1.018339 T_f,peak=2860.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.78s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 83: k_hot=1.032111 T_f,peak=2868.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.47s of 4.22s
+[m8c_bench] steady replica 84: k_hot=1.026867 T_f,peak=2792.4K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.48s of 4.38s
+[m8c_bench] steady replica 85: k_hot=1.017011 T_f,peak=2888.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.74s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 86: k_hot=1.031735 T_f,peak=2751.0K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.54s assembly 0.98s eigensolve 2.58s TH 0.07s, rest (pins, peak pins) 0.61s of 5.79s
+[m8c_bench] steady replica 87: k_hot=1.032645 T_f,peak=3049.2K in 5.8s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.77s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.38s
+[m8c_bench] steady replica 88: k_hot=1.022461 T_f,peak=2860.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 89: k_hot=1.037551 T_f,peak=2762.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 90: k_hot=1.034060 T_f,peak=2761.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 91: k_hot=1.015108 T_f,peak=2729.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 2.06s TH 0.06s, rest (pins, peak pins) 0.46s of 4.42s
+[m8c_bench] steady replica 92: k_hot=1.022778 T_f,peak=2728.4K in 4.4s
+[m8c_bench] steady (93 replicas, 0 failed, Tri(1)x40L 33G, bundle covariances) OK in 421.6s | k_std=826pcm T_f95=3004.5K
+bepu-bench COMPLETE [gpu | standard]: SPX Tri(1)x40L 33G x93 coupled | BEPU sk=826pcm Tf95=3004K | total=421.63s
+  [run] Tier 1 steady seed=0x5EED_0813 replicas=93
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1/seed_0x5EED_0813 --stages steady --precision standard --replicas 93 --seed 0x5EED_0813 --backend gpu --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[m8c_bench] steady nominal (Tri(1)x40L 33G, 220560 cells): k_hot=1.024594 T_f,peak=2776.0K in 9.7s (setup included)
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.91s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.49s of 4.50s
+[m8c_bench] steady replica 0: k_hot=1.023796 T_f,peak=2817.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.88s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.46s
+[m8c_bench] steady replica 1: k_hot=1.025607 T_f,peak=2831.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.90s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.48s of 4.41s
+[m8c_bench] steady replica 2: k_hot=1.018167 T_f,peak=2811.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.90s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 3: k_hot=1.023187 T_f,peak=2855.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.88s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.48s of 4.54s
+[m8c_bench] steady replica 4: k_hot=1.019801 T_f,peak=2860.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.90s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 5: k_hot=1.023083 T_f,peak=2739.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.87s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.48s of 4.46s
+[m8c_bench] steady replica 6: k_hot=1.019159 T_f,peak=2733.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.87s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 7: k_hot=1.024868 T_f,peak=2633.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.85s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.46s of 4.35s
+[m8c_bench] steady replica 8: k_hot=1.017742 T_f,peak=2703.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 9: k_hot=1.021048 T_f,peak=2883.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.86s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.46s
+[m8c_bench] steady replica 10: k_hot=1.025982 T_f,peak=2717.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.87s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 11: k_hot=1.035069 T_f,peak=2679.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.83s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 12: k_hot=1.022241 T_f,peak=2800.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.87s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.50s
+[m8c_bench] steady replica 13: k_hot=1.022695 T_f,peak=2701.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.83s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.46s of 4.38s
+[m8c_bench] steady replica 14: k_hot=1.015077 T_f,peak=2837.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.46s of 4.36s
+[m8c_bench] steady replica 15: k_hot=1.023757 T_f,peak=2751.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.84s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.46s of 4.48s
+[m8c_bench] steady replica 16: k_hot=1.024238 T_f,peak=2678.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.84s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.47s of 4.25s
+[m8c_bench] steady replica 17: k_hot=1.019389 T_f,peak=2738.3K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.83s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 18: k_hot=1.029387 T_f,peak=2699.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.84s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 19: k_hot=1.034477 T_f,peak=2889.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.83s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.46s of 4.34s
+[m8c_bench] steady replica 20: k_hot=1.027402 T_f,peak=2832.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.26s
+[m8c_bench] steady replica 21: k_hot=1.031508 T_f,peak=2758.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.83s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 22: k_hot=1.020191 T_f,peak=2834.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.79s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 23: k_hot=1.019949 T_f,peak=2714.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 24: k_hot=1.025040 T_f,peak=2762.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 25: k_hot=1.038096 T_f,peak=2809.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.46s of 4.38s
+[m8c_bench] steady replica 26: k_hot=1.037714 T_f,peak=2878.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.83s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 27: k_hot=1.022100 T_f,peak=2636.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.84s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 28: k_hot=1.030076 T_f,peak=2857.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.81s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 29: k_hot=1.035623 T_f,peak=2722.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 30: k_hot=1.017664 T_f,peak=2734.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 31: k_hot=1.031665 T_f,peak=2729.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 32: k_hot=1.017143 T_f,peak=2731.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 33: k_hot=1.022236 T_f,peak=2671.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.46s of 4.36s
+[m8c_bench] steady replica 34: k_hot=1.008464 T_f,peak=2943.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.78s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.46s of 4.26s
+[m8c_bench] steady replica 35: k_hot=1.032913 T_f,peak=2764.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.33s
+[m8c_bench] steady replica 36: k_hot=1.012032 T_f,peak=2912.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 37: k_hot=1.018280 T_f,peak=2673.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 38: k_hot=1.030125 T_f,peak=2719.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.78s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 39: k_hot=1.016812 T_f,peak=2723.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.23s
+[m8c_bench] steady replica 40: k_hot=1.034498 T_f,peak=2774.9K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 41: k_hot=1.030654 T_f,peak=2787.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 42: k_hot=1.032788 T_f,peak=2839.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 43: k_hot=1.032506 T_f,peak=2700.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.46s of 4.37s
+[m8c_bench] steady replica 44: k_hot=1.010768 T_f,peak=2771.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.77s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 45: k_hot=1.021046 T_f,peak=2833.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.46s of 4.33s
+[m8c_bench] steady replica 46: k_hot=1.011539 T_f,peak=2848.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.74s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.46s of 4.36s
+[m8c_bench] steady replica 47: k_hot=1.019172 T_f,peak=2771.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.46s of 4.27s
+[m8c_bench] steady replica 48: k_hot=1.026432 T_f,peak=2776.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 49: k_hot=1.045357 T_f,peak=2776.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.46s of 4.35s
+[m8c_bench] steady replica 50: k_hot=1.037743 T_f,peak=2690.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 51: k_hot=1.001494 T_f,peak=2771.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.31s
+[m8c_bench] steady replica 52: k_hot=1.014276 T_f,peak=2820.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.46s of 4.30s
+[m8c_bench] steady replica 53: k_hot=1.011477 T_f,peak=2879.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.46s of 4.15s
+[m8c_bench] steady replica 54: k_hot=1.031949 T_f,peak=2805.1K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.75s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.46s of 4.36s
+[m8c_bench] steady replica 55: k_hot=1.024748 T_f,peak=2626.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 56: k_hot=1.043590 T_f,peak=2755.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.46s of 4.46s
+[m8c_bench] steady replica 57: k_hot=1.040201 T_f,peak=2830.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.46s of 4.35s
+[m8c_bench] steady replica 58: k_hot=1.018559 T_f,peak=2849.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.46s of 4.40s
+[m8c_bench] steady replica 59: k_hot=1.016331 T_f,peak=2903.6K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.46s assembly 1.02s eigensolve 2.56s TH 0.07s, rest (pins, peak pins) 0.60s of 5.70s
+[m8c_bench] steady replica 60: k_hot=1.030310 T_f,peak=2640.5K in 5.7s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.72s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.45s of 4.16s
+[m8c_bench] steady replica 61: k_hot=1.011776 T_f,peak=2795.8K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.75s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.46s of 4.29s
+[m8c_bench] steady replica 62: k_hot=1.025125 T_f,peak=2700.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.46s of 4.33s
+[m8c_bench] steady replica 63: k_hot=1.023247 T_f,peak=2904.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.75s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.45s of 4.18s
+[m8c_bench] steady replica 64: k_hot=1.025729 T_f,peak=2843.6K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.29s
+[m8c_bench] steady replica 65: k_hot=1.032491 T_f,peak=2723.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.73s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 66: k_hot=1.041727 T_f,peak=2810.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.76s TH 0.05s, rest (pins, peak pins) 0.47s of 4.14s
+[m8c_bench] steady replica 67: k_hot=1.026953 T_f,peak=2729.9K in 4.1s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.75s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.46s of 4.26s
+[m8c_bench] steady replica 68: k_hot=1.031347 T_f,peak=2649.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.46s of 4.35s
+[m8c_bench] steady replica 69: k_hot=1.010133 T_f,peak=2829.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.76s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.46s of 4.28s
+[m8c_bench] steady replica 70: k_hot=1.032402 T_f,peak=2688.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 71: k_hot=1.027329 T_f,peak=2817.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.75s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.46s of 4.33s
+[m8c_bench] steady replica 72: k_hot=1.025535 T_f,peak=2696.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.75s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.46s of 4.20s
+[m8c_bench] steady replica 73: k_hot=1.022139 T_f,peak=2800.5K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 74: k_hot=1.044228 T_f,peak=2859.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.46s of 4.33s
+[m8c_bench] steady replica 75: k_hot=1.025513 T_f,peak=2817.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.46s of 4.38s
+[m8c_bench] steady replica 76: k_hot=1.034394 T_f,peak=2848.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.72s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.46s of 4.27s
+[m8c_bench] steady replica 77: k_hot=1.033463 T_f,peak=2748.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.75s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.45s of 4.29s
+[m8c_bench] steady replica 78: k_hot=1.023021 T_f,peak=2877.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.46s of 4.37s
+[m8c_bench] steady replica 79: k_hot=1.015623 T_f,peak=2934.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.08s assembly 0.75s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.46s of 4.28s
+[m8c_bench] steady replica 80: k_hot=1.027285 T_f,peak=2628.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.72s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 81: k_hot=1.021690 T_f,peak=2819.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.29s
+[m8c_bench] steady replica 82: k_hot=1.028869 T_f,peak=2684.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.75s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.46s of 4.30s
+[m8c_bench] steady replica 83: k_hot=1.031965 T_f,peak=2744.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 84: k_hot=1.022848 T_f,peak=2805.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.73s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 85: k_hot=1.025538 T_f,peak=2774.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.75s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.46s of 4.24s
+[m8c_bench] steady replica 86: k_hot=1.023633 T_f,peak=2773.6K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.27s
+[m8c_bench] steady replica 87: k_hot=1.010229 T_f,peak=2910.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.74s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.45s of 4.31s
+[m8c_bench] steady replica 88: k_hot=1.023525 T_f,peak=2688.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 89: k_hot=1.019949 T_f,peak=2719.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.46s of 4.20s
+[m8c_bench] steady replica 90: k_hot=1.021171 T_f,peak=2771.9K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.75s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.46s of 4.28s
+[m8c_bench] steady replica 91: k_hot=1.031010 T_f,peak=2661.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.74s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.46s of 4.24s
+[m8c_bench] steady replica 92: k_hot=1.019718 T_f,peak=2735.9K in 4.2s
+[m8c_bench] steady (93 replicas, 0 failed, Tri(1)x40L 33G, bundle covariances) OK in 415.1s | k_std=852pcm T_f95=2934.3K
+bepu-bench COMPLETE [gpu | standard]: SPX Tri(1)x40L 33G x93 coupled | BEPU sk=852pcm Tf95=2934K | total=415.15s
+  [run] Tier 1 steady seed=0x5EED_0814 replicas=93
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1/seed_0x5EED_0814 --stages steady --precision standard --replicas 93 --seed 0x5EED_0814 --backend gpu --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[m8c_bench] steady nominal (Tri(1)x40L 33G, 220560 cells): k_hot=1.024594 T_f,peak=2776.0K in 9.6s (setup included)
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.95s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.49s of 4.63s
+[m8c_bench] steady replica 0: k_hot=1.014013 T_f,peak=2757.1K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.92s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.52s
+[m8c_bench] steady replica 1: k_hot=1.033653 T_f,peak=2803.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.94s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.60s
+[m8c_bench] steady replica 2: k_hot=1.013797 T_f,peak=2775.1K in 4.6s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.47s assembly 1.20s eigensolve 2.53s TH 0.06s, rest (pins, peak pins) 0.64s of 5.91s
+[m8c_bench] steady replica 3: k_hot=1.002631 T_f,peak=2638.5K in 5.9s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.91s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.49s of 4.58s
+[m8c_bench] steady replica 4: k_hot=1.023585 T_f,peak=2634.4K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.93s eigensolve 1.77s TH 0.05s, rest (pins, peak pins) 0.50s of 4.37s
+[m8c_bench] steady replica 5: k_hot=1.015945 T_f,peak=2727.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.91s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.57s
+[m8c_bench] steady replica 6: k_hot=1.019781 T_f,peak=2810.3K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.92s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.49s of 4.46s
+[m8c_bench] steady replica 7: k_hot=1.022268 T_f,peak=2878.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.89s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 8: k_hot=1.002492 T_f,peak=2740.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.88s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.48s of 4.56s
+[m8c_bench] steady replica 9: k_hot=1.023872 T_f,peak=2750.0K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.87s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.49s of 4.44s
+[m8c_bench] steady replica 10: k_hot=1.020392 T_f,peak=2825.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.87s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 11: k_hot=1.027983 T_f,peak=2783.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.85s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 12: k_hot=1.014292 T_f,peak=2804.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.87s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.48s of 4.57s
+[m8c_bench] steady replica 13: k_hot=1.026862 T_f,peak=2702.6K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.85s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 14: k_hot=1.021538 T_f,peak=2761.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.86s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.49s of 4.39s
+[m8c_bench] steady replica 15: k_hot=1.015486 T_f,peak=2846.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.86s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.49s of 4.39s
+[m8c_bench] steady replica 16: k_hot=1.022957 T_f,peak=2682.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.84s eigensolve 2.09s TH 0.05s, rest (pins, peak pins) 0.48s of 4.59s
+[m8c_bench] steady replica 17: k_hot=1.017716 T_f,peak=2712.7K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.85s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.48s of 4.49s
+[m8c_bench] steady replica 18: k_hot=1.020858 T_f,peak=2762.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.84s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.48s of 4.41s
+[m8c_bench] steady replica 19: k_hot=1.011587 T_f,peak=2648.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.48s of 4.47s
+[m8c_bench] steady replica 20: k_hot=1.027888 T_f,peak=2587.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 21: k_hot=1.027423 T_f,peak=2595.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 22: k_hot=1.018965 T_f,peak=2840.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.85s eigensolve 1.79s TH 0.05s, rest (pins, peak pins) 0.48s of 4.30s
+[m8c_bench] steady replica 23: k_hot=1.034956 T_f,peak=2812.3K in 4.3s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.47s assembly 1.11s eigensolve 2.59s TH 0.07s, rest (pins, peak pins) 0.63s of 5.86s
+[m8c_bench] steady replica 24: k_hot=1.011116 T_f,peak=2696.4K in 5.9s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 25: k_hot=1.007230 T_f,peak=2782.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 26: k_hot=1.032259 T_f,peak=2772.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.83s eigensolve 1.79s TH 0.05s, rest (pins, peak pins) 0.48s of 4.27s
+[m8c_bench] steady replica 27: k_hot=1.019198 T_f,peak=2751.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.44s
+[m8c_bench] steady replica 28: k_hot=1.028993 T_f,peak=2771.4K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.54s assembly 1.12s eigensolve 2.53s TH 0.07s, rest (pins, peak pins) 0.62s of 5.87s
+[m8c_bench] steady replica 29: k_hot=1.012277 T_f,peak=3014.5K in 5.9s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 30: k_hot=1.024296 T_f,peak=2828.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.86s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.48s of 4.44s
+[m8c_bench] steady replica 31: k_hot=1.019896 T_f,peak=2830.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.80s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.49s
+[m8c_bench] steady replica 32: k_hot=1.030695 T_f,peak=2697.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.79s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.42s
+[m8c_bench] steady replica 33: k_hot=1.007961 T_f,peak=2911.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.80s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 34: k_hot=1.008540 T_f,peak=2783.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.84s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.48s of 4.34s
+[m8c_bench] steady replica 35: k_hot=1.023483 T_f,peak=2690.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.82s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.48s of 4.35s
+[m8c_bench] steady replica 36: k_hot=1.018334 T_f,peak=2839.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.79s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 37: k_hot=1.036035 T_f,peak=2691.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 38: k_hot=1.019339 T_f,peak=2752.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.48s of 4.24s
+[m8c_bench] steady replica 39: k_hot=1.029871 T_f,peak=2734.3K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 40: k_hot=1.024739 T_f,peak=2765.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.80s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 41: k_hot=1.009635 T_f,peak=2707.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.21s
+[m8c_bench] steady replica 42: k_hot=1.030081 T_f,peak=2841.4K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.48s of 4.47s
+[m8c_bench] steady replica 43: k_hot=1.016289 T_f,peak=2781.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.34s
+[m8c_bench] steady replica 44: k_hot=1.011648 T_f,peak=2766.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 1.74s TH 0.05s, rest (pins, peak pins) 0.48s of 4.20s
+[m8c_bench] steady replica 45: k_hot=1.037917 T_f,peak=2782.0K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.79s TH 0.05s, rest (pins, peak pins) 0.48s of 4.22s
+[m8c_bench] steady replica 46: k_hot=1.011684 T_f,peak=2793.2K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 2.08s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 47: k_hot=1.017046 T_f,peak=2681.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 2.00s TH 0.06s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 48: k_hot=1.028865 T_f,peak=2785.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.77s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.47s of 4.17s
+[m8c_bench] steady replica 49: k_hot=1.023038 T_f,peak=2748.2K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.79s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 50: k_hot=1.029728 T_f,peak=2778.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.37s
+[m8c_bench] steady replica 51: k_hot=1.027448 T_f,peak=2735.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 52: k_hot=1.013544 T_f,peak=2705.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.30s
+[m8c_bench] steady replica 53: k_hot=1.026178 T_f,peak=2733.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.46s of 4.37s
+[m8c_bench] steady replica 54: k_hot=1.029927 T_f,peak=2727.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.35s
+[m8c_bench] steady replica 55: k_hot=1.025872 T_f,peak=2634.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.80s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 56: k_hot=1.035050 T_f,peak=2888.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 57: k_hot=1.031472 T_f,peak=2790.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 58: k_hot=1.040844 T_f,peak=2729.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 59: k_hot=1.030245 T_f,peak=2822.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 60: k_hot=1.031734 T_f,peak=2815.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 61: k_hot=1.027769 T_f,peak=2745.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 62: k_hot=1.013036 T_f,peak=2742.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.46s of 4.40s
+[m8c_bench] steady replica 63: k_hot=1.026333 T_f,peak=2770.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 2.00s TH 0.06s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 64: k_hot=1.024988 T_f,peak=2781.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 65: k_hot=1.028659 T_f,peak=2798.2K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.48s assembly 1.05s eigensolve 2.68s TH 0.07s, rest (pins, peak pins) 0.62s of 5.90s
+[m8c_bench] steady replica 66: k_hot=1.009401 T_f,peak=2629.6K in 5.9s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.77s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.38s
+[m8c_bench] steady replica 67: k_hot=1.021256 T_f,peak=2907.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 68: k_hot=1.022585 T_f,peak=2779.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 69: k_hot=1.029121 T_f,peak=2721.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 70: k_hot=1.024191 T_f,peak=2863.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.31s
+[m8c_bench] steady replica 71: k_hot=1.019245 T_f,peak=2901.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.79s TH 0.05s, rest (pins, peak pins) 0.46s of 4.19s
+[m8c_bench] steady replica 72: k_hot=1.030321 T_f,peak=2779.1K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.35s
+[m8c_bench] steady replica 73: k_hot=1.019552 T_f,peak=2733.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.46s of 4.47s
+[m8c_bench] steady replica 74: k_hot=1.031266 T_f,peak=2895.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.77s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.46s of 4.46s
+[m8c_bench] steady replica 75: k_hot=1.002526 T_f,peak=2721.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 76: k_hot=1.045956 T_f,peak=2708.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 77: k_hot=1.027065 T_f,peak=2808.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.76s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.46s of 4.29s
+[m8c_bench] steady replica 78: k_hot=1.035713 T_f,peak=2700.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 79: k_hot=1.036020 T_f,peak=2758.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 80: k_hot=1.029214 T_f,peak=2827.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 81: k_hot=1.021453 T_f,peak=2802.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.48s of 4.28s
+[m8c_bench] steady replica 82: k_hot=1.035353 T_f,peak=2766.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.47s of 4.49s
+[m8c_bench] steady replica 83: k_hot=1.009026 T_f,peak=2843.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.47s
+[m8c_bench] steady replica 84: k_hot=1.015725 T_f,peak=2754.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 85: k_hot=1.031233 T_f,peak=2698.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.85s TH 0.06s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 86: k_hot=1.027561 T_f,peak=2723.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 87: k_hot=1.038141 T_f,peak=2795.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 88: k_hot=1.014298 T_f,peak=2775.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 2.03s TH 0.06s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 89: k_hot=1.031358 T_f,peak=2859.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.46s of 4.30s
+[m8c_bench] steady replica 90: k_hot=1.028179 T_f,peak=2818.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 1.92s TH 0.06s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 91: k_hot=1.033226 T_f,peak=2877.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.46s of 4.31s
+[m8c_bench] steady replica 92: k_hot=1.029817 T_f,peak=2671.8K in 4.3s
+[m8c_bench] steady (93 replicas, 0 failed, Tri(1)x40L 33G, bundle covariances) OK in 425.4s | k_std=918pcm T_f95=2911.4K
+bepu-bench COMPLETE [gpu | standard]: SPX Tri(1)x40L 33G x93 coupled | BEPU sk=918pcm Tf95=2911K | total=425.39s
+  [run] Tier 1 steady seed=0x5EED_0815 replicas=93
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1/seed_0x5EED_0815 --stages steady --precision standard --replicas 93 --seed 0x5EED_0815 --backend gpu --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[m8c_bench] steady nominal (Tri(1)x40L 33G, 220560 cells): k_hot=1.024594 T_f,peak=2776.0K in 9.7s (setup included)
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.93s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.49s of 4.59s
+[m8c_bench] steady replica 0: k_hot=1.026087 T_f,peak=2636.7K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.94s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.51s of 4.58s
+[m8c_bench] steady replica 1: k_hot=1.020697 T_f,peak=2696.5K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.91s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.50s of 4.46s
+[m8c_bench] steady replica 2: k_hot=1.030457 T_f,peak=2722.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.90s eigensolve 1.77s TH 0.05s, rest (pins, peak pins) 0.50s of 4.33s
+[m8c_bench] steady replica 3: k_hot=1.015022 T_f,peak=2821.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.92s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.50s of 4.68s
+[m8c_bench] steady replica 4: k_hot=1.024982 T_f,peak=2897.1K in 4.7s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.87s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.50s of 4.51s
+[m8c_bench] steady replica 5: k_hot=1.041344 T_f,peak=2763.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.88s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.50s of 4.49s
+[m8c_bench] steady replica 6: k_hot=1.018589 T_f,peak=2854.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.85s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.49s of 4.49s
+[m8c_bench] steady replica 7: k_hot=1.036422 T_f,peak=2778.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.86s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.49s of 4.44s
+[m8c_bench] steady replica 8: k_hot=1.030932 T_f,peak=2783.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.84s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.49s of 4.42s
+[m8c_bench] steady replica 9: k_hot=1.026740 T_f,peak=2678.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.85s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.48s of 4.39s
+[m8c_bench] steady replica 10: k_hot=1.022432 T_f,peak=2832.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.86s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.48s of 4.53s
+[m8c_bench] steady replica 11: k_hot=1.031513 T_f,peak=2883.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.83s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.46s
+[m8c_bench] steady replica 12: k_hot=1.026164 T_f,peak=2774.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.82s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.49s of 4.37s
+[m8c_bench] steady replica 13: k_hot=1.031417 T_f,peak=2793.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.82s eigensolve 1.75s TH 0.05s, rest (pins, peak pins) 0.48s of 4.24s
+[m8c_bench] steady replica 14: k_hot=1.003523 T_f,peak=2686.9K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.37s
+[m8c_bench] steady replica 15: k_hot=1.022186 T_f,peak=2785.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.83s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.50s of 4.38s
+[m8c_bench] steady replica 16: k_hot=1.019089 T_f,peak=2812.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.42s
+[m8c_bench] steady replica 17: k_hot=1.046109 T_f,peak=2747.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 1.79s TH 0.05s, rest (pins, peak pins) 0.48s of 4.27s
+[m8c_bench] steady replica 18: k_hot=1.035317 T_f,peak=2796.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.80s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.49s of 4.46s
+[m8c_bench] steady replica 19: k_hot=1.007913 T_f,peak=2952.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.48s of 4.30s
+[m8c_bench] steady replica 20: k_hot=1.023287 T_f,peak=2805.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.47s
+[m8c_bench] steady replica 21: k_hot=1.026247 T_f,peak=2780.1K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.82s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 22: k_hot=1.013846 T_f,peak=2766.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 23: k_hot=1.027865 T_f,peak=2804.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.47s
+[m8c_bench] steady replica 24: k_hot=1.036952 T_f,peak=2775.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 25: k_hot=1.018617 T_f,peak=2740.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.49s of 4.48s
+[m8c_bench] steady replica 26: k_hot=1.028166 T_f,peak=2751.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.77s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.42s
+[m8c_bench] steady replica 27: k_hot=1.019406 T_f,peak=2979.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 28: k_hot=1.011577 T_f,peak=2729.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.48s of 4.41s
+[m8c_bench] steady replica 29: k_hot=1.019810 T_f,peak=2747.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.18s assembly 0.78s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.48s of 4.51s
+[m8c_bench] steady replica 30: k_hot=1.029511 T_f,peak=2941.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.48s of 4.38s
+[m8c_bench] steady replica 31: k_hot=1.033415 T_f,peak=2805.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.78s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.34s
+[m8c_bench] steady replica 32: k_hot=1.032249 T_f,peak=2716.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.15s assembly 0.80s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 33: k_hot=1.025030 T_f,peak=2738.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.80s eigensolve 2.06s TH 0.06s, rest (pins, peak pins) 0.49s of 4.54s
+[m8c_bench] steady replica 34: k_hot=1.025819 T_f,peak=2791.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.80s TH 0.05s, rest (pins, peak pins) 0.48s of 4.25s
+[m8c_bench] steady replica 35: k_hot=1.020388 T_f,peak=2775.3K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.48s of 4.29s
+[m8c_bench] steady replica 36: k_hot=1.020603 T_f,peak=2743.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.26s
+[m8c_bench] steady replica 37: k_hot=1.023620 T_f,peak=2745.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.80s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.35s
+[m8c_bench] steady replica 38: k_hot=1.025088 T_f,peak=2698.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.48s of 4.46s
+[m8c_bench] steady replica 39: k_hot=1.012366 T_f,peak=2750.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.35s
+[m8c_bench] steady replica 40: k_hot=1.029366 T_f,peak=2839.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.49s of 4.36s
+[m8c_bench] steady replica 41: k_hot=1.017506 T_f,peak=2916.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.79s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.48s of 4.38s
+[m8c_bench] steady replica 42: k_hot=1.017914 T_f,peak=2818.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 43: k_hot=1.042120 T_f,peak=2733.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.77s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.48s of 4.43s
+[m8c_bench] steady replica 44: k_hot=1.043571 T_f,peak=2799.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 45: k_hot=1.022350 T_f,peak=2817.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.74s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 46: k_hot=1.010540 T_f,peak=2786.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 47: k_hot=1.030822 T_f,peak=2753.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 48: k_hot=1.028995 T_f,peak=2808.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.33s
+[m8c_bench] steady replica 49: k_hot=1.018627 T_f,peak=2855.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.78s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.36s
+[m8c_bench] steady replica 50: k_hot=1.011558 T_f,peak=2886.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 51: k_hot=1.030784 T_f,peak=2735.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.47s of 4.24s
+[m8c_bench] steady replica 52: k_hot=1.040266 T_f,peak=2630.9K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.73s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 53: k_hot=1.025602 T_f,peak=2688.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.77s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.47s of 4.50s
+[m8c_bench] steady replica 54: k_hot=1.038012 T_f,peak=2913.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 55: k_hot=1.027227 T_f,peak=2793.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.38s
+[m8c_bench] steady replica 56: k_hot=1.027181 T_f,peak=2689.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.47s
+[m8c_bench] steady replica 57: k_hot=1.024541 T_f,peak=2765.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.74s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 58: k_hot=1.032774 T_f,peak=2740.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 2.12s TH 0.05s, rest (pins, peak pins) 0.47s of 4.50s
+[m8c_bench] steady replica 59: k_hot=1.008506 T_f,peak=2721.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 60: k_hot=1.026011 T_f,peak=2839.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 61: k_hot=1.023379 T_f,peak=2777.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.74s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 62: k_hot=1.040472 T_f,peak=2808.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 63: k_hot=1.036508 T_f,peak=2719.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.16s assembly 0.75s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.32s
+[m8c_bench] steady replica 64: k_hot=1.023187 T_f,peak=2892.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 65: k_hot=1.028138 T_f,peak=2802.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 66: k_hot=1.019820 T_f,peak=2802.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.77s eigensolve 1.80s TH 0.05s, rest (pins, peak pins) 0.48s of 4.23s
+[m8c_bench] steady replica 67: k_hot=1.017464 T_f,peak=2769.2K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.72s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.46s of 4.11s
+[m8c_bench] steady replica 68: k_hot=1.020978 T_f,peak=2701.1K in 4.1s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 69: k_hot=1.033768 T_f,peak=2742.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.76s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.25s
+[m8c_bench] steady replica 70: k_hot=1.024734 T_f,peak=2835.6K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.77s TH 0.05s, rest (pins, peak pins) 0.48s of 4.19s
+[m8c_bench] steady replica 71: k_hot=1.026993 T_f,peak=2770.5K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.73s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 72: k_hot=1.024302 T_f,peak=2711.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 73: k_hot=1.021250 T_f,peak=2786.3K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 74: k_hot=1.034563 T_f,peak=2777.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.75s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 75: k_hot=1.035835 T_f,peak=2864.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.73s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.25s
+[m8c_bench] steady replica 76: k_hot=1.026364 T_f,peak=2720.5K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.73s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 77: k_hot=1.033403 T_f,peak=2823.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 78: k_hot=1.027666 T_f,peak=2811.5K in 4.3s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.54s assembly 0.99s eigensolve 2.54s TH 0.07s, rest (pins, peak pins) 0.62s of 5.76s
+[m8c_bench] steady replica 79: k_hot=1.040540 T_f,peak=2903.6K in 5.8s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.46s of 4.42s
+[m8c_bench] steady replica 80: k_hot=1.021151 T_f,peak=2678.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.77s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 81: k_hot=1.016076 T_f,peak=2726.2K in 4.3s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.54s assembly 1.00s eigensolve 2.60s TH 0.06s, rest (pins, peak pins) 0.60s of 5.80s
+[m8c_bench] steady replica 82: k_hot=1.025667 T_f,peak=3076.6K in 5.8s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.45s of 4.35s
+[m8c_bench] steady replica 83: k_hot=1.034587 T_f,peak=2819.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.76s eigensolve 1.78s TH 0.05s, rest (pins, peak pins) 0.47s of 4.16s
+[m8c_bench] steady replica 84: k_hot=1.028620 T_f,peak=2630.0K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 85: k_hot=1.042975 T_f,peak=2630.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.76s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 86: k_hot=1.027377 T_f,peak=2747.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.75s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 87: k_hot=1.020144 T_f,peak=2847.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.74s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.22s
+[m8c_bench] steady replica 88: k_hot=1.033921 T_f,peak=2683.7K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.76s eigensolve 1.86s TH 0.05s, rest (pins, peak pins) 0.46s of 4.26s
+[m8c_bench] steady replica 89: k_hot=1.033476 T_f,peak=2808.4K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.74s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 90: k_hot=1.035681 T_f,peak=2865.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.75s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.27s
+[m8c_bench] steady replica 91: k_hot=1.013653 T_f,peak=2852.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.73s eigensolve 1.80s TH 0.05s, rest (pins, peak pins) 0.47s of 4.18s
+[m8c_bench] steady replica 92: k_hot=1.023561 T_f,peak=2717.8K in 4.2s
+[m8c_bench] steady (93 replicas, 0 failed, Tri(1)x40L 33G, bundle covariances) OK in 419.3s | k_std=868pcm T_f95=2979.3K
+bepu-bench COMPLETE [gpu | standard]: SPX Tri(1)x40L 33G x93 coupled | BEPU sk=868pcm Tf95=2979K | total=419.32s
+  [run] Tier 1 steady seed=0x5EED_0816 replicas=93
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1/seed_0x5EED_0816 --stages steady --precision standard --replicas 93 --seed 0x5EED_0816 --backend gpu --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g`
+[m8c_bench] steady nominal (Tri(1)x40L 33G, 220560 cells): k_hot=1.024594 T_f,peak=2776.0K in 9.6s (setup included)
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.92s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.50s of 4.51s
+[m8c_bench] steady replica 0: k_hot=1.032621 T_f,peak=2693.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.90s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.49s of 4.60s
+[m8c_bench] steady replica 1: k_hot=1.031321 T_f,peak=2818.0K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.91s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.50s of 4.55s
+[m8c_bench] steady replica 2: k_hot=1.026628 T_f,peak=2868.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.93s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.49s of 4.56s
+[m8c_bench] steady replica 3: k_hot=1.019584 T_f,peak=2798.4K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.90s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.50s of 4.45s
+[m8c_bench] steady replica 4: k_hot=1.022217 T_f,peak=2834.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.88s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.49s
+[m8c_bench] steady replica 5: k_hot=1.021688 T_f,peak=2939.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.92s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 6: k_hot=1.036634 T_f,peak=2734.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.90s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.49s of 4.54s
+[m8c_bench] steady replica 7: k_hot=1.022569 T_f,peak=2981.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.91s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.49s of 4.59s
+[m8c_bench] steady replica 8: k_hot=1.012347 T_f,peak=2755.7K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.90s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.50s of 4.50s
+[m8c_bench] steady replica 9: k_hot=1.029089 T_f,peak=2761.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.87s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.49s of 4.47s
+[m8c_bench] steady replica 10: k_hot=1.012484 T_f,peak=2764.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.89s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.49s of 4.54s
+[m8c_bench] steady replica 11: k_hot=1.031446 T_f,peak=2862.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.88s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.50s of 4.41s
+[m8c_bench] steady replica 12: k_hot=1.027467 T_f,peak=2701.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.90s eigensolve 2.13s TH 0.05s, rest (pins, peak pins) 0.49s of 4.67s
+[m8c_bench] steady replica 13: k_hot=1.019477 T_f,peak=2783.1K in 4.7s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.86s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 14: k_hot=1.018988 T_f,peak=2886.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.89s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 15: k_hot=1.017379 T_f,peak=2825.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.88s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.49s of 4.51s
+[m8c_bench] steady replica 16: k_hot=1.026416 T_f,peak=2735.5K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.87s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.49s of 4.55s
+[m8c_bench] steady replica 17: k_hot=1.039145 T_f,peak=2796.1K in 4.6s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.87s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.48s of 4.36s
+[m8c_bench] steady replica 18: k_hot=1.026650 T_f,peak=2764.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.87s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.49s of 4.34s
+[m8c_bench] steady replica 19: k_hot=1.020780 T_f,peak=2813.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.85s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.48s
+[m8c_bench] steady replica 20: k_hot=1.018862 T_f,peak=2937.6K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.48s of 4.32s
+[m8c_bench] steady replica 21: k_hot=1.028649 T_f,peak=2779.3K in 4.3s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.45s assembly 1.11s eigensolve 2.54s TH 0.07s, rest (pins, peak pins) 0.62s of 5.79s
+[m8c_bench] steady replica 22: k_hot=1.019137 T_f,peak=2674.4K in 5.8s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.87s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 23: k_hot=1.018446 T_f,peak=2763.7K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.49s of 4.42s
+[m8c_bench] steady replica 24: k_hot=1.037264 T_f,peak=2773.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.85s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 25: k_hot=1.028827 T_f,peak=2803.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.85s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.40s
+[m8c_bench] steady replica 26: k_hot=1.025661 T_f,peak=2744.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.80s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 27: k_hot=1.015236 T_f,peak=2783.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.83s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 28: k_hot=1.025328 T_f,peak=2784.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.84s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 29: k_hot=1.040463 T_f,peak=2728.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.39s
+[m8c_bench] steady replica 30: k_hot=1.037735 T_f,peak=2751.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.84s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.49s of 4.44s
+[m8c_bench] steady replica 31: k_hot=1.015471 T_f,peak=2758.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.49s of 4.33s
+[m8c_bench] steady replica 32: k_hot=1.025927 T_f,peak=2817.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.83s eigensolve 2.00s TH 0.05s, rest (pins, peak pins) 0.47s of 4.45s
+[m8c_bench] steady replica 33: k_hot=1.015339 T_f,peak=2687.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.84s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.48s of 4.53s
+[m8c_bench] steady replica 34: k_hot=1.030554 T_f,peak=2812.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.85s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.48s
+[m8c_bench] steady replica 35: k_hot=1.033397 T_f,peak=2776.8K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.82s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.51s
+[m8c_bench] steady replica 36: k_hot=1.033109 T_f,peak=2735.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.82s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.47s of 4.49s
+[m8c_bench] steady replica 37: k_hot=1.019790 T_f,peak=2646.9K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.86s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 38: k_hot=1.028244 T_f,peak=2723.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.48s of 4.45s
+[m8c_bench] steady replica 39: k_hot=1.025622 T_f,peak=2723.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.83s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 40: k_hot=1.020000 T_f,peak=2796.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.82s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 41: k_hot=1.026064 T_f,peak=2724.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.48s of 4.37s
+[m8c_bench] steady replica 42: k_hot=1.014740 T_f,peak=2866.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.84s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.48s of 4.50s
+[m8c_bench] steady replica 43: k_hot=1.010969 T_f,peak=2833.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.40s
+[m8c_bench] steady replica 44: k_hot=1.009046 T_f,peak=2799.1K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.82s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.28s
+[m8c_bench] steady replica 45: k_hot=1.026127 T_f,peak=2841.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.85s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.35s
+[m8c_bench] steady replica 46: k_hot=1.026505 T_f,peak=2715.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.47s of 4.50s
+[m8c_bench] steady replica 47: k_hot=1.025038 T_f,peak=2894.4K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.80s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 48: k_hot=1.021249 T_f,peak=2918.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.84s eigensolve 1.91s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 49: k_hot=1.026188 T_f,peak=2645.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 1.96s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 50: k_hot=1.023156 T_f,peak=2830.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.94s TH 0.05s, rest (pins, peak pins) 0.47s of 4.35s
+[m8c_bench] steady replica 51: k_hot=1.028410 T_f,peak=2779.8K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.89s TH 0.05s, rest (pins, peak pins) 0.48s of 4.35s
+[m8c_bench] steady replica 52: k_hot=1.020374 T_f,peak=2832.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.82s eigensolve 1.81s TH 0.05s, rest (pins, peak pins) 0.47s of 4.25s
+[m8c_bench] steady replica 53: k_hot=1.030312 T_f,peak=2785.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.79s eigensolve 2.07s TH 0.05s, rest (pins, peak pins) 0.47s of 4.49s
+[m8c_bench] steady replica 54: k_hot=1.026462 T_f,peak=2864.3K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.82s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 55: k_hot=1.014417 T_f,peak=2692.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.81s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.33s
+[m8c_bench] steady replica 56: k_hot=1.030796 T_f,peak=2765.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.82s eigensolve 2.03s TH 0.05s, rest (pins, peak pins) 0.47s of 4.49s
+[m8c_bench] steady replica 57: k_hot=1.028944 T_f,peak=2936.7K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.79s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.33s
+[m8c_bench] steady replica 58: k_hot=1.017665 T_f,peak=3029.0K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.81s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 59: k_hot=1.048018 T_f,peak=2680.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.84s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 60: k_hot=1.036087 T_f,peak=2830.0K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.82s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.47s of 4.31s
+[m8c_bench] steady replica 61: k_hot=1.011720 T_f,peak=2679.2K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.81s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 62: k_hot=1.024636 T_f,peak=2776.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 63: k_hot=1.024927 T_f,peak=2840.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.82s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.39s
+[m8c_bench] steady replica 64: k_hot=1.019887 T_f,peak=2757.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.80s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 65: k_hot=1.013597 T_f,peak=2598.9K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.81s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 66: k_hot=1.034949 T_f,peak=2809.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.78s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.47s of 4.22s
+[m8c_bench] steady replica 67: k_hot=1.031473 T_f,peak=2741.9K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.81s eigensolve 1.90s TH 0.05s, rest (pins, peak pins) 0.47s of 4.32s
+[m8c_bench] steady replica 68: k_hot=1.023126 T_f,peak=2691.1K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 2.02s TH 0.05s, rest (pins, peak pins) 0.47s of 4.44s
+[m8c_bench] steady replica 69: k_hot=1.037117 T_f,peak=2884.0K in 4.4s
+[m8c_bench]   replica phases: 4 eigen states, xs 1.46s assembly 1.03s eigensolve 2.52s TH 0.07s, rest (pins, peak pins) 0.61s of 5.68s
+[m8c_bench] steady replica 70: k_hot=1.016893 T_f,peak=2611.0K in 5.7s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.13s assembly 0.81s eigensolve 2.06s TH 0.05s, rest (pins, peak pins) 0.47s of 4.52s
+[m8c_bench] steady replica 71: k_hot=1.019490 T_f,peak=2826.2K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.81s eigensolve 1.98s TH 0.05s, rest (pins, peak pins) 0.47s of 4.43s
+[m8c_bench] steady replica 72: k_hot=1.030586 T_f,peak=2874.4K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.77s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.46s of 4.27s
+[m8c_bench] steady replica 73: k_hot=1.027107 T_f,peak=2789.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 74: k_hot=1.036447 T_f,peak=2767.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.12s assembly 0.78s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.37s
+[m8c_bench] steady replica 75: k_hot=1.015907 T_f,peak=2926.5K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.78s eigensolve 1.77s TH 0.05s, rest (pins, peak pins) 0.47s of 4.17s
+[m8c_bench] steady replica 76: k_hot=1.027830 T_f,peak=2797.3K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.79s eigensolve 1.87s TH 0.05s, rest (pins, peak pins) 0.47s of 4.29s
+[m8c_bench] steady replica 77: k_hot=1.034912 T_f,peak=2721.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.79s eigensolve 1.97s TH 0.05s, rest (pins, peak pins) 0.46s of 4.37s
+[m8c_bench] steady replica 78: k_hot=1.032788 T_f,peak=2684.6K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.46s of 4.26s
+[m8c_bench] steady replica 79: k_hot=1.017080 T_f,peak=2808.5K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.92s TH 0.05s, rest (pins, peak pins) 0.47s of 4.34s
+[m8c_bench] steady replica 80: k_hot=1.024534 T_f,peak=2835.7K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 2.05s TH 0.05s, rest (pins, peak pins) 0.46s of 4.44s
+[m8c_bench] steady replica 81: k_hot=1.036446 T_f,peak=2775.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.77s eigensolve 1.82s TH 0.05s, rest (pins, peak pins) 0.46s of 4.20s
+[m8c_bench] steady replica 82: k_hot=1.032267 T_f,peak=2728.2K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.78s eigensolve 2.01s TH 0.05s, rest (pins, peak pins) 0.46s of 4.41s
+[m8c_bench] steady replica 83: k_hot=1.032003 T_f,peak=2770.3K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.09s assembly 0.81s eigensolve 1.88s TH 0.05s, rest (pins, peak pins) 0.47s of 4.30s
+[m8c_bench] steady replica 84: k_hot=1.030872 T_f,peak=2743.6K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.80s eigensolve 1.85s TH 0.05s, rest (pins, peak pins) 0.46s of 4.27s
+[m8c_bench] steady replica 85: k_hot=1.021656 T_f,peak=2784.9K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.99s TH 0.05s, rest (pins, peak pins) 0.46s of 4.37s
+[m8c_bench] steady replica 86: k_hot=1.022851 T_f,peak=2711.5K in 4.4s
+[m8c_bench]   replica phases: 2 eigen states, xs 0.74s assembly 0.52s eigensolve 1.26s TH 0.03s, rest (pins, peak pins) 0.32s of 2.87s
+[m8c_bench] steady replica 87: k_hot=1.006524 T_f,peak=2774.3K in 2.9s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.83s eigensolve 1.99s TH 0.06s, rest (pins, peak pins) 0.47s of 4.47s
+[m8c_bench] steady replica 88: k_hot=1.029391 T_f,peak=2812.0K in 4.5s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.11s assembly 0.78s eigensolve 1.93s TH 0.05s, rest (pins, peak pins) 0.46s of 4.33s
+[m8c_bench] steady replica 89: k_hot=1.015110 T_f,peak=2798.8K in 4.3s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.14s assembly 0.80s eigensolve 1.95s TH 0.05s, rest (pins, peak pins) 0.47s of 4.41s
+[m8c_bench] steady replica 90: k_hot=1.023035 T_f,peak=2862.2K in 4.4s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.77s eigensolve 1.81s TH 0.05s, rest (pins, peak pins) 0.47s of 4.19s
+[m8c_bench] steady replica 91: k_hot=1.038075 T_f,peak=2775.4K in 4.2s
+[m8c_bench]   replica phases: 3 eigen states, xs 1.10s assembly 0.76s eigensolve 2.04s TH 0.05s, rest (pins, peak pins) 0.47s of 4.42s
+[m8c_bench] steady replica 92: k_hot=1.021869 T_f,peak=2752.0K in 4.4s
+[m8c_bench] steady (93 replicas, 0 failed, Tri(1)x40L 33G, bundle covariances) OK in 420.7s | k_std=798pcm T_f95=2981.4K
+bepu-bench COMPLETE [gpu | standard]: SPX Tri(1)x40L 33G x93 coupled | BEPU sk=798pcm Tf95=2981K | total=420.77s
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench bepu-multiseed-report /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1 --out /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1`
+bepu-multiseed-report OK: 5 seeds, 465 total replicas, crossings=3/465 (CP95 [0.0013, 0.0187]) -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/multiseed_tier1
+=== [5B] Controlled same-mesh 2x2 ablation (Tri(1)/Tri(2) x 18L/40L, NEM vs SN S4 P3, presets=cmp) ===
+  [run] accuracy-pass solver=nem subdiv=tri1 nz=18 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri1_18l --solver nem --subdivision tri1 --nz 18 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+accuracy-pass [cmp] PASS: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037972 dk=-1.3pcm (data NaN, solver NaN) | power mean/RMS/max 0.22/0.27/0.70% (C3-folded 0.19/0.23/0.60%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri1_18l/accuracy_report.txt
+  [run] accuracy-pass solver=sn subdiv=tri1 nz=18 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri1_18l --solver sn --subdivision tri1 --nz 18 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --sn-quad s4 --sn-scatter p3 --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+[2m2026-12-29T02:06:17.470089Z[0m [32m INFO[0m [2matome_neutronics::sn[0m[2m:[0m SN outer converged [3mouter[0m[2m=[0m74 [3mk[0m[2m=[0m1.036921014968658 [3mdk_pcm[0m[2m=[0m-0.00030920708216086723 [3mdphi[0m[2m=[0m9.245880338370182e-6 [3mdfiss[0m[2m=[0m6.477648881685085e-7 [3msweep_s[0m[2m=[0m2.930541301
+accuracy-pass [cmp] FAIL: OpenMC k=1.037985+/-2.5pcm | Atome k=1.036921 dk=-106.4pcm (data NaN, solver NaN) | power mean/RMS/max 0.61/0.69/1.37% (C3-folded 0.61/0.67/1.29%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri1_18l/accuracy_report.txt
+  NOTE: sn tri1 x 18L exited 3 (exit 3 expected if any gate outside tol)
+  [run] accuracy-pass solver=nem subdiv=tri1 nz=40 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri1_40l --solver nem --subdivision tri1 --nz 40 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+accuracy-pass [cmp] PASS: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037941 dk=-4.4pcm (data NaN, solver NaN) | power mean/RMS/max 0.22/0.26/0.68% (C3-folded 0.19/0.23/0.58%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri1_40l/accuracy_report.txt
+  [run] accuracy-pass solver=sn subdiv=tri1 nz=40 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri1_40l --solver sn --subdivision tri1 --nz 40 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --sn-quad s4 --sn-scatter p3 --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+[2m2026-12-29T02:15:12.202238Z[0m [32m INFO[0m [2matome_neutronics::sn[0m[2m:[0m SN outer converged [3mouter[0m[2m=[0m51 [3mk[0m[2m=[0m1.0378512103289455 [3mdk_pcm[0m[2m=[0m0.0006942927122111087 [3mdphi[0m[2m=[0m8.357710827367722e-6 [3mdfiss[0m[2m=[0m3.894060596384351e-7 [3msweep_s[0m[2m=[0m6.152789467
+accuracy-pass [cmp] PASS: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037851 dk=-13.4pcm (data NaN, solver NaN) | power mean/RMS/max 0.51/0.58/1.24% (C3-folded 0.51/0.56/1.02%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri1_40l/accuracy_report.txt
+  [run] accuracy-pass solver=nem subdiv=tri2 nz=18 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri2_18l --solver nem --subdivision tri2 --nz 18 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+accuracy-pass [cmp] FAIL: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037503 dk=-48.2pcm (data NaN, solver NaN) | power mean/RMS/max 0.24/0.29/0.81% (C3-folded 0.22/0.26/0.56%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri2_18l/accuracy_report.txt
+  NOTE: nem tri2 x 18L exited 3 (exit 3 expected if any gate outside tol)
+  [run] accuracy-pass solver=sn subdiv=tri2 nz=18 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri2_18l --solver sn --subdivision tri2 --nz 18 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --sn-quad s4 --sn-scatter p3 --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+[2m2026-12-29T02:41:15.914902Z[0m [32m INFO[0m [2matome_neutronics::sn[0m[2m:[0m SN outer converged [3mouter[0m[2m=[0m73 [3mk[0m[2m=[0m1.0371668378890524 [3mdk_pcm[0m[2m=[0m-0.00035891369876139834 [3mdphi[0m[2m=[0m9.217085115656583e-6 [3mdfiss[0m[2m=[0m5.570556745770855e-7 [3msweep_s[0m[2m=[0m12.021713827
+accuracy-pass [cmp] FAIL: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037167 dk=-81.8pcm (data NaN, solver NaN) | power mean/RMS/max 0.42/0.48/1.08% (C3-folded 0.42/0.47/0.89%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri2_18l/accuracy_report.txt
+  NOTE: sn tri2 x 18L exited 3 (exit 3 expected if any gate outside tol)
+  [run] accuracy-pass solver=nem subdiv=tri2 nz=40 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri2_40l --solver nem --subdivision tri2 --nz 40 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+accuracy-pass [cmp] FAIL: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037464 dk=-52.1pcm (data NaN, solver NaN) | power mean/RMS/max 0.26/0.31/0.84% (C3-folded 0.24/0.28/0.60%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/nem_tri2_40l/accuracy_report.txt
+  NOTE: nem tri2 x 40L exited 3 (exit 3 expected if any gate outside tol)
+  [run] accuracy-pass solver=sn subdiv=tri2 nz=40 presets=cmp
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/atome-sfr-bench accuracy-pass /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri2_40l --solver sn --subdivision tri2 --nz 40 --presets cmp --no-attribution --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --sn-quad s4 --sn-scatter p3 --ref-summary /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/summary.csv --ref-power-dir /content/atome_work/atome-results/benchmarks/results_vps_openmc_spx/v23_tri2`
+[2m2026-12-29T03:10:38.110260Z[0m [32m INFO[0m [2matome_neutronics::sn[0m[2m:[0m SN outer converged [3mouter[0m[2m=[0m44 [3mk[0m[2m=[0m1.0379832121667412 [3mdk_pcm[0m[2m=[0m-0.0001334393706642345 [3mdphi[0m[2m=[0m9.579658623591117e-6 [3mdfiss[0m[2m=[0m3.5052235629198646e-7 [3msweep_s[0m[2m=[0m25.33069057
+accuracy-pass [cmp] PASS: OpenMC k=1.037985+/-2.5pcm | Atome k=1.037983 dk=-0.2pcm (data NaN, solver NaN) | power mean/RMS/max 0.39/0.45/1.04% (C3-folded 0.38/0.43/0.78%)
+accuracy-pass report -> /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/sn_tri2_40l/accuracy_report.txt
+Wrote /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/same_mesh_ablation/same_mesh_ablation_matrix.csv (8 rows)
+=== [5C-1] Decoupled 6-point pin-cutout ablation (Cluster A + B, prec=extreme) ===
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/atome-sfr-bench pin-cutout-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/pin_cutout_ablation --cluster both --precision extreme --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache`
+pin-cutout-bench [ring4_scp_7sa]: cells=300520 pins=1657 k_t1=0.980726 k_t3_hom=0.980482 (-24.5pcm) k_t3_het=0.980826 (+34.4pcm) k_hot=0.978086 adj=3.22e-10pcm picard=6 pin_rms=8.20% Tf_t2a=2543.9K Tf_t3=2517.4K (180.23s)
+pin-cutout-bench [outer_scp_dimep_7sa]: cells=292120 pins=1471 k_t1=0.980726 k_t3_hom=0.980489 (-23.7pcm) k_t3_het=0.980799 (+31.0pcm) k_hot=0.978066 adj=3.89e-10pcm picard=6 pin_rms=7.74% Tf_t2a=2871.1K Tf_t3=2826.4K (177.07s)
+=== [5C-2] Resumable 93-replica pin-cutout UQ (cluster=outer-scp-dimep-7sa, prec=ultra) ===
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running `target/release/atome-sfr-bench pin-cutout-bench /content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020/stage5_paper_closure/pin_cutout_uq --cluster outer-scp-dimep-7sa --precision ultra --bundle /content/atome_local/bundles/spx_v23_1968g_to_33g --backend gpu --device 0 --ptx-cache /content/atome_local/ptx_cache --uq-replicas 93 --uq-seed 0x5EED_0812 --uq-resume --uq-full-ablation`
+[pin-cutout-uq outer_scp_dimep_7sa] seed=0x5EED0812 replicas=93 already_done=0 full_ablation=true
+[pin-cutout-uq outer_scp_dimep_7sa] r=00/93 k_t1=0.989875 k_t3=0.989939 dT_cutout=-48.0K mm_t2a=+226.2K mm_t3=+274.2K (51.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=01/93 k_t1=0.972947 k_t3=0.973013 dT_cutout=-44.4K mm_t2a=+306.1K mm_t3=+350.5K (47.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=02/93 k_t1=0.989607 k_t3=0.989671 dT_cutout=-43.0K mm_t2a=+119.4K mm_t3=+162.4K (52.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=03/93 k_t1=0.984022 k_t3=0.984086 dT_cutout=-48.3K mm_t2a=+215.8K mm_t3=+264.2K (47.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=04/93 k_t1=0.993787 k_t3=0.993858 dT_cutout=-43.7K mm_t2a=+138.6K mm_t3=+182.4K (44.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=05/93 k_t1=0.977112 k_t3=0.977180 dT_cutout=-46.9K mm_t2a=+160.5K mm_t3=+207.4K (48.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=06/93 k_t1=0.996814 k_t3=0.996880 dT_cutout=-44.6K mm_t2a=+172.2K mm_t3=+216.8K (45.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=07/93 k_t1=0.994188 k_t3=0.994258 dT_cutout=-46.7K mm_t2a=+182.5K mm_t3=+229.2K (51.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=08/93 k_t1=0.971526 k_t3=0.971589 dT_cutout=-47.6K mm_t2a=+167.0K mm_t3=+214.6K (48.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=09/93 k_t1=0.984113 k_t3=0.984178 dT_cutout=-45.8K mm_t2a=+236.5K mm_t3=+282.3K (45.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=10/93 k_t1=0.973442 k_t3=0.973510 dT_cutout=-43.9K mm_t2a=+289.9K mm_t3=+333.8K (48.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=11/93 k_t1=0.975365 k_t3=0.975430 dT_cutout=-44.5K mm_t2a=+107.3K mm_t3=+151.7K (49.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=12/93 k_t1=0.989663 k_t3=0.989732 dT_cutout=-44.2K mm_t2a=+86.1K mm_t3=+130.3K (47.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=13/93 k_t1=0.985878 k_t3=0.985947 dT_cutout=-45.0K mm_t2a=+98.7K mm_t3=+143.7K (51.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=14/93 k_t1=0.988488 k_t3=0.988559 dT_cutout=-49.2K mm_t2a=+86.9K mm_t3=+136.0K (43.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=15/93 k_t1=0.960846 k_t3=0.960911 dT_cutout=-45.6K mm_t2a=-2.6K mm_t3=+43.0K (52.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=16/93 k_t1=0.981554 k_t3=0.981623 dT_cutout=-45.0K mm_t2a=+123.7K mm_t3=+168.7K (47.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=17/93 k_t1=0.973232 k_t3=0.973297 dT_cutout=-46.6K mm_t2a=+244.6K mm_t3=+291.3K (51.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=18/93 k_t1=0.998237 k_t3=0.998303 dT_cutout=-48.4K mm_t2a=+213.6K mm_t3=+262.0K (45.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=19/93 k_t1=0.971833 k_t3=0.971901 dT_cutout=-44.8K mm_t2a=+245.3K mm_t3=+290.1K (48.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=20/93 k_t1=0.965650 k_t3=0.965716 dT_cutout=-46.5K mm_t2a=+141.9K mm_t3=+188.4K (49.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=21/93 k_t1=0.968902 k_t3=0.968967 dT_cutout=-46.3K mm_t2a=+54.8K mm_t3=+101.1K (48.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=22/93 k_t1=0.990526 k_t3=0.990598 dT_cutout=-46.4K mm_t2a=+192.7K mm_t3=+239.1K (46.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=23/93 k_t1=0.974645 k_t3=0.974713 dT_cutout=-43.4K mm_t2a=+230.8K mm_t3=+274.3K (49.0s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=24/93 k_t1=0.980712 k_t3=0.980778 dT_cutout=-45.1K mm_t2a=+198.4K mm_t3=+243.5K (45.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=25/93 k_t1=0.985009 k_t3=0.985079 dT_cutout=-47.8K mm_t2a=+282.2K mm_t3=+330.1K (48.0s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=26/93 k_t1=0.975954 k_t3=0.976018 dT_cutout=-44.1K mm_t2a=+153.5K mm_t3=+197.6K (45.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=27/93 k_t1=0.975954 k_t3=0.976016 dT_cutout=-45.2K mm_t2a=+177.8K mm_t3=+222.9K (53.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=28/93 k_t1=0.969185 k_t3=0.969248 dT_cutout=-44.9K mm_t2a=+204.9K mm_t3=+249.9K (50.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=29/93 k_t1=0.968930 k_t3=0.968993 dT_cutout=-48.8K mm_t2a=+221.7K mm_t3=+270.5K (49.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=30/93 k_t1=0.977094 k_t3=0.977161 dT_cutout=-48.7K mm_t2a=+232.1K mm_t3=+280.8K (46.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=31/93 k_t1=0.971605 k_t3=0.971671 dT_cutout=-48.1K mm_t2a=+178.3K mm_t3=+226.4K (45.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=32/93 k_t1=0.983353 k_t3=0.983421 dT_cutout=-48.7K mm_t2a=+216.8K mm_t3=+265.5K (44.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=33/93 k_t1=0.981539 k_t3=0.981605 dT_cutout=-44.4K mm_t2a=+284.9K mm_t3=+329.3K (47.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=34/93 k_t1=0.975017 k_t3=0.975076 dT_cutout=-48.4K mm_t2a=+293.5K mm_t3=+341.9K (50.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=35/93 k_t1=0.976698 k_t3=0.976762 dT_cutout=-47.1K mm_t2a=+142.2K mm_t3=+189.2K (44.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=36/93 k_t1=0.978711 k_t3=0.978769 dT_cutout=-46.4K mm_t2a=+59.9K mm_t3=+106.3K (44.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=37/93 k_t1=0.976956 k_t3=0.977023 dT_cutout=-42.9K mm_t2a=+80.9K mm_t3=+123.8K (53.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=38/93 k_t1=0.963035 k_t3=0.963103 dT_cutout=-45.6K mm_t2a=+87.7K mm_t3=+133.3K (54.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=39/93 k_t1=0.978219 k_t3=0.978288 dT_cutout=-45.8K mm_t2a=+162.1K mm_t3=+207.9K (51.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=40/93 k_t1=0.981436 k_t3=0.981502 dT_cutout=-49.1K mm_t2a=+46.8K mm_t3=+95.8K (43.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=41/93 k_t1=0.980715 k_t3=0.980777 dT_cutout=-47.0K mm_t2a=+187.1K mm_t3=+234.1K (48.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=42/93 k_t1=0.981971 k_t3=0.982038 dT_cutout=-46.5K mm_t2a=+128.7K mm_t3=+175.2K (49.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=43/93 k_t1=0.976257 k_t3=0.976319 dT_cutout=-43.8K mm_t2a=+54.6K mm_t3=+98.4K (49.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=44/93 k_t1=0.983086 k_t3=0.983152 dT_cutout=-48.1K mm_t2a=+137.9K mm_t3=+185.9K (44.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=45/93 k_t1=0.974833 k_t3=0.974899 dT_cutout=-45.3K mm_t2a=+220.8K mm_t3=+266.0K (43.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=46/93 k_t1=0.984286 k_t3=0.984348 dT_cutout=-47.8K mm_t2a=+137.3K mm_t3=+185.1K (43.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=47/93 k_t1=0.970007 k_t3=0.970065 dT_cutout=-48.8K mm_t2a=+280.6K mm_t3=+329.4K (45.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=48/93 k_t1=0.974953 k_t3=0.975015 dT_cutout=-47.9K mm_t2a=+162.0K mm_t3=+210.0K (49.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=49/93 k_t1=0.972028 k_t3=0.972098 dT_cutout=-45.8K mm_t2a=+136.0K mm_t3=+181.8K (49.0s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=50/93 k_t1=0.968627 k_t3=0.968698 dT_cutout=-46.9K mm_t2a=+123.2K mm_t3=+170.1K (51.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=51/93 k_t1=0.980761 k_t3=0.980826 dT_cutout=-41.2K mm_t2a=+160.2K mm_t3=+201.5K (51.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=52/93 k_t1=0.986667 k_t3=0.986739 dT_cutout=-45.6K mm_t2a=+171.9K mm_t3=+217.6K (46.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=53/93 k_t1=0.971093 k_t3=0.971156 dT_cutout=-47.1K mm_t2a=+244.8K mm_t3=+291.9K (49.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=54/93 k_t1=0.973482 k_t3=0.973546 dT_cutout=-45.3K mm_t2a=+101.0K mm_t3=+146.3K (53.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=55/93 k_t1=0.982517 k_t3=0.982589 dT_cutout=-47.6K mm_t2a=+179.8K mm_t3=+227.4K (51.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=56/93 k_t1=0.981658 k_t3=0.981719 dT_cutout=-46.0K mm_t2a=+155.5K mm_t3=+201.5K (44.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=57/93 k_t1=0.984933 k_t3=0.985000 dT_cutout=-46.0K mm_t2a=+158.8K mm_t3=+204.8K (48.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=58/93 k_t1=0.975160 k_t3=0.975226 dT_cutout=-46.8K mm_t2a=+114.2K mm_t3=+161.0K (51.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=59/93 k_t1=0.964324 k_t3=0.964381 dT_cutout=-43.4K mm_t2a=-76.8K mm_t3=-33.4K (45.0s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=60/93 k_t1=0.972781 k_t3=0.972844 dT_cutout=-44.4K mm_t2a=+170.9K mm_t3=+215.3K (51.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=61/93 k_t1=0.979513 k_t3=0.979575 dT_cutout=-46.4K mm_t2a=+196.6K mm_t3=+243.0K (50.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=62/93 k_t1=0.985723 k_t3=0.985789 dT_cutout=-46.6K mm_t2a=+156.7K mm_t3=+203.3K (53.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=63/93 k_t1=0.980158 k_t3=0.980226 dT_cutout=-47.8K mm_t2a=+19.7K mm_t3=+67.4K (44.6s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=64/93 k_t1=0.965524 k_t3=0.965592 dT_cutout=-48.1K mm_t2a=-33.4K mm_t3=+14.8K (58.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=65/93 k_t1=0.982749 k_t3=0.982816 dT_cutout=-48.9K mm_t2a=+76.7K mm_t3=+125.6K (46.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=66/93 k_t1=0.958637 k_t3=0.958699 dT_cutout=-45.1K mm_t2a=+153.7K mm_t3=+198.8K (52.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=67/93 k_t1=0.978357 k_t3=0.978427 dT_cutout=-46.7K mm_t2a=+149.9K mm_t3=+196.6K (45.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=68/93 k_t1=0.985903 k_t3=0.985968 dT_cutout=-45.8K mm_t2a=+38.9K mm_t3=+84.6K (50.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=69/93 k_t1=0.983793 k_t3=0.983858 dT_cutout=-44.8K mm_t2a=+2.6K mm_t3=+47.3K (45.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=70/93 k_t1=0.969477 k_t3=0.969542 dT_cutout=-47.5K mm_t2a=+187.1K mm_t3=+234.6K (47.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=71/93 k_t1=0.971503 k_t3=0.971569 dT_cutout=-46.2K mm_t2a=+186.7K mm_t3=+232.9K (44.5s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=72/93 k_t1=0.970211 k_t3=0.970278 dT_cutout=-45.8K mm_t2a=+134.7K mm_t3=+180.5K (49.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=73/93 k_t1=0.972216 k_t3=0.972278 dT_cutout=-49.0K mm_t2a=+259.4K mm_t3=+308.4K (50.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=74/93 k_t1=0.980495 k_t3=0.980563 dT_cutout=-46.0K mm_t2a=+79.5K mm_t3=+125.5K (47.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=75/93 k_t1=0.987633 k_t3=0.987697 dT_cutout=-46.1K mm_t2a=-33.3K mm_t3=+12.9K (54.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=76/93 k_t1=0.963195 k_t3=0.963261 dT_cutout=-44.4K mm_t2a=+38.1K mm_t3=+82.5K (52.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=77/93 k_t1=0.975465 k_t3=0.975531 dT_cutout=-47.0K mm_t2a=-34.3K mm_t3=+12.6K (48.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=78/93 k_t1=0.977353 k_t3=0.977425 dT_cutout=-44.1K mm_t2a=+186.8K mm_t3=+230.8K (54.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=79/93 k_t1=0.969627 k_t3=0.969692 dT_cutout=-44.9K mm_t2a=+270.8K mm_t3=+315.6K (48.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=80/93 k_t1=0.977814 k_t3=0.977876 dT_cutout=-46.3K mm_t2a=+5.9K mm_t3=+52.1K (47.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=81/93 k_t1=0.968514 k_t3=0.968586 dT_cutout=-45.6K mm_t2a=+105.5K mm_t3=+151.1K (52.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=82/93 k_t1=0.971861 k_t3=0.971922 dT_cutout=-44.5K mm_t2a=+56.4K mm_t3=+100.9K (51.3s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=83/93 k_t1=0.983849 k_t3=0.983913 dT_cutout=-48.0K mm_t2a=+57.3K mm_t3=+105.3K (50.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=84/93 k_t1=0.979484 k_t3=0.979546 dT_cutout=-49.2K mm_t2a=+133.1K mm_t3=+182.3K (47.4s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=85/93 k_t1=0.970963 k_t3=0.971028 dT_cutout=-50.0K mm_t2a=+35.2K mm_t3=+85.2K (51.7s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=86/93 k_t1=0.986643 k_t3=0.986708 dT_cutout=-49.3K mm_t2a=+174.8K mm_t3=+224.2K (47.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=87/93 k_t1=0.986645 k_t3=0.986711 dT_cutout=-46.1K mm_t2a=-123.4K mm_t3=-77.3K (49.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=88/93 k_t1=0.976943 k_t3=0.977011 dT_cutout=-44.4K mm_t2a=+68.2K mm_t3=+112.6K (46.2s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=89/93 k_t1=0.990578 k_t3=0.990649 dT_cutout=-49.3K mm_t2a=+164.2K mm_t3=+213.5K (51.1s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=90/93 k_t1=0.988344 k_t3=0.988407 dT_cutout=-47.8K mm_t2a=+167.2K mm_t3=+215.0K (45.9s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=91/93 k_t1=0.967779 k_t3=0.967848 dT_cutout=-48.3K mm_t2a=+196.6K mm_t3=+244.9K (46.8s)
+[pin-cutout-uq outer_scp_dimep_7sa] r=92/93 k_t1=0.979160 k_t3=0.979222 dT_cutout=-47.2K mm_t2a=+196.9K mm_t3=+244.2K (56.3s)
+pin-cutout-bench [outer_scp_dimep_7sa]: cells=219090 pins=1471 k_t1=0.981576 k_t3_hom=0.981339 (-23.7pcm) k_t3_het=0.981648 (+30.8pcm) k_hot=0.978906 adj=2.22e-11pcm picard=6 pin_rms=7.74% Tf_t2a=2872.1K Tf_t3=2825.6K (4685.48s)
+=== Stage 5 COMPLETE ===

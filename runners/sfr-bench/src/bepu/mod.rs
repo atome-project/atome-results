@@ -8,6 +8,7 @@ pub(crate) mod atg_screen;
 pub(crate) mod ensemble;
 pub(crate) mod figures;
 pub(crate) mod hero_80gb;
+pub(crate) mod multiseed;
 pub(crate) mod steady;
 pub(crate) mod suite;
 pub(crate) mod transient;

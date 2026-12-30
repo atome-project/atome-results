@@ -1513,9 +1513,8 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
             }
             "--seed" => {
                 let v = m8c_value(args, j, flag)?;
-                o.seed = v
-                    .parse::<u64>()
-                    .map_err(|e| format!("--seed {v}: {e}\n{M8C_USAGE}"))?;
+                o.seed = crate::bepu::steady::parse_seed_u64(v)
+                    .map_err(|e| format!("--seed {e}\n{M8C_USAGE}"))?;
             }
             "--covariance" => {
                 o.covariance = Some(PathBuf::from(m8c_value(args, j, flag)?));

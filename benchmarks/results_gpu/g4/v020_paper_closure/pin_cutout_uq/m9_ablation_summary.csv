@@ -1,0 +1,7 @@
+cluster_id,stage,description,keff,dk_vs_a0_pcm,t_fuel_max_k,dt_fuel_vs_a0_k,t_clad_in_max_k,t_na_out_max_k
+outer_scp_dimep_7sa,A0,"t1_iso_t2a (baseline)",0.9815761,0.000,2872.098,0.000,918.707,896.085
+outer_scp_dimep_7sa,A1,"t1_coupled_t2a (+hot TH)",0.9788404,-273.577,2872.312,0.214,919.228,896.495
+outer_scp_dimep_7sa,A2,"t3_hom_iso_th (+Voronoi geom)",0.9813392,-23.689,2707.673,-164.425,902.620,880.857
+outer_scp_dimep_7sa,A2c,"t3_hom_coupled_th (+geom & direct TH)",0.9786020,-297.415,2715.140,-156.958,903.975,882.059
+outer_scp_dimep_7sa,A3,"t3_het_iso_th (+Het XS)",0.9816476,7.151,2829.855,-42.243,923.303,899.581
+outer_scp_dimep_7sa,A4,"t3_het_coupled_th (+direct TH Picard)",0.9789061,-267.000,2825.618,-46.480,923.004,899.249

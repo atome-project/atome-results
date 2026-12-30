@@ -859,8 +859,8 @@ make viz-demo PRECISION=fast OUT_DIR=export/sim_out  # the Section 2 diagrams at
     [`export/atome_gpu_<slot>.tar.gz`, unpacked with `tar -xzf atome_gpu_<slot>.tar.gz -C benchmarks/results_gpu`.],
 
     [`make docs`], [The five PDFs in `export/`, after the `docs-lint` check.],
-    [`make docs-bench`], [`export/main_results.pdf` and `export/main_benchmarks.pdf`.],
-    [`make report`], [`report-assets`, then `export/main_results.pdf` and `export/main_guide.pdf`.],
+    [`make docs-bench`], [`export/main_superphenix.pdf` and `export/main_benchmarks.pdf`.],
+    [`make report`], [`report-assets`, then `export/main_superphenix.pdf` and `export/main_guide.pdf`.],
     [`make report-gpu GPU_SLOT=<slot>`], [`report-assets-gpu`, then `docs-bench`.],
   ),
   caption: [Commands that regenerate the committed figures, tables and PDFs.],

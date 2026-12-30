@@ -70,7 +70,7 @@ CUDA_RUN       := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CAC
 CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" $(KEEP_AWAKE) cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
 
 .PHONY: help fmt fmt-check clippy doc-check cuda-check test test-cross-language deny machete \
-	scorecard check-all docs docs-results docs-bench docs-guide docs-studies docs-astro docs-m35 check-spx-model \
+	scorecard check-all docs docs-superphenix docs-bench docs-guide docs-studies docs-astro docs-m35 check-spx-model \
 	check-njoy-free-parity lattice-burnup-study multilib-glls-study oracle-dashboard \
 	c5g7-bench thermal-depletion-study emit-openmc-pwr spx-het-sph \
 	release-cpu release-cuda core-map dump-oracle \
@@ -91,7 +91,7 @@ help:
 	@echo "  machete                Check for unused dependencies (cargo-machete)"
 	@echo "  scorecard              Run scripts/check_validation_scorecard.sh"
 	@echo "  docs                   Compile all 12 Typst PDFs into export/ (0 warnings)"
-	@echo "  docs-results           Compile Superphenix monograph -> export/main_results.pdf"
+	@echo "  docs-superphenix       Compile Superphenix monograph -> export/main_superphenix.pdf"
 	@echo "  docs-bench             Compile cross-hardware GPU benchmark report -> export/main_benchmarks.pdf"
 	@echo "  docs-guide             Compile plain-language visual handbook -> export/main_guide.pdf"
 	@echo "  docs-studies           Compile astrid, phenix, vera, msre, and ebr2 PDFs -> export/"
@@ -148,11 +148,11 @@ scorecard:
 
 check-all: fmt-check clippy doc-check cuda-check test deny machete docs
 
-docs: docs-results docs-bench docs-guide docs-studies docs-astro docs-m35
+docs: docs-superphenix docs-bench docs-guide docs-studies docs-astro docs-m35
 
-docs-results:
+docs-superphenix:
 	mkdir -p export
-	typst compile --root . studies/nuclear/sfr/superphenix/report/main_results.typ export/main_results.pdf
+	typst compile --root . studies/nuclear/sfr/superphenix/report/main_superphenix.typ export/main_superphenix.pdf
 
 docs-bench:
 	mkdir -p export

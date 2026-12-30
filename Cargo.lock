@@ -29,26 +29,48 @@ name = "atome-astro"
 version = "0.2.0"
 dependencies = [
  "atome-astro-galaxy",
+ "atome-astro-kernel",
  "atome-astro-rt",
+ "atome-astro-stars",
+ "creusot-std",
 ]
 
 [[package]]
 name = "atome-astro-galaxy"
 version = "0.2.0"
 dependencies = [
+ "atome-astro-kernel",
  "atome-astro-rt",
  "atome-mc-cuda",
  "atome-mc-kernel",
- "sha2",
+]
+
+[[package]]
+name = "atome-astro-kernel"
+version = "0.2.0"
+dependencies = [
+ "creusot-std",
 ]
 
 [[package]]
 name = "atome-astro-rt"
 version = "0.2.0"
 dependencies = [
+ "atome-astro-kernel",
  "atome-mc-cuda",
  "atome-mc-kernel",
  "sha2",
+]
+
+[[package]]
+name = "atome-astro-stars"
+version = "0.2.0"
+dependencies = [
+ "atome-astro-galaxy",
+ "atome-astro-kernel",
+ "atome-astro-rt",
+ "atome-mc-cuda",
+ "atome-mc-kernel",
 ]
 
 [[package]]

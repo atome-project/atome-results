@@ -46,7 +46,7 @@ The repository is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runn
 ├── studies/
 │   ├── README.md                         # studies/<family>/<name>/ nomenclature, crates & PDF index
 │   ├── sfr/
-│   │   ├── superphenix/                  # 919-SA CMP/C1D/Nominal study (superphenix-model, main_results.typ)
+│   │   ├── superphenix/                  # 919-SA CMP/C1D/Nominal study (superphenix-model, main_superphenix.typ)
 │   │   ├── astrid/                       # 37-SA CFV low-void core (astrid-model, main_astrid.typ)
 │   │   ├── phenix/                       # EOL IAEA-TECDOC-1703 & ACLP study (phenix-model, main_phenix.typ)
 │   │   └── ebr2/                         # SHRT-17 & SHRT-45R transients (ebr2-model, main_ebr2.typ)

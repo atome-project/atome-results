@@ -1,6 +1,6 @@
 # Implementation TODO — `atome-results` (`dev/0.2.0` → `M35`)
 
-Actionable, milestone-ordered checklist for **`atome-results`** on branch `dev/0.2.0` (`v0.1.0` is tagged on `main` at `83ea365`; `dev/0.2.0` is staged for `v0.2.0` and the multi-day OpenMC pre-publication campaign). Workspace baseline verified green: **7** crates, **109** active unit + **33** doc + **3** prototype + **6/6** OxCaml↔Rust `cross_language` tests, **72** files / **507** unique 90-col banners (`0 UNSAFE`), **9/9** Typst PDFs, and **0** Cargo/clippy/rustdoc/style/Typst warnings.
+Actionable, milestone-ordered checklist for **`atome-results`** on branch `dev/0.2.0` (`v0.1.0` is tagged on `main` at `83ea365`; `dev/0.2.0` is staged for `v0.2.0` and the multi-day OpenMC pre-publication campaign). Workspace baseline verified green: **11** crates (`atome-sfr-bench` + **7** nuclear + **3** astro models), **86** files / **546** unique 90-col banners (`0 UNSAFE`), **12/12** Typst PDFs, and **0** Cargo/clippy/rustdoc/style/Typst warnings.
 
 For the campaign & study blueprint, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); for diagrams, see [`ARCHITECTURE-GUIDE.md`](ARCHITECTURE-GUIDE.md); for numeric gates, see [`ROADMAP-VALIDATION-THRESHOLDS.md`](ROADMAP-VALIDATION-THRESHOLDS.md).
 
@@ -53,6 +53,23 @@ For the campaign & study blueprint, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); 
 
 ---
 
+## Track 5 — `R-ASTRO`: Astrophysics Studies (`studies/astro/`)
+
+- [x] Create `studies/astro/black_hole/schwarzschild/` (`schwarzschild-bh-model`, `main_schwarzschild_bh.pdf`, live A100-SXM4-80GB 18K True IMAX & v5 unclamped Planck + Lupton `asinh`).
+- [x] Create `studies/astro/black_hole/kerr/` (`kerr-bh-model`, `main_kerr_bh.pdf`, outgoing Kerr–Schild RK4, Bardeen D-shadow & `0`-ULP `grrt_kerr.cu` parity).
+- [x] Create `studies/astro/galaxy/` (`galaxy-nbody-model`, `main_galaxy.pdf`, Z-up spiral & major merger, KDK leapfrog, Barnes-Hut octree & `0`-ULP direct parity).
+- [ ] Add `studies/astro/neutron_star/` — TOV hydrostatic equilibrium + nuclear-matter EOS (`M(R)` curve), self-lensed millisecond pulsar polar hotspots (`R ≈ 2.5 r_s`), and X-ray pulse profiles vs **NICER** (Bogdanov et al. 2019).
+- [ ] Add `studies/astro/star/` — 1D hydrostatic stellar structure (polytrope → Henyey solver) + CRAM-16 fusion network (pp-chain, CNO, triple-$\alpha$) vs **MESA**, feeding 3D Woodcock GPU RT (`atome-mc-cuda`) for **Neckel & Labs** solar limb darkening, granulation, and coronal loops/flares.
+- [ ] Add `studies/astro/supernova/` — homologously expanding radioactive ejecta ($^{56}\text{Ni}\!\to\!{}^{56}\text{Co}\!\to\!{}^{56}\text{Fe}$ / r-process decay + GPU MC photon packets on `atome-mc-cuda`), W7 light curves & P-Cygni spectra vs **TARDIS / SuperNu / SEDONA**.
+- [ ] Add `studies/astro/tde/` — 3D SPH polytrope star shredded by rotating Kerr BH ($r_p < r_t = R_\star(M_{\text{BH}}/M_\star)^{1/3}$, $t^{-5/3}$ fallback rate), ray-tracing the shock-heated tidal stream & newborn accretion disk via `grrt_kerr.cu`.
+- [ ] Add `studies/astro/black_hole/plunge/` — horizon-crossing ingoing Kerr–Schild plunge (`r → 0.05 M`), timelike geodesic camera + parallel-transported tetrad + Lorentz aberration boost, 360° equirectangular VR + Gaia/Milky Way sky map + time-advected disk, and spatial 360° MP4 (`NASA SVS #14576`-grade).
+- [ ] Expand `studies/astro/galaxy/` to the full Hubble morphology suite (generalize `HubbleScene` in `atome-astro-galaxy/src/hubble.rs`):
+  - **Tier 1:** Barred Spiral (`SBa`–`SBc`, emergent $m=2$ bar, Ostriker–Peebles $T/|W| > 0.14$ & $\Omega_p$), Giant Elliptical (`E0`–`E7` / M87 / Cen-A, triaxial Hernquist/Sérsic $n=4$ Jeans equilibrium + GC swarm), and Collisional Ring (`Cartwheel`, bull's-eye intruder, Lynds & Toomre 1976 wave speed).
+  - **Tier 2:** Lenticular (`S0` / Sombrero M104, `B/T ≈ 0.5–0.7`, high-$Q$ disk + sharp equatorial dust lane) and Irregular / Dwarf Starburst (`Irr` / LMC / M82, DM-dominated companion or post-SPH gas/outflows).
+  - **Tier 3:** Lensed Galaxy Cluster (`BCG` + `E`/`S0`/`SB`) coupling `atome-astro-galaxy` with `atome-astro-rt`'s `SisHaloLens` / `CosmicFilamentMedium` for Einstein arcs.
+
+---
+
 ## Parallel-Work Synchronization Matrix
 
 | Parallel Repo | Blocking? | Hand-Off Point |
@@ -61,3 +78,4 @@ For the campaign & study blueprint, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); 
 | `atome-nuclear` | **No** | Live-GPU Gate 3 sign-off; `N-M20c` powers `vera` / `msre` studies |
 | `atome-ndgen` | **No** | `M11` package rename synced (`atome-ndgen 0.1.0`); `ND-4` live `< 10 pcm` bundle parity pending external `JEFF-3.3` + `NJOY2016` |
 | `atome-mc` | **No** | `MC-4` / `MC-7`: Tier 1 fixtures & live dual-oracle promotion data feeds `oracle-dashboard` |
+| `atome-astro` | **No** | `0.2.0` powers `studies/astro/{black_hole/{schwarzschild,kerr},galaxy}/`; future `6A` star & plunge engines feed `Track 5` |

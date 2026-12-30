@@ -1,0 +1,23 @@
+ATOME Pin-Cutout UQ Propagation Report [outer_scp_dimep_7sa]
+==========================================
+Replicas: 93 / 93 | Seed: 0x5EED0812 (1592592402) | Full ablation: true
+
+[k_t1] n=93 mean=0.9780 std=0.0082 | 1s=[9.608458e-1, 9.968137e-1] | 2s=[9.586372e-1, 9.982366e-1] | top=922380_mt102(-0.576), 942390_mt1018(-0.495)
+[k_t3_hom] n=93 mean=0.9778 std=0.0082 | 1s=[9.606085e-1, 9.965763e-1] | 2s=[9.583968e-1, 9.979983e-1] | top=922380_mt102(-0.575), 942390_mt1018(-0.495)
+[k_t3_het] n=93 mean=0.9781 std=0.0082 | 1s=[9.609113e-1, 9.968799e-1] | 2s=[9.586987e-1, 9.983026e-1] | top=922380_mt102(-0.576), 942390_mt1018(-0.495)
+[dk_cutout_pcm] n=93 mean=6.5813 std=0.3274 | 1s=[5.851564e0, 7.236409e0] | 2s=[5.745286e0, 7.280592e0] | top=110230_mt2(+0.426), 80160_mt2(-0.324)
+[t2a_t_fuel_max_k] n=93 mean=2880.5022 std=86.7504 | 1s=[2.729839e3, 3.100203e3] | 2s=[2.717284e3, 3.146752e3] | top=fuel_conductivity(-0.765), gap_conductance(-0.562)
+[t3_hom_t_fuel_max_k] n=93 mean=2723.7655 std=86.8968 | 1s=[2.569632e3, 2.951543e3] | 2s=[2.564300e3, 2.988215e3] | top=fuel_conductivity(-0.755), gap_conductance(-0.583)
+[t3_het_t_fuel_max_k] n=93 mean=2834.1752 std=86.9481 | 1s=[2.681427e3, 3.056757e3] | 2s=[2.672854e3, 3.100653e3] | top=fuel_conductivity(-0.761), gap_conductance(-0.566)
+[delta_t_fuel_cutout_k] n=93 mean=-46.3270 std=1.7840 | 1s=[-4.932065e1, -4.290865e1] | 2s=[-5.000115e1, -4.123790e1] | top=942390_mt18(-0.555), 250550_mt102(+0.364)
+[delta_t_fuel_geom_th_k] n=93 mean=-156.7366 std=3.4919 | 1s=[-1.641431e2, -1.486601e2] | 2s=[-1.657493e2, -1.486551e2] | top=gap_conductance(-0.626), 922380_mt4(-0.521)
+[delta_t_fuel_het_xs_k] n=93 mean=110.4096 std=3.3449 | 1s=[1.040053e2, 1.177264e2] | 2s=[1.025873e2, 1.178866e2] | top=922380_mt4(+0.571), 922380_mt2(+0.555)
+[t2a_melt_margin_k] n=93 mean=142.8525 std=86.7504 | 1s=[-7.684807e1, 2.935157e2] | 2s=[-1.233975e2, 3.060709e2] | top=fuel_conductivity(+0.765), gap_conductance(+0.562)
+[t3_melt_margin_k] n=93 mean=189.1795 std=86.9481 | 1s=[-3.340257e1, 3.419279e2] | 2s=[-7.729821e1, 3.505011e2] | top=fuel_conductivity(+0.761), gap_conductance(+0.566)
+[t2a_t_clad_in_max_k] n=93 mean=919.3780 std=2.3851 | 1s=[9.148671e2, 9.248049e2] | 2s=[9.139197e2, 9.269217e2] | top=922380_mt4(+0.646), bundle_friction(+0.622)
+[t3_t_clad_in_max_k] n=93 mean=923.2161 std=2.4448 | 1s=[9.185586e2, 9.288619e2] | 2s=[9.175353e2, 9.307847e2] | top=922380_mt4(+0.636), bundle_friction(+0.608)
+[t2a_t_na_out_max_k] n=93 mean=896.5509 std=2.2325 | 1s=[8.924849e2, 9.019751e2] | 2s=[8.912064e2, 9.022436e2] | top=922380_mt4(+0.686), bundle_friction(+0.652)
+[t3_t_na_out_max_k] n=93 mean=899.3464 std=2.2720 | 1s=[8.951810e2, 9.049002e2] | 2s=[8.937820e2, 9.049389e2] | top=922380_mt4(+0.682), bundle_friction(+0.640)
+
+Solidus crossings: Tier2a=6/93 | Tier3=2/93
+

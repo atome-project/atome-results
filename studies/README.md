@@ -24,7 +24,7 @@ Result directories under `results/` are always named by **physics domain** rathe
 
 | Study | Crate | `atome-sdk` Feature | Typst PDF (`make docs`) | Scope |
 | :--- | :--- | :--- | :--- | :--- |
-| [`studies/nuclear/sfr/superphenix/`](nuclear/sfr/superphenix/README.md) | `superphenix-model` | `sfr` | `export/main_results.pdf` | 919-SA Superphénix `CMP`/`C1D`/`Nominal` startup, burnup, TH, BEPU & `ATOME-REPORT-01` |
+| [`studies/nuclear/sfr/superphenix/`](nuclear/sfr/superphenix/README.md) | `superphenix-model` | `sfr` | `export/main_superphenix.pdf` | 919-SA Superphénix `CMP`/`C1D`/`Nominal` startup, burnup, TH, BEPU & `ATOME-REPORT-01` |
 | [`studies/nuclear/sfr/astrid/`](nuclear/sfr/astrid/README.md) | `astrid-model` | `sfr` | `export/main_astrid.pdf` | Low-void `ASTRID` `CFV` 37-SA core with upper sodium plenum & `APOLLO3` gates |
 | [`studies/nuclear/sfr/phenix/`](nuclear/sfr/phenix/README.md) | `phenix-model` | `sfr` | `export/main_phenix.pdf` | Phénix `EOL` `IAEA-TECDOC-1703` `300 s` natural circulation & `ACLP` flowering |
 | [`studies/nuclear/sfr/ebr2/`](nuclear/sfr/ebr2/README.md) | `ebr2-model` | `sfr` | `export/main_ebr2.pdf` | `EBR-II` `SHRT-17` (LOF) & `SHRT-45R` (ULOF) `300 s` transients & core mechanics |

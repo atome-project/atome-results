@@ -8,6 +8,7 @@ use crate::spx_presets::{
     build_spx_core_channels, build_superphenix_axial_z_edges, spx_orifice_loss_k,
 };
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -35,10 +36,10 @@ use atome_neutronics::{
 };
 use atome_nuclear_kernel::axial::AXIAL_MAX_LAYERS;
 use atome_th::{
-    Clad316TiSpec, CoolantEos, GapModel, MoxFuelSpec, MultiChannelThModel, NusseltModel,
-    PinGeometry, RadialMesh, SodiumFinkLeibowitz, SubchannelAssemblySolution,
-    SubchannelAssemblySpec, SubchannelConfig, SubchannelGraph, ThModelConfig,
-    solve_subchannel_assembly_steady,
+    Clad316TiSpec, ClosureScales, CoolantEos, GapModel, MoxFuelSpec, MultiChannelThModel,
+    NusseltModel, PinGeometry, RadialMesh, SodiumFinkLeibowitz,
+    SubchannelAssemblySolution, SubchannelAssemblySpec, SubchannelConfig,
+    SubchannelGraph, ThModelConfig, solve_subchannel_assembly_steady,
 };
 use atome_viz::SERIES_COLORS;
 use atome_viz::charts::{LineSeriesSpec, write_multi_line_chart_svg};
@@ -148,6 +149,14 @@ pub struct PinCutoutOpts {
     pub bundle_dir: Option<PathBuf>,
     /// Skip heterogeneous pin-XS + Picard coupling (spatial homogenization ablation only).
     pub homogenized_cutout_xs: bool,
+    /// Optional number of resumable `JEFF-3.3` + `TH`-closure UQ replicas to propagate (`>= 2`).
+    pub uq_replicas: Option<usize>,
+    /// RNG seed for `--uq-replicas` (default `0x5EED_0812` matching `bepu-hero`).
+    pub uq_seed: u64,
+    /// Resume `--uq-replicas` from existing `m9_<cid>_uq_replicas.csv` rows.
+    pub uq_resume: bool,
+    /// Also run Tier 3 homogenized-XS coupled TH per UQ replica to decompose `geom+TH` vs `het-XS`.
+    pub uq_full_ablation: bool,
 }
 
 impl PinCutoutOpts {
@@ -164,6 +173,10 @@ impl PinCutoutOpts {
             scp_ins: 0.50,
             bundle_dir: None,
             homogenized_cutout_xs: false,
+            uq_replicas: None,
+            uq_seed: 0x5EED_0812,
+            uq_resume: false,
+            uq_full_ablation: false,
         }
     }
 }
@@ -238,13 +251,13 @@ pub struct PinCutoutSummary {
 
 /// Resolved axial layers, background subdivision, pin shells, and Picard tolerances for a pin-cutout run.
 #[derive(Clone, Copy)]
-struct M9RunParams {
-    nz: usize,
-    bg_subdiv: HexSubdivision,
-    pin_shells: (usize, usize),
-    tol: EigenTol,
-    max_picard: usize,
-    t_conv_tol_k: f64,
+pub(crate) struct M9RunParams {
+    pub(crate) nz: usize,
+    pub(crate) bg_subdiv: HexSubdivision,
+    pub(crate) pin_shells: (usize, usize),
+    pub(crate) tol: EigenTol,
+    pub(crate) max_picard: usize,
+    pub(crate) t_conv_tol_k: f64,
 }
 
 // - parameter resolution section                                                     - //
@@ -1009,12 +1022,515 @@ fn build_mox_subchannel_spec(
 /// Tier 2a subchannel solutions for cluster parity comparisons.
 struct Tier1ClusterRef {
     k_tier1_iso: f64,
+    t1_iso_flux: FluxVec,
     p_sa_layers_w: Vec<f64>,
     t_eff_sa: Vec<f64>,
     t_na_sa: Vec<f64>,
     rho_na_sa: Vec<f64>,
     t1_pin_pwrs: HashMap<usize, Vec<f64>>,
     t2a_sols: HashMap<usize, SubchannelAssemblySolution>,
+}
+
+/// Applies `fuel.k_scale` and `gap` conductance multipliers from `ClosureScales` to `spec`.
+pub(crate) fn apply_closure_to_mox_spec(
+    spec: &mut SubchannelAssemblySpec,
+    cl: ClosureScales,
+) {
+    spec.fuel.k_scale *= cl.k_fuel;
+    spec.gap = match spec.gap {
+        GapModel::Constant(h) => GapModel::Constant(h * cl.h_gap),
+        GapModel::RossStoute(mut p) => {
+            p.h_scale *= cl.h_gap;
+            GapModel::RossStoute(p)
+        }
+    };
+}
+
+/// One row of the 6-point decoupled pin-cutout ablation table.
+#[derive(Clone, Debug)]
+struct AblationPoint {
+    stage: &'static str,
+    description: &'static str,
+    keff: f64,
+    t_fuel_max_k: f64,
+    t_clad_in_max_k: f64,
+    t_na_out_max_k: f64,
+    dt_fuel_vs_a0_k: f64,
+    dk_vs_a0_pcm: f64,
+}
+
+/// Per-cluster output of the decoupled Tier 3 Picard loop.
+pub(crate) struct CutoutPicardOut {
+    pub(crate) keff: f64,
+    pub(crate) flux: FluxVec,
+    pub(crate) cell_pwr: Vec<f64>,
+    pub(crate) picard_iters: usize,
+    pub(crate) max_pin_power_cons_err: f64,
+    pub(crate) max_th_energy_bal_err: f64,
+    pub(crate) mox_sols: HashMap<usize, SubchannelAssemblySolution>,
+}
+
+/// Computes `max(t_fuel_peak, t_clad_in_peak, t_na_out_max)` across MOX subchannel solutions.
+fn max_mox_temps(sols: &HashMap<usize, SubchannelAssemblySolution>) -> (f64, f64, f64) {
+    let (mut tf, mut tc, mut tn) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for s in sols.values() {
+        tf = tf.max(s.t_fuel_peak_k);
+        tc = tc.max(s.t_clad_in_peak_k);
+        tn = tn.max(s.t_na_out_max_k);
+    }
+    (tf, tc, tn)
+}
+
+/// Runs Tier 2a form-factor pin-power reconstruction + 1-pass `SubchannelThModel` on the
+/// cluster's `MOX` assemblies.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared Tier 2a subchannel evaluator reused by A0, A1, and cutout UQ"
+)]
+pub(crate) fn evaluate_tier2a_mox_subchannels(
+    map: &CoreMap,
+    bundle: &NuclearDataBundle,
+    p_nodes: &[f64],
+    th: &atome_data::ThField,
+    cluster_sas: &[(usize, CutoutKind)],
+    mox_graph: &SubchannelGraph,
+    mox_specs: &HashMap<usize, SubchannelAssemblySpec>,
+    sub_cfg: &SubchannelConfig,
+    nz: usize,
+) -> Result<HashMap<usize, SubchannelAssemblySolution>, String> {
+    let n_hex = map.assemblies.len();
+    let sa_power_w: Vec<f64> = (0..n_hex)
+        .map(|sa| p_nodes[sa * nz..(sa + 1) * nz].iter().sum())
+        .collect();
+    let qr_map = crate::pin_tilt::build_qr_map(map);
+    let mox_sas: Vec<usize> = cluster_sas
+        .iter()
+        .filter_map(|&(sa_idx, kind)| (kind == CutoutKind::Mox271).then_some(sa_idx))
+        .collect();
+    let n_pins = mox_graph.n_pins;
+    let res: Vec<(usize, SubchannelAssemblySolution)> = mox_sas
+        .par_iter()
+        .map(|&sa_idx| {
+            let factors = crate::pin_tilt::build_sa_pin_factors_from_bundle(
+                map,
+                bundle,
+                &sa_power_w,
+                sa_idx,
+                mox_graph,
+                &qr_map,
+            );
+            let mut p_flat = vec![0.0_f64; n_pins * nz];
+            for p in 0..n_pins {
+                for iz in 0..nz {
+                    p_flat[p * nz + iz] =
+                        (p_nodes[sa_idx * nz + iz] / usize_to_f64(n_pins)) * factors[p];
+                }
+            }
+            let spec = &mox_specs[&sa_idx];
+            let sol = solve_subchannel_assembly_steady(
+                spec,
+                &p_flat,
+                th.mdot_ch[sa_idx].get(),
+                668.15,
+                2.0e5,
+                sub_cfg,
+            )
+            .map_err(|e| format!("t2a subchannel SA {sa_idx}: {e:?}"))?;
+            if sol.energy_balance_rel_err >= 1.0e-12 {
+                return Err(format!(
+                    "Tier 2a enthalpy balance error {:.3e} >= 1e-12",
+                    sol.energy_balance_rel_err
+                ));
+            }
+            Ok((sa_idx, sol))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(res.into_iter().collect())
+}
+
+/// Evaluates 1-pass direct pin-by-pin `SubchannelThModel` on explicit cutout cell powers
+/// (used for `A2` and `A3` isothermal ablations).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "1-pass explicit pin subchannel evaluator for decoupled ablation stages"
+)]
+fn evaluate_cutout_mox_subchannels(
+    mesh: &PinCutoutHexZMesh,
+    cluster_sas: &[(usize, CutoutKind)],
+    mox_graph: &SubchannelGraph,
+    mox_specs: &HashMap<usize, SubchannelAssemblySpec>,
+    th_model: &MultiChannelThModel,
+    bc: &atome_data::CoreBoundaryInputs,
+    cell_pwr_w: &[f64],
+    sub_cfg: &SubchannelConfig,
+    redistribute_rim: bool,
+) -> Result<(HashMap<usize, SubchannelAssemblySolution>, f64, f64), String> {
+    let p_nodes = aggregate_sa_layer_powers(mesh, cell_pwr_w);
+    let core_th = th_model
+        .solve_steady(&p_nodes, bc)
+        .map_err(|e| format!("ablation core th: {e:?}"))?;
+    let mox_sas: Vec<usize> = cluster_sas
+        .iter()
+        .filter_map(|&(sa_idx, kind)| (kind == CutoutKind::Mox271).then_some(sa_idx))
+        .collect();
+    let res: Vec<(usize, f64, SubchannelAssemblySolution)> = mox_sas
+        .par_iter()
+        .map(|&sa_idx| {
+            let (pin_pwrs, perr) = extract_cutout_mox_pin_powers(
+                mesh,
+                sa_idx,
+                mox_graph.n_pins,
+                cell_pwr_w,
+                redistribute_rim,
+            )?;
+            let sol = solve_subchannel_assembly_steady(
+                &mox_specs[&sa_idx],
+                &pin_pwrs,
+                core_th.mdot_ch[sa_idx].get(),
+                668.15,
+                2.0e5,
+                sub_cfg,
+            )
+            .map_err(|e| format!("ablation subchannel SA {sa_idx}: {e:?}"))?;
+            if sol.energy_balance_rel_err >= 1.0e-12 {
+                return Err(format!(
+                    "ablation enthalpy balance error {:.3e} >= 1e-12",
+                    sol.energy_balance_rel_err
+                ));
+            }
+            Ok((sa_idx, perr, sol))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut sols = HashMap::with_capacity(res.len());
+    let mut max_perr = 0.0_f64;
+    let mut max_bal = 0.0_f64;
+    for (sa_idx, perr, sol) in res {
+        max_perr = max_perr.max(perr);
+        max_bal = max_bal.max(sol.energy_balance_rel_err);
+        sols.insert(sa_idx, sol);
+    }
+    Ok((sols, max_perr, max_bal))
+}
+
+/// Runs a warm-started Tier 1 coupled `Tri(1)` neutronics ↔ `MultiChannelThModel` Picard loop.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared Tier 1 coupled Picard loop reused by A1 ablation and cutout UQ"
+)]
+pub(crate) fn solve_tier1_coupled_step(
+    bundle: &NuclearDataBundle,
+    lut: SfrRegionIndices,
+    h_mesh: &atome_mesh::HexZMesh,
+    h_regs: &[usize],
+    h_pattern: &MeshSparsityPattern,
+    neut: &FvmNeutronicsSolver,
+    cmfd_cfg: &CmfdConfig,
+    params: &M9RunParams,
+    th_model: &MultiChannelThModel,
+    bc: &atome_data::CoreBoundaryInputs,
+    warm_eig: (&FluxVec, f64),
+    init_temps: (&[f64], &[f64], &[f64]),
+    backend: &mut ComputeBackend,
+) -> Result<(f64, FluxVec, Vec<f64>, atome_data::ThField), String> {
+    let ng = bundle.manifest().num_groups;
+    let n_nuc = bundle.manifest().nuclide_zais.len();
+    let n_hex = bc.t_in.len();
+    let nz = h_mesh.nz();
+    let cph = h_mesh.base_2d().cells_per_hex();
+    let n_nodes = n_hex * nz;
+    let provider = BondarenkoXsProvider::new(bundle);
+    let empty_area_table: CutoutAreaTable = [None; 4];
+
+    let mut te = init_temps.0.to_vec();
+    let mut tn = init_temps.1.to_vec();
+    let mut rn = init_temps.2.to_vec();
+    let mut prev_flux = warm_eig.0.clone();
+    let mut prev_k = warm_eig.1;
+    let mut last_p_nodes = vec![0.0_f64; n_nodes];
+    let mut last_th_opt = None;
+
+    for iter in 0..params.max_picard {
+        let omega = if iter == 0 { 1.0 } else { 0.65 };
+        let mut states: Vec<(usize, (f64, f64, f64))> = Vec::new();
+        let mut slot_of: HashMap<(usize, u64, u64, u64), usize> = HashMap::new();
+        let mut col_state = Vec::with_capacity(n_nodes);
+        for sa in 0..n_hex {
+            for iz in 0..nz {
+                let node = sa * nz + iz;
+                let reg = h_regs[(iz * n_hex + sa) * cph];
+                let st = (te[node], tn[node], rn[node]);
+                let key = (reg, st.0.to_bits(), st.1.to_bits(), st.2.to_bits());
+                let next = states.len();
+                let s = *slot_of.entry(key).or_insert_with(|| {
+                    states.push((reg, st));
+                    next
+                });
+                col_state.push(s);
+            }
+        }
+        let state_xs: Vec<MacroXsField> = states
+            .par_iter()
+            .map_init(
+                || CutoutXsScratch::new(n_nuc, ng),
+                |scratch, &(reg, st)| {
+                    eval_m9_cell_state_xs_with_scratch(
+                        &provider,
+                        lut,
+                        &empty_area_table,
+                        reg,
+                        HetCellTag::Homog,
+                        st,
+                        scratch,
+                    )
+                },
+            )
+            .collect::<Result<Vec<_>, _>>()?;
+        let xs = pack_hexz_column_states(nz, n_hex, cph, &col_state, &state_xs)?;
+        let op = MultiGroupOperator::assemble_with_pattern(
+            neut.mode,
+            h_mesh,
+            &xs,
+            neut.config.precond,
+            h_pattern,
+        )
+        .map_err(|e| format!("t1 coupled op: {e:?}"))?;
+        let eig = backend.solve_eigen_cmfd(
+            h_mesh,
+            &xs,
+            &op,
+            &neut.config,
+            cmfd_cfg,
+            &params.tol,
+            Some((&prev_flux, prev_k)),
+        )?;
+        let dk = (eig.solution.keff - prev_k).abs();
+        let cell_pwr =
+            cell_powers_from_flux(&op, &eig.solution.flux, h_mesh.cell_volumes(), 3.0e9)?;
+        prev_flux = eig.solution.flux;
+        prev_k = eig.solution.keff;
+        drop(op);
+        drop(xs);
+        last_p_nodes = aggregate_tier1_sa_layer_powers(n_hex, cph, nz, &cell_pwr);
+        let th = th_model
+            .solve_steady(&last_p_nodes, bc)
+            .map_err(|e| format!("t1 coupled th: {e:?}"))?;
+        let mut max_dtf = 0.0_f64;
+        let mut max_dtna = 0.0_f64;
+        for i in 0..n_nodes {
+            let fn_v = th.t_eff[i].get();
+            let nn_v = th.t_na[i].get();
+            max_dtf = max_dtf.max((fn_v - te[i]).abs());
+            max_dtna = max_dtna.max((nn_v - tn[i]).abs());
+            te[i] = omega * fn_v + (1.0 - omega) * te[i];
+            tn[i] = omega * nn_v + (1.0 - omega) * tn[i];
+            rn[i] = SodiumFinkLeibowitz
+                .density(Kelvin::new(tn[i]), bc.p_out)
+                .map_err(|e| format!("t1 coupled rho: {e:?}"))?;
+        }
+        last_th_opt = Some(th);
+        if iter > 0
+            && max_dtf < params.t_conv_tol_k
+            && max_dtna < 0.5 * params.t_conv_tol_k
+            && dk < 1.0e-7
+        {
+            break;
+        }
+    }
+    let last_th = last_th_opt.ok_or_else(|| "t1 coupled loop ran 0 iters".to_owned())?;
+    Ok((prev_k, prev_flux, last_p_nodes, last_th))
+}
+
+/// Runs the direct pin-by-pin Tier 3 `SubchannelThModel` Picard loop (`het_xs = false` for
+/// `A2c`, `true` for `A4`).
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "shared Tier 3 Picard loop reused by A2c, A4, and cutout UQ"
+)]
+pub(crate) fn run_cutout_picard_loop(
+    bundle: &NuclearDataBundle,
+    lut: SfrRegionIndices,
+    mesh: &PinCutoutHexZMesh,
+    regs_3d: &[usize],
+    pattern: &MeshSparsityPattern,
+    partition: &SpatialPartition,
+    neut: &FvmNeutronicsSolver,
+    cmfd_cfg: &CmfdConfig,
+    params: &M9RunParams,
+    het_xs: bool,
+    init_sa_temps: (&[f64], &[f64], &[f64]),
+    init_eig: Option<(&FluxVec, f64)>,
+    th_model: &MultiChannelThModel,
+    bc: &atome_data::CoreBoundaryInputs,
+    cluster_sas: &[(usize, CutoutKind)],
+    mox_graph: &SubchannelGraph,
+    mox_specs: &HashMap<usize, SubchannelAssemblySpec>,
+    sub_cfg: &SubchannelConfig,
+    backend: &mut ComputeBackend,
+) -> Result<CutoutPicardOut, String> {
+    let (mut te_cur, mut tn_cur, mut rn_cur) =
+        fill_sa_cell_temps(mesh, init_sa_temps.0, init_sa_temps.1, init_sa_temps.2);
+    let mut prev_eig = init_eig.map(|(f, k)| (f.clone(), k));
+    let mut k_out = prev_eig.as_ref().map_or(1.0, |p| p.1);
+    let mut last_pwr = Vec::new();
+    let mut picard_iters = 0_usize;
+    let mut max_pin_power_cons_err = 0.0_f64;
+    let mut max_th_energy_bal_err = 0.0_f64;
+    let mut t3_mox_sols = HashMap::with_capacity(cluster_sas.len());
+    let mox_sas: Vec<usize> = cluster_sas
+        .iter()
+        .filter_map(|&(sa_idx, kind)| (kind == CutoutKind::Mox271).then_some(sa_idx))
+        .collect();
+
+    for iter in 0..params.max_picard {
+        picard_iters = iter + 1;
+        let omega = if iter == 0 { 1.0 } else { 0.65 };
+        let xs_p = pack_cutout_macro_xs(
+            bundle,
+            lut,
+            mesh,
+            regs_3d,
+            het_xs,
+            (&te_cur, &tn_cur, &rn_cur),
+        )?;
+        let op_p = MultiGroupOperator::assemble_with_pattern(
+            neut.mode,
+            mesh,
+            &xs_p,
+            neut.config.precond,
+            pattern,
+        )
+        .map_err(|e| format!("m9 picard op: {e:?}"))?;
+        let guess_ref = prev_eig.as_ref().map(|(f, k)| (f, *k));
+        let eig_p = backend.solve_eigen_cmfd_partitioned(
+            mesh,
+            &xs_p,
+            &op_p,
+            &neut.config,
+            cmfd_cfg,
+            &params.tol,
+            guess_ref,
+            partition,
+        )?;
+        let dk = prev_eig
+            .as_ref()
+            .map_or(f64::INFINITY, |p| (eig_p.solution.keff - p.1).abs());
+        k_out = eig_p.solution.keff;
+        let flux_cur = eig_p.solution.flux;
+        last_pwr = cell_powers_from_flux(&op_p, &flux_cur, mesh.cell_volumes(), 3.0e9)?;
+        prev_eig = Some((flux_cur, k_out));
+        drop(op_p);
+        drop(xs_p);
+
+        let p_nodes = aggregate_sa_layer_powers(mesh, &last_pwr);
+        let core_th = th_model
+            .solve_steady(&p_nodes, bc)
+            .map_err(|e| format!("m9 picard core th: {e:?}"))?;
+        relax_sa_cell_temps_from_th(
+            mesh,
+            &core_th.t_eff,
+            &core_th.t_na,
+            bc.p_out,
+            omega,
+            (&mut te_cur, &mut tn_cur, &mut rn_cur),
+        )?;
+
+        let sub_sols: Vec<(usize, f64, SubchannelAssemblySolution)> = mox_sas
+            .par_iter()
+            .map(|&sa_idx| {
+                let (pin_pwrs, perr) = extract_cutout_mox_pin_powers(
+                    mesh,
+                    sa_idx,
+                    mox_graph.n_pins,
+                    &last_pwr,
+                    !het_xs,
+                )?;
+                let sol = solve_subchannel_assembly_steady(
+                    &mox_specs[&sa_idx],
+                    &pin_pwrs,
+                    core_th.mdot_ch[sa_idx].get(),
+                    668.15,
+                    2.0e5,
+                    sub_cfg,
+                )
+                .map_err(|e| format!("m9 picard subchannel SA {sa_idx}: {e:?}"))?;
+                if sol.energy_balance_rel_err >= 1.0e-12 {
+                    return Err(format!(
+                        "Tier 3 enthalpy balance error {:.3e} >= 1e-12",
+                        sol.energy_balance_rel_err
+                    ));
+                }
+                Ok((sa_idx, perr, sol))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+
+        let mut max_dtf = 0.0_f64;
+        let mut max_dtna = 0.0_f64;
+        for (sa_idx, perr, sol) in sub_sols {
+            max_pin_power_cons_err = max_pin_power_cons_err.max(perr);
+            max_th_energy_bal_err = max_th_energy_bal_err.max(sol.energy_balance_rel_err);
+            let (df, dna) = apply_cutout_subchannel_feedback(
+                mesh,
+                sa_idx,
+                &sol,
+                mox_graph,
+                omega,
+                (&mut te_cur, &mut tn_cur, &mut rn_cur),
+            )?;
+            max_dtf = max_dtf.max(df);
+            max_dtna = max_dtna.max(dna);
+            t3_mox_sols.insert(sa_idx, sol);
+        }
+        if iter > 0
+            && max_dtf < params.t_conv_tol_k
+            && max_dtna < 0.5 * params.t_conv_tol_k
+            && dk < 1.0e-7
+        {
+            break;
+        }
+    }
+    let final_flux = prev_eig
+        .map(|p| p.0)
+        .ok_or_else(|| "m9 picard loop ran 0 iters".to_owned())?;
+    Ok(CutoutPicardOut {
+        keff: k_out,
+        flux: final_flux,
+        cell_pwr: last_pwr,
+        picard_iters,
+        max_pin_power_cons_err,
+        max_th_energy_bal_err,
+        mox_sols: t3_mox_sols,
+    })
+}
+
+/// Writes per-cluster `m9_<cid>_ablation.csv` and returns CSV rows for `m9_ablation_summary.csv`.
+fn write_cluster_ablation_csv(
+    out_dir: &Path,
+    cid: &str,
+    points: &[AblationPoint],
+) -> Result<String, String> {
+    let mut csv = String::from(
+        "cluster_id,stage,description,keff,dk_vs_a0_pcm,t_fuel_max_k,dt_fuel_vs_a0_k,t_clad_in_max_k,t_na_out_max_k\n",
+    );
+    let mut body = String::new();
+    for p in points {
+        let _ = writeln!(
+            body,
+            "{cid},{},\"{}\",{:.7},{:.3},{:.3},{:.3},{:.3},{:.3}",
+            p.stage,
+            p.description,
+            p.keff,
+            p.dk_vs_a0_pcm,
+            p.t_fuel_max_k,
+            p.dt_fuel_vs_a0_k,
+            p.t_clad_in_max_k,
+            p.t_na_out_max_k,
+        );
+    }
+    csv.push_str(&body);
+    fs::write(out_dir.join(format!("m9_{cid}_ablation.csv")), csv)
+        .map_err(|e| format!("write ablation csv: {e}"))?;
+    Ok(body)
 }
 
 /// Shared bundle, geometry, `TH` model, and cluster metadata passed into Tier 1 reference builds.
@@ -1040,7 +1556,7 @@ fn solve_tier1_isothermal_power(
     h_mesh: &atome_mesh::HexZMesh,
     h_regs: &[usize],
     backend: &mut ComputeBackend,
-) -> Result<(f64, Vec<f64>), String> {
+) -> Result<(f64, FluxVec, Vec<f64>), String> {
     let ng = tctx.bundle.manifest().num_groups;
     let idel = tctx.bundle.manifest().delayed_group_count;
     let pattern =
@@ -1122,6 +1638,7 @@ fn solve_tier1_isothermal_power(
         cell_powers_from_flux(&op, &eig.solution.flux, h_mesh.cell_volumes(), 3.0e9)?;
     Ok((
         eig.solution.keff,
+        eig.solution.flux,
         aggregate_tier1_sa_layer_powers(n_hex, cph, nz, &cell_pwr),
     ))
 }
@@ -1143,7 +1660,7 @@ fn solve_tier1_cluster_reference(
         tctx.lut,
         (tctx.scp_ins, tctx.scp_ins, 0.0),
     )?;
-    let (k_tier1_iso, p_nodes) =
+    let (k_tier1_iso, t1_iso_flux, p_nodes) =
         solve_tier1_isothermal_power(tctx, &h_mesh, &h_regs, backend)?;
     let n_hex = tctx.map.assemblies.len();
     let nz = h_mesh.nz();
@@ -1224,6 +1741,7 @@ fn solve_tier1_cluster_reference(
     }
     Ok(Tier1ClusterRef {
         k_tier1_iso,
+        t1_iso_flux,
         p_sa_layers_w: p_nodes,
         t_eff_sa: th.t_eff.iter().map(|t| t.get()).collect(),
         t_na_sa: th.t_na.iter().map(|t| t.get()).collect(),
@@ -1268,13 +1786,17 @@ fn check_pin_coord_alignment(
     Ok(())
 }
 
-/// Extracts explicit `Mox271` pin powers `[W]` in `[p * nz + iz]` order for `sa_idx` and enforces
-/// `< 1e-13` relative pin-to-SA power conservation.
+/// Extracts explicit `Mox271` pin powers `[W]` in `[p * nz + iz]` order for `sa_idx`.
+/// When `redistribute_rim` is `false` (heterogeneous XS where rim cells are non-fissile),
+/// enforces `< 1e-13` relative pin-to-SA power conservation. When `true` (homogenized-XS
+/// ablations `A2`/`A2c` where rim cells also carry homogenized fuel), conservatively scales
+/// each layer's pin powers to match the full SA layer power.
 fn extract_cutout_mox_pin_powers(
     mesh: &PinCutoutHexZMesh,
     sa_idx: usize,
     n_pins: usize,
     cell_powers_w: &[f64],
+    redistribute_rim: bool,
 ) -> Result<(Vec<f64>, f64), String> {
     let nz = mesh.nz();
     let mut p_flat = vec![0.0_f64; n_pins * nz];
@@ -1284,15 +1806,25 @@ fn extract_cutout_mox_pin_powers(
         let (s, e) = mesh
             .sa_cell_range_3d(iz, sa_idx)
             .map_err(|er| format!("sa_cell_range_3d: {er:?}"))?;
-        sum_sa += cell_powers_w[s..e].iter().sum::<f64>();
+        let layer_sa: f64 = cell_powers_w[s..e].iter().sum();
+        let mut layer_pins = 0.0_f64;
         for p in 0..n_pins {
             let c3 = mesh
                 .pin_cell_3d(iz, sa_idx, p)
                 .map_err(|er| format!("pin_cell_3d: {er:?}"))?;
             let pw = cell_powers_w[c3];
             p_flat[p * nz + iz] = pw;
-            sum_pins += pw;
+            layer_pins += pw;
         }
+        if redistribute_rim && layer_pins > 0.0 {
+            let scale = layer_sa / layer_pins;
+            for p in 0..n_pins {
+                p_flat[p * nz + iz] *= scale;
+            }
+            layer_pins = (0..n_pins).map(|p| p_flat[p * nz + iz]).sum();
+        }
+        sum_sa += layer_sa;
+        sum_pins += layer_pins;
     }
     let rel_err = if sum_sa > 1.0 {
         (sum_pins - sum_sa).abs() / sum_sa
@@ -2030,6 +2562,172 @@ fn run_m9_cluster(
     let mut t3_mox_sols: HashMap<usize, SubchannelAssemblySolution> =
         HashMap::with_capacity(cluster_sas.len());
 
+    let bc = atome_data::CoreBoundaryInputs {
+        t_in: vec![Kelvin::new(668.15); setup.map.assemblies.len()],
+        mdot_core: KgPerS::new(16_400.0),
+        p_out: Pascal::new(2.0e5),
+        z_cr: vec![0.0; 2],
+    };
+    let mut sub_cfg = SubchannelConfig::default();
+    sub_cfg.pin_cfg.check_melt = false;
+    let mox_specs: HashMap<usize, SubchannelAssemblySpec> = cluster_sas
+        .iter()
+        .filter_map(|&(sa_idx, kind)| {
+            if kind != CutoutKind::Mox271 {
+                return None;
+            }
+            let sa = &setup.map.assemblies[sa_idx];
+            Some((
+                sa_idx,
+                build_mox_subchannel_spec(
+                    sa.zone,
+                    sa.orifice_zone,
+                    mox_graph.clone(),
+                    dz_m.clone(),
+                    pin_mesh.clone(),
+                ),
+            ))
+        })
+        .collect();
+
+    // Build reusable Tier 1 mesh/pattern for A1 (coupled Tier 1 + Tier 2a) and optional UQ.
+    let (h_mesh, _, h_regs) = build_spx_hex_z_mesh(
+        &setup.map,
+        HexSubdivision::Tri(1),
+        nz_segs,
+        ng,
+        lut,
+        (opts.scp_ins, opts.scp_ins, 0.0),
+    )?;
+    let h_pattern =
+        MeshSparsityPattern::build(&h_mesh).map_err(|e| format!("t1 pat: {e:?}"))?;
+    let t1_cmfd = CmfdConfig {
+        spatial_block: h_mesh.base_2d().cells_per_hex(),
+        ..CmfdConfig::default()
+    };
+
+    // A0: Tier 1 isothermal + Tier 2a form-factor subchannel TH (baseline)
+    let (a0_tf, a0_tc, a0_tn) = max_mox_temps(&t1_ref.t2a_sols);
+    let mut ablation_pts = vec![AblationPoint {
+        stage: "A0",
+        description: "t1_iso_t2a (baseline)",
+        keff: t1_ref.k_tier1_iso,
+        t_fuel_max_k: a0_tf,
+        t_clad_in_max_k: a0_tc,
+        t_na_out_max_k: a0_tn,
+        dt_fuel_vs_a0_k: 0.0,
+        dk_vs_a0_pcm: 0.0,
+    }];
+
+    // A1: Tier 1 coupled hot-TH + Tier 2a form-factor subchannel TH
+    let (k_t1_cpl, t1_cpl_flux, t1_cpl_p_nodes, t1_cpl_th) = solve_tier1_coupled_step(
+        &setup.bundle,
+        lut,
+        &h_mesh,
+        &h_regs,
+        &h_pattern,
+        &neut,
+        &t1_cmfd,
+        &params,
+        &th_model,
+        &bc,
+        (&t1_ref.t1_iso_flux, t1_ref.k_tier1_iso),
+        (&t1_ref.t_eff_sa, &t1_ref.t_na_sa, &t1_ref.rho_na_sa),
+        backend,
+    )?;
+    let a1_sols = evaluate_tier2a_mox_subchannels(
+        &setup.map,
+        &setup.bundle,
+        &t1_cpl_p_nodes,
+        &t1_cpl_th,
+        &cluster_sas,
+        &mox_graph,
+        &mox_specs,
+        &sub_cfg,
+        h_mesh.nz(),
+    )?;
+    let (a1_tf, a1_tc, a1_tn) = max_mox_temps(&a1_sols);
+    ablation_pts.push(AblationPoint {
+        stage: "A1",
+        description: "t1_coupled_t2a (+hot TH)",
+        keff: k_t1_cpl,
+        t_fuel_max_k: a1_tf,
+        t_clad_in_max_k: a1_tc,
+        t_na_out_max_k: a1_tn,
+        dt_fuel_vs_a0_k: a1_tf - a0_tf,
+        dk_vs_a0_pcm: (k_t1_cpl - t1_ref.k_tier1_iso) * 1.0e5,
+    });
+    backend.release_sp3_cache();
+
+    // A2: Tier 3 explicit Voronoi geometry, homogenized XS, isothermal + 1-pass subchannel TH
+    let (a2_sols, a2_perr, a2_bal) = evaluate_cutout_mox_subchannels(
+        &mesh,
+        &cluster_sas,
+        &mox_graph,
+        &mox_specs,
+        &th_model,
+        &bc,
+        &t3_hom_pwr,
+        &sub_cfg,
+        true,
+    )?;
+    max_pin_power_cons_err = max_pin_power_cons_err.max(a2_perr);
+    max_th_energy_bal_err = max_th_energy_bal_err.max(a2_bal);
+    let (a2_tf, a2_tc, a2_tn) = max_mox_temps(&a2_sols);
+    ablation_pts.push(AblationPoint {
+        stage: "A2",
+        description: "t3_hom_iso_th (+Voronoi geom)",
+        keff: eig_hom.solution.keff,
+        t_fuel_max_k: a2_tf,
+        t_clad_in_max_k: a2_tc,
+        t_na_out_max_k: a2_tn,
+        dt_fuel_vs_a0_k: a2_tf - a0_tf,
+        dk_vs_a0_pcm: (eig_hom.solution.keff - t1_ref.k_tier1_iso) * 1.0e5,
+    });
+
+    // A2c: Tier 3 explicit Voronoi geometry, homogenized XS + direct subchannel TH Picard
+    let a2c_out = run_cutout_picard_loop(
+        &setup.bundle,
+        lut,
+        &mesh,
+        regs_3d,
+        &pattern,
+        &partition,
+        &neut,
+        &cmfd_cfg,
+        &params,
+        false,
+        (&t1_ref.t_eff_sa, &t1_ref.t_na_sa, &t1_ref.rho_na_sa),
+        Some((&eig_hom.solution.flux, eig_hom.solution.keff)),
+        &th_model,
+        &bc,
+        &cluster_sas,
+        &mox_graph,
+        &mox_specs,
+        &sub_cfg,
+        backend,
+    )?;
+    max_pin_power_cons_err = max_pin_power_cons_err.max(a2c_out.max_pin_power_cons_err);
+    max_th_energy_bal_err = max_th_energy_bal_err.max(a2c_out.max_th_energy_bal_err);
+    let (a2c_tf, a2c_tc, a2c_tn) = max_mox_temps(&a2c_out.mox_sols);
+    ablation_pts.push(AblationPoint {
+        stage: "A2c",
+        description: "t3_hom_coupled_th (+geom & direct TH)",
+        keff: a2c_out.keff,
+        t_fuel_max_k: a2c_tf,
+        t_clad_in_max_k: a2c_tc,
+        t_na_out_max_k: a2c_tn,
+        dt_fuel_vs_a0_k: a2c_tf - a0_tf,
+        dk_vs_a0_pcm: (a2c_out.keff - t1_ref.k_tier1_iso) * 1.0e5,
+    });
+    let t3_hom_warm_flux = a2c_out.flux;
+    let t3_hom_warm_k = a2c_out.keff;
+    drop(a2c_out.cell_pwr);
+    drop(a2c_out.mox_sols);
+    backend.release_sp3_cache();
+
+    let mut t3_het_warm_k_opt: Option<f64> = None;
+
     if !opts.homogenized_cutout_xs {
         // Stage 3a: Heterogeneous Isothermal + Discrete Adjoint Parity
         let xs_het_iso = pack_cutout_macro_xs(
@@ -2048,9 +2746,6 @@ fn run_m9_cluster(
             &pattern,
         )
         .map_err(|e| format!("m9 het iso op: {e:?}"))?;
-        // Stage 3a verifies discrete adjoint parity `< 1e-5 pcm` (`1e-10` in k): enforce a matching
-        // solve tolerance even in `PrecisionTier::Fast` (`k_tol = 1e-8`) so both forward and
-        // adjoint converge well below the parity gate under strong 90%-enriched B4C SCP rods.
         let adj_check_tol = EigenTol {
             k_tol: params.tol.k_tol.min(1.0e-11),
             flux_tol: params.tol.flux_tol.min(1.0e-9),
@@ -2080,7 +2775,6 @@ fn run_m9_cluster(
             &partition,
         )?;
         adj_mismatch_pcm = (adj_het.solution.keff - k_tier3_het_iso).abs() * 1.0e5;
-        // Release the adjoint solution and isothermal XS field before entering coupled Picard solves.
         drop(adj_het);
         drop(xs_het_iso);
         if adj_mismatch_pcm >= 1.0e-5 {
@@ -2088,162 +2782,129 @@ fn run_m9_cluster(
                 "cluster {cid} adjoint parity mismatch {adj_mismatch_pcm:.3e} pcm >= 1e-5 pcm"
             ));
         }
-
-        // Stage 3b: Direct Pin-by-Pin Subchannel TH Picard Loop
-        let (mut te_cur, mut tn_cur, mut rn_cur) = fill_sa_cell_temps(
-            &mesh,
-            &t1_ref.t_eff_sa,
-            &t1_ref.t_na_sa,
-            &t1_ref.rho_na_sa,
-        );
-        let mut prev_eig = (eig_het_iso.solution.flux, k_tier3_het_iso);
-        let mut last_pwr =
-            cell_powers_from_flux(&op_het_iso, &prev_eig.0, mesh.cell_volumes(), 3.0e9)?;
-        // Drop the isothermal operator before assembling per-iteration coupled Picard operators.
+        let het_iso_pwr = cell_powers_from_flux(
+            &op_het_iso,
+            &eig_het_iso.solution.flux,
+            mesh.cell_volumes(),
+            3.0e9,
+        )?;
         drop(op_het_iso);
-        let bc = atome_data::CoreBoundaryInputs {
-            t_in: vec![Kelvin::new(668.15); setup.map.assemblies.len()],
-            mdot_core: KgPerS::new(16_400.0),
-            p_out: Pascal::new(2.0e5),
-            z_cr: vec![0.0; 2],
-        };
-        let mut sub_cfg = SubchannelConfig::default();
-        sub_cfg.pin_cfg.check_melt = false;
-        // Pre-build static per-MOX subchannel geometry specs once outside the Picard loop.
-        let mox_specs: HashMap<usize, SubchannelAssemblySpec> = cluster_sas
+
+        // A3: Tier 3 explicit Voronoi geometry + Het-XS, isothermal + 1-pass subchannel TH
+        let (a3_sols, a3_perr, a3_bal) = evaluate_cutout_mox_subchannels(
+            &mesh,
+            &cluster_sas,
+            &mox_graph,
+            &mox_specs,
+            &th_model,
+            &bc,
+            &het_iso_pwr,
+            &sub_cfg,
+            false,
+        )?;
+        max_pin_power_cons_err = max_pin_power_cons_err.max(a3_perr);
+        max_th_energy_bal_err = max_th_energy_bal_err.max(a3_bal);
+        let (a3_tf, a3_tc, a3_tn) = max_mox_temps(&a3_sols);
+        ablation_pts.push(AblationPoint {
+            stage: "A3",
+            description: "t3_het_iso_th (+Het XS)",
+            keff: k_tier3_het_iso,
+            t_fuel_max_k: a3_tf,
+            t_clad_in_max_k: a3_tc,
+            t_na_out_max_k: a3_tn,
+            dt_fuel_vs_a0_k: a3_tf - a0_tf,
+            dk_vs_a0_pcm: (k_tier3_het_iso - t1_ref.k_tier1_iso) * 1.0e5,
+        });
+        drop(het_iso_pwr);
+
+        // A4: Full Tier 3 Het-XS + direct pin-by-pin Subchannel TH Picard
+        let a4_out = run_cutout_picard_loop(
+            &setup.bundle,
+            lut,
+            &mesh,
+            regs_3d,
+            &pattern,
+            &partition,
+            &neut,
+            &cmfd_cfg,
+            &params,
+            true,
+            (&t1_ref.t_eff_sa, &t1_ref.t_na_sa, &t1_ref.rho_na_sa),
+            Some((&eig_het_iso.solution.flux, k_tier3_het_iso)),
+            &th_model,
+            &bc,
+            &cluster_sas,
+            &mox_graph,
+            &mox_specs,
+            &sub_cfg,
+            backend,
+        )?;
+        k_tier3_coupled = a4_out.keff;
+        picard_iters = a4_out.picard_iters;
+        max_pin_power_cons_err =
+            max_pin_power_cons_err.max(a4_out.max_pin_power_cons_err);
+        max_th_energy_bal_err = max_th_energy_bal_err.max(a4_out.max_th_energy_bal_err);
+        let (a4_tf, a4_tc, a4_tn) = max_mox_temps(&a4_out.mox_sols);
+        ablation_pts.push(AblationPoint {
+            stage: "A4",
+            description: "t3_het_coupled_th (+direct TH Picard)",
+            keff: k_tier3_coupled,
+            t_fuel_max_k: a4_tf,
+            t_clad_in_max_k: a4_tc,
+            t_na_out_max_k: a4_tn,
+            dt_fuel_vs_a0_k: a4_tf - a0_tf,
+            dk_vs_a0_pcm: (k_tier3_coupled - t1_ref.k_tier1_iso) * 1.0e5,
+        });
+        t3_het_warm_k_opt = Some(k_tier3_coupled);
+        t3_mox_sols = a4_out.mox_sols;
+        t3_final_flux_opt = Some(a4_out.flux);
+        t3_final_pwr_opt = Some(a4_out.cell_pwr);
+    }
+
+    let _ = write_cluster_ablation_csv(out_dir, cid, &ablation_pts)?;
+
+    // Optional resumable JEFF-3.3 + TH-closure UQ propagation through this cluster
+    if let Some(uq_rep) = opts.uq_replicas {
+        let t1_eff_cpl: Vec<f64> = t1_cpl_th.t_eff.iter().map(|t| t.get()).collect();
+        let t1_na_cpl: Vec<f64> = t1_cpl_th.t_na.iter().map(|t| t.get()).collect();
+        let t1_rho_cpl: Vec<f64> = t1_cpl_th
+            .t_na
             .iter()
-            .filter_map(|&(sa_idx, kind)| {
-                if kind != CutoutKind::Mox271 {
-                    return None;
-                }
-                let sa = &setup.map.assemblies[sa_idx];
-                Some((
-                    sa_idx,
-                    build_mox_subchannel_spec(
-                        sa.zone,
-                        sa.orifice_zone,
-                        mox_graph.clone(),
-                        dz_m.clone(),
-                        pin_mesh.clone(),
-                    ),
-                ))
-            })
+            .map(|t| SodiumFinkLeibowitz.density(*t, bc.p_out).unwrap_or(865.0))
             .collect();
-
-        for iter in 0..params.max_picard {
-            picard_iters = iter + 1;
-            let omega = if iter == 0 { 1.0 } else { 0.65 };
-            let xs_p = pack_cutout_macro_xs(
-                &setup.bundle,
-                lut,
-                &mesh,
-                regs_3d,
-                true,
-                (&te_cur, &tn_cur, &rn_cur),
-            )?;
-            let op_p = MultiGroupOperator::assemble_with_pattern(
-                neut.mode,
-                &mesh,
-                &xs_p,
-                neut.config.precond,
-                &pattern,
-            )
-            .map_err(|e| format!("m9 picard op: {e:?}"))?;
-            let eig_p = backend.solve_eigen_cmfd_partitioned(
-                &mesh,
-                &xs_p,
-                &op_p,
-                &neut.config,
-                &cmfd_cfg,
-                &params.tol,
-                Some((&prev_eig.0, prev_eig.1)),
-                &partition,
-            )?;
-            let dk = (eig_p.solution.keff - prev_eig.1).abs();
-            k_tier3_coupled = eig_p.solution.keff;
-            prev_eig = (eig_p.solution.flux, eig_p.solution.keff);
-            last_pwr =
-                cell_powers_from_flux(&op_p, &prev_eig.0, mesh.cell_volumes(), 3.0e9)?;
-            // Release full 3D SP3 operator & XS field before running core TH + parallel subchannels.
-            drop(op_p);
-            drop(xs_p);
-
-            let p_nodes = aggregate_sa_layer_powers(&mesh, &last_pwr);
-            let core_th = th_model
-                .solve_steady(&p_nodes, &bc)
-                .map_err(|e| format!("m9 picard core th: {e:?}"))?;
-            relax_sa_cell_temps_from_th(
-                &mesh,
-                &core_th.t_eff,
-                &core_th.t_na,
-                bc.p_out,
-                omega,
-                (&mut te_cur, &mut tn_cur, &mut rn_cur),
-            )?;
-
-            let mox_sas: Vec<usize> = cluster_sas
-                .iter()
-                .filter_map(|&(sa_idx, kind)| {
-                    (kind == CutoutKind::Mox271).then_some(sa_idx)
-                })
-                .collect();
-            let sub_sols: Vec<(usize, f64, SubchannelAssemblySolution)> = mox_sas
-                .par_iter()
-                .map(|&sa_idx| {
-                    let (pin_pwrs, perr) = extract_cutout_mox_pin_powers(
-                        &mesh,
-                        sa_idx,
-                        mox_graph.n_pins,
-                        &last_pwr,
-                    )?;
-                    let spec = &mox_specs[&sa_idx];
-                    let sol = solve_subchannel_assembly_steady(
-                        spec,
-                        &pin_pwrs,
-                        core_th.mdot_ch[sa_idx].get(),
-                        668.15,
-                        2.0e5,
-                        &sub_cfg,
-                    )
-                    .map_err(|e| format!("m9 picard subchannel SA {sa_idx}: {e:?}"))?;
-                    if sol.energy_balance_rel_err >= 1.0e-12 {
-                        return Err(format!(
-                            "Tier 3 enthalpy balance error {:.3e} >= 1e-12",
-                            sol.energy_balance_rel_err
-                        ));
-                    }
-                    Ok((sa_idx, perr, sol))
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-
-            let mut max_dtf = 0.0_f64;
-            let mut max_dtna = 0.0_f64;
-            for (sa_idx, perr, sol) in sub_sols {
-                max_pin_power_cons_err = max_pin_power_cons_err.max(perr);
-                max_th_energy_bal_err =
-                    max_th_energy_bal_err.max(sol.energy_balance_rel_err);
-                let (df, dna) = apply_cutout_subchannel_feedback(
-                    &mesh,
-                    sa_idx,
-                    &sol,
-                    &mox_graph,
-                    omega,
-                    (&mut te_cur, &mut tn_cur, &mut rn_cur),
-                )?;
-                max_dtf = max_dtf.max(df);
-                max_dtna = max_dtna.max(dna);
-                t3_mox_sols.insert(sa_idx, sol);
-            }
-            if iter > 0
-                && max_dtf < params.t_conv_tol_k
-                && max_dtna < 0.5 * params.t_conv_tol_k
-                && dk < 1.0e-7
-            {
-                break;
-            }
-        }
-        t3_final_flux_opt = Some(prev_eig.0);
-        t3_final_pwr_opt = Some(last_pwr);
+        let uq_ctx = crate::benchmarks::pin_cutout_uq::CutoutUqCtx {
+            cid,
+            base_bundle: &setup.bundle,
+            map: &setup.map,
+            lut,
+            params,
+            h_mesh: &h_mesh,
+            h_regs: &h_regs,
+            h_pattern: &h_pattern,
+            t1_warm_flux: &t1_cpl_flux,
+            t1_warm_k: k_t1_cpl,
+            t1_warm_t_eff: &t1_eff_cpl,
+            t1_warm_t_na: &t1_na_cpl,
+            t1_warm_rho_na: &t1_rho_cpl,
+            mesh: &mesh,
+            regs_3d,
+            pattern: &pattern,
+            partition: &partition,
+            cluster_sas: &cluster_sas,
+            mox_graph: &mox_graph,
+            mox_specs_base: &mox_specs,
+            dz_m: &dz_m,
+            pin_mesh: &pin_mesh,
+            th_model_base: &th_model,
+            t3_hom_warm: Some((&t3_hom_warm_flux, t3_hom_warm_k)),
+            t3_het_warm: t3_final_flux_opt.as_ref().zip(t3_het_warm_k_opt),
+            replicas: uq_rep,
+            seed: opts.uq_seed,
+            resume: opts.uq_resume,
+            full_ablation: opts.uq_full_ablation,
+            out_dir,
+        };
+        crate::benchmarks::pin_cutout_uq::run_cluster_uq(&uq_ctx, backend)?;
     }
 
     let t3_final_flux = t3_final_flux_opt.as_ref().unwrap_or(&eig_hom.solution.flux);
@@ -2452,6 +3113,22 @@ pub(crate) fn run_pin_cutout_bench_with_backend(
         wall_time_s: t_total.elapsed().as_secs_f64(),
     };
     write_m9_summary_csv(out_dir, &summary)?;
+    let mut ab_sum = String::from(
+        "cluster_id,stage,description,keff,dk_vs_a0_pcm,t_fuel_max_k,dt_fuel_vs_a0_k,t_clad_in_max_k,t_na_out_max_k\n",
+    );
+    for c in &summary.clusters {
+        let p = out_dir.join(format!("m9_{}_ablation.csv", c.cluster_id));
+        if let Ok(txt) = fs::read_to_string(p) {
+            for line in txt.lines().skip(1) {
+                if !line.trim().is_empty() {
+                    ab_sum.push_str(line);
+                    ab_sum.push('\n');
+                }
+            }
+        }
+    }
+    fs::write(out_dir.join("m9_ablation_summary.csv"), ab_sum)
+        .map_err(|e| format!("write m9_ablation_summary: {e}"))?;
     let dk_first = summary.clusters.first().map(|c| c.adjoint_mismatch_pcm);
     let perr_first = summary.clusters.first().map(|c| c.max_pin_power_cons_err);
     backend.write_stage_run_meta(
@@ -2484,7 +3161,7 @@ pub fn run_pin_cutout_bench(
 // - cli usage constants section                                                      - //
 
 /// Usage string printed on CLI argument errors for `atome-cli pin-cutout-bench`.
-const M9_USAGE: &str = "usage: atome-cli pin-cutout-bench <out_dir> [--cluster ring4-scp-7sa|outer-scp-dimep-7sa|both] [--precision fast|standard|fine|ultra|extreme] [--nz N] [--bg-subdiv hex1|tri1] [--scp-ins F] [--bundle <dir>] [--backend cpu|gpu] [--device N] [--ptx-cache <dir>] [--homogenized-cutout-xs]";
+const M9_USAGE: &str = "usage: atome-cli pin-cutout-bench <out_dir> [--cluster ring4-scp-7sa|outer-scp-dimep-7sa|both] [--precision fast|standard|fine|ultra|extreme] [--nz N] [--bg-subdiv hex1|tri1] [--scp-ins F] [--bundle <dir>] [--backend cpu|gpu] [--device N] [--ptx-cache <dir>] [--homogenized-cutout-xs] [--uq-replicas N] [--uq-seed S] [--uq-resume] [--uq-full-ablation]";
 
 // - cli dispatch section                                                             - //
 
@@ -2556,6 +3233,32 @@ fn parse_m9_args(
             }
             "--homogenized-cutout-xs" => {
                 opts.homogenized_cutout_xs = true;
+                k += 1;
+                continue;
+            }
+            "--uq-replicas" => {
+                let raw = val("--uq-replicas")?;
+                let n = raw
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid --uq-replicas '{raw}'"))?;
+                if n < 2 {
+                    return Err(format!(
+                        "pin-cutout-bench: --uq-replicas {n} must be >= 2"
+                    ));
+                }
+                opts.uq_replicas = Some(n);
+            }
+            "--uq-seed" => {
+                opts.uq_seed = crate::bepu::steady::parse_seed_u64(val("--uq-seed")?)
+                    .map_err(|e| format!("pin-cutout-bench: --uq-seed {e}"))?;
+            }
+            "--uq-resume" => {
+                opts.uq_resume = true;
+                k += 1;
+                continue;
+            }
+            "--uq-full-ablation" => {
+                opts.uq_full_ablation = true;
                 k += 1;
                 continue;
             }
@@ -2804,6 +3507,7 @@ mod tests {
             for suffix in [
                 "sa_comparison.csv",
                 "pin_parity.csv",
+                "ablation.csv",
                 "flux_map.svg",
                 "pin_power_map.svg",
                 "pin_residual_map.svg",
@@ -2812,12 +3516,71 @@ mod tests {
                 let p = dir.join(format!("m9_{}_{suffix}", c.cluster_id));
                 assert!(p.is_file(), "missing {}", p.display());
             }
+            // Verify exact telescoping ablation identities:
+            // (A2 - A0) + (A3 - A2) + (A4 - A3) == A4 - A0
+            // (A1 - A0) + (A2c - A1) + (A4 - A2c) == A4 - A0
+            let ab_txt =
+                fs::read_to_string(dir.join(format!("m9_{}_ablation.csv", c.cluster_id)))
+                    .expect("read ablation.csv");
+            let mut tf_by_stage = std::collections::HashMap::new();
+            for line in ab_txt.lines().skip(1) {
+                let cols: Vec<&str> = line.split(',').collect();
+                if cols.len() >= 6 {
+                    tf_by_stage
+                        .insert(cols[1].to_owned(), cols[5].parse::<f64>().unwrap());
+                }
+            }
+            let (a0, a1, a2, a2c, a3, a4) = (
+                tf_by_stage["A0"],
+                tf_by_stage["A1"],
+                tf_by_stage["A2"],
+                tf_by_stage["A2c"],
+                tf_by_stage["A3"],
+                tf_by_stage["A4"],
+            );
+            let lhs_iso = (a2 - a0) + (a3 - a2) + (a4 - a3);
+            let lhs_cpl = (a1 - a0) + (a2c - a1) + (a4 - a2c);
+            assert!((lhs_iso - (a4 - a0)).abs() < 1.0e-9);
+            assert!((lhs_cpl - (a4 - a0)).abs() < 1.0e-9);
         }
         assert!(dir.join("m9_summary.csv").is_file());
+        assert!(dir.join("m9_ablation_summary.csv").is_file());
         assert!(dir.join("run_meta.csv").is_file());
         let sum_csv =
             fs::read_to_string(dir.join("m9_summary.csv")).expect("read m9_summary");
         assert!(sum_csv.starts_with("cluster_id,cluster_label,"));
         fs::remove_dir_all(&dir).expect("cleanup m9_fast dir");
+    }
+
+    #[test]
+    fn m9_uq_replicas_and_resume_run_fast_on_cpu() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "atome_m9_uq_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let mut opts = PinCutoutOpts::from_precision(SimPrecision::fast());
+        opts.cluster = CutoutClusterSel::Ring4Scp7Sa;
+        opts.uq_replicas = Some(2);
+        opts.uq_seed = 0x5EED_0812;
+        opts.uq_full_ablation = true;
+        run_pin_cutout_bench_with_backend(&opts, &dir, &mut ComputeBackend::Cpu)
+            .expect("pin-cutout UQ initial run");
+        let rep_p = dir.join("m9_ring4_scp_7sa_uq_replicas.csv");
+        assert!(rep_p.is_file());
+        assert!(dir.join("m9_ring4_scp_7sa_uq_summary.csv").is_file());
+        assert!(dir.join("m9_ring4_scp_7sa_uq_report.txt").is_file());
+        let n_lines_1 = fs::read_to_string(&rep_p).unwrap().lines().count();
+        assert_eq!(n_lines_1, 3); // header + 2 replicas
+        // Re-run with --uq-resume: completed rows must be skipped without duplication.
+        opts.uq_resume = true;
+        run_pin_cutout_bench_with_backend(&opts, &dir, &mut ComputeBackend::Cpu)
+            .expect("pin-cutout UQ resume run");
+        let n_lines_2 = fs::read_to_string(&rep_p).unwrap().lines().count();
+        assert_eq!(n_lines_2, 3);
+        fs::remove_dir_all(&dir).expect("cleanup m9_uq dir");
     }
 }

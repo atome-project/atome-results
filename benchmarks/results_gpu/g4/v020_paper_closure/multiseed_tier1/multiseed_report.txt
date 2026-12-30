@@ -1,0 +1,21 @@
+ATOME Multi-Seed BEPU Stability Report
+======================================
+Seeds (5): 0x5EED0812 (1592592402), 0x5EED0813 (1592592403), 0x5EED0814 (1592592404), 0x5EED0815 (1592592405), 0x5EED0816 (1592592406)
+
+[k_hot] pooled=1.024696e0 +/- 8.5616e-3 | seed_mean=[1.023258e0, 1.026251e0] | 2s_lo=[1.001494e0, 1.006524e0] | 2s_hi=[1.043123e0, 1.048018e0]
+[t_fuel_peak_k] pooled=2.779268e3 +/- 7.8520e1 | seed_mean=[2.767801e3, 2.785978e3] | 2s_lo=[2.587799e3, 2.629977e3] | 2s_hi=[2.943642e3, 3.076563e3]
+[t_clad_inner_peak_k] pooled=9.017171e2 +/- 2.6412e0 | seed_mean=[9.013888e2, 9.022270e2] | 2s_lo=[8.930746e2, 8.969621e2] | 2s_hi=[9.071824e2, 9.089324e2]
+[t_na_out_max_k] pooled=8.803723e2 +/- 2.4967e0 | seed_mean=[8.800918e2, 8.807498e2] | 2s_lo=[8.724357e2, 8.757346e2] | 2s_hi=[8.849547e2, 8.873068e2]
+[min_boil_margin_k] pooled=3.557182e2 +/- 2.5534e0 | seed_mean=[3.553485e2, 3.559998e2] | 2s_lo=[3.485744e2, 3.510344e2] | 2s_hi=[3.604560e2, 3.637082e2]
+[peak_pin_w] pooled=4.156193e4 +/- 2.7551e2 | seed_mean=[4.152953e4, 4.162684e4] | 2s_lo=[4.073217e4, 4.092261e4] | 2s_hi=[4.204776e4, 4.236792e4]
+[melt_margin_k] pooled=2.440871e2 +/- 7.8520e1 | seed_mean=[2.373762e2, 2.555541e2] | 2s_lo=[-5.320839e1, 7.971244e1] | 2s_hi=[3.933773e2, 4.355555e2]
+
+Solidus crossings: 3/465 (0.65%), exact Clopper-Pearson 95% CI [0.13%, 1.87%], min_margin=-53.21 K, max_T_fuel=3076.56 K
+
+Spearman [k_hot] top-5 Jaccard=0.524 | top-10 Jaccard=0.503
+Spearman [t_fuel_peak_k] top-5 Jaccard=0.304 | top-10 Jaccard=0.185
+Spearman [t_clad_inner_peak_k] top-5 Jaccard=0.743 | top-10 Jaccard=0.441
+Spearman [t_na_out_max_k] top-5 Jaccard=0.671 | top-10 Jaccard=0.367
+Spearman [min_boil_margin_k] top-5 Jaccard=0.767 | top-10 Jaccard=0.375
+Spearman [peak_pin_w] top-5 Jaccard=0.733 | top-10 Jaccard=0.433
+Spearman [melt_margin_k] top-5 Jaccard=0.304 | top-10 Jaccard=0.185
