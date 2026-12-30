@@ -12,11 +12,13 @@
 #                       (auto-discovered on Drive or via --ncu-rep), or recapture
 #                       with `gpu_bench --mode counters --kernels spmv`.
 #   Part 2 (Phase 4):   Re-verify atome-nuclear live-GPU parity tests
-#                       (ATOME_REQUIRE_GPU=1), atome-th h_conv_scale tests, and
-#                       4-tool compute-sanitizer.
+#                       (ATOME_REQUIRE_GPU=1), atome-th h_conv_scale tests,
+#                       4-tool compute-sanitizer, and full atome-cuda GPU
+#                       microbench (gpu_bench --mode micro --kernels all).
 #   Part 3 (Phase 3):   Run atome-nuclear/scripts/mc_gpu_cert.sh (5-stage cert:
 #                       6/6 nvcc 0-spill, live parity + parity-gpu, 4-tool
-#                       sanitizer, Tier 1-3 decks, scaling & energy-sort ablation).
+#                       sanitizer, Tier 1-3 decks, mc_cuda_bench, scaling &
+#                       energy-sort ablation).
 #   Part 4 (Phase 2.3): Run atome-astro/scripts/gpu_silicon_cert.sh (5-stage cert:
 #                       10/10 nvcc 0-spill, live-GPU parity, 4-tool sanitizer,
 #                       11/11 oracles, gpu_microbench.sh).
@@ -27,11 +29,14 @@ set -euo pipefail
 DRY_RUN=0
 SKIP_4K=0
 SKIP_SANITIZE=0
+SKIP_MICRO=0
 SKIP_ASTRO=0
 SKIP_MC=0
 SKIP_NUCLEAR=0
 RERUN_NCU=0
 WITH_10M=0
+NO_TAR=0
+APPEND_SCORECARD=0
 NCU_REP=""
 MC_BUNDLE=""
 MC_OPENMC_XS=""
@@ -52,9 +57,12 @@ Options:
   --with-10m                        Include 10M histories/batch in Phase 3 scaling sweep
   --skip-4k                         Skip 4K frames in atome-astro gpu_microbench.sh
   --skip-sanitize                   Skip 4-tool compute-sanitizer in Parts 2, 3 & 4
+  --skip-micro                      Skip Phase 4 nuclear GPU microbench (gpu_bench --mode micro)
   --skip-nuclear                    Skip Parts 1 & 2 (Phase 4 nuclear checks)
   --skip-mc                         Skip Part 3 (Phase 3 continuous-MC cert)
   --skip-astro                      Skip Part 4 (Phase 2.3 astro cert)
+  --no-tar                          Skip final SHA256SUMS + tarball packing (for staged notebook runs)
+  --append-scorecard                Append rows if COMBINED_GPU_SCORECARD.md already exists
   --dry-run                         Validate paths & print planned commands without GPU
   -h, --help                        Show this help message
 EOF
@@ -71,9 +79,12 @@ while [[ $# -gt 0 ]]; do
     --with-10m) WITH_10M=1; shift ;;
     --skip-4k) SKIP_4K=1; shift ;;
     --skip-sanitize) SKIP_SANITIZE=1; shift ;;
+    --skip-micro) SKIP_MICRO=1; shift ;;
     --skip-nuclear) SKIP_NUCLEAR=1; shift ;;
     --skip-mc) SKIP_MC=1; shift ;;
     --skip-astro) SKIP_ASTRO=1; shift ;;
+    --no-tar) NO_TAR=1; shift ;;
+    --append-scorecard) APPEND_SCORECARD=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown flag '$1'" >&2; usage >&2; exit 2 ;;
@@ -102,9 +113,9 @@ fi
 
 # Auto-discover archived C0 ncu_counters.ncu-rep on Google Drive if unset.
 if [[ -z "${NCU_REP}" && "${RERUN_NCU}" -eq 0 ]]; then
-  DRIVE_BASE="/content/drive/MyDrive/atome/results/nuclear_g4_blackwell_v020"
+  DRIVE_BASE="/content/drive/MyDrive/atome/results"
   if [[ -d "${DRIVE_BASE}" ]]; then
-    FOUND_REP="$(find "${DRIVE_BASE}" -maxdepth 4 -name 'ncu_counters.ncu-rep' 2>/dev/null | head -n 1 || true)"
+    FOUND_REP="$(find "${DRIVE_BASE}" -maxdepth 6 -name 'ncu_counters.ncu-rep' 2>/dev/null | head -n 1 || true)"
     if [[ -n "${FOUND_REP}" ]]; then
       NCU_REP="${FOUND_REP}"
     fi
@@ -167,6 +178,11 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     else
       echo "           + compute-sanitizer SKIPPED (--skip-sanitize)"
     fi
+    if [[ "${SKIP_MICRO}" -eq 0 ]]; then
+      echo "           + GPU microbench (all kernels): ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode micro --kernels all --label phase4_micro"
+    else
+      echo "           + GPU microbench SKIPPED (--skip-micro)"
+    fi
   else
     echo "[Part 1-2/4] SKIPPED (--skip-nuclear)"
   fi
@@ -180,7 +196,11 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   else
     echo "[Part 4/4] SKIPPED (--skip-astro)"
   fi
-  echo "[Pack] Write ${OUT_DIR}/COMBINED_GPU_SCORECARD.md, SHA256SUMS, and tarball"
+  if [[ "${NO_TAR}" -eq 0 ]]; then
+    echo "[Pack] Write ${OUT_DIR}/COMBINED_GPU_SCORECARD.md, SHA256SUMS, and tarball"
+  else
+    echo "[Pack] SKIPPED (--no-tar); scorecard at ${OUT_DIR}/COMBINED_GPU_SCORECARD.md"
+  fi
   echo "=== DRY RUN OK ==="
   exit 0
 fi
@@ -198,7 +218,8 @@ DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head
 
 mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
 SCORECARD="${OUT_DIR}/COMBINED_GPU_SCORECARD.md"
-cat > "${SCORECARD}" <<EOF
+if [[ "${APPEND_SCORECARD}" -eq 0 || ! -f "${SCORECARD}" ]]; then
+  cat > "${SCORECARD}" <<EOF
 # Combined Phase 2.3 (Astro) + Phase 3 (Continuous-MC) + Phase 4 (Nuclear) GPU Scorecard
 
 - **Timestamp (UTC):** \`${STAMP}\`
@@ -208,6 +229,7 @@ cat > "${SCORECARD}" <<EOF
 | Part | Check | Status | Artifact |
 | :--- | :--- | :---: | :--- |
 EOF
+fi
 
 record_row() {
   local part="$1" check="$2" status="$3" art="$4"
@@ -250,6 +272,20 @@ if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
   else
     record_row "Phase 4" "atome-cuda 4-tool compute-sanitizer" "SKIP" "--skip-sanitize"
   fi
+
+  if [[ "${SKIP_MICRO}" -eq 0 ]]; then
+    bash "${NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+      --mode micro --kernels all --label phase4_micro \
+      2>&1 | tee "${OUT_DIR}/logs/part2_nuclear_microbench.log"
+    MICRO_SRC="${NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/phase4_micro"
+    if [[ -d "${MICRO_SRC}" ]]; then
+      mkdir -p "${OUT_DIR}/nuclear/microbench"
+      cp -r "${MICRO_SRC}/." "${OUT_DIR}/nuclear/microbench/"
+    fi
+    record_row "Phase 4" "atome-cuda GPU microbench (all kernels)" "PASS" "nuclear/microbench/gpu_micro_bench.csv"
+  else
+    record_row "Phase 4" "atome-cuda GPU microbench (all kernels)" "SKIP" "--skip-micro"
+  fi
 fi
 
 if [[ "${SKIP_MC}" -eq 0 ]]; then
@@ -264,6 +300,12 @@ if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
   bash "${ASTRO_DIR}/scripts/gpu_silicon_cert.sh" "${ASTRO_ARGS[@]}" \
     2>&1 | tee "${OUT_DIR}/logs/part4_astro_cert.log"
   record_row "Phase 2.3" "atome-astro 5-stage GPU silicon cert" "PASS" "astro/cert_summary.csv"
+fi
+
+if [[ "${NO_TAR}" -eq 1 ]]; then
+  cat "${SCORECARD}"
+  echo "=== STAGE COMPLETE (--no-tar): ${OUT_DIR} ==="
+  exit 0
 fi
 
 (
