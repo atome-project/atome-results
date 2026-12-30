@@ -1,0 +1,8 @@
+name,kernel,width,height,warmup,iters,min_ms,median_ms,mean_ms,p95_ms,thr_mrays_s,d2h_ms,d2h_gb_s,est_18k_s
+tde_stream,stars_tde_trace,1920,1080,3,10,17693.453,17695.769,17695.671,17697.951,0.1172,34.848,1.43,1933.63
+pulsar_sly4,stars_pulsar_trace,1920,1080,3,10,507.270,507.316,507.329,507.416,4.0874,34.817,1.43,55.43
+star_solar,stars_photosphere_trace,1920,1080,3,10,136.279,136.298,136.303,136.372,15.2137,26.674,1.87,14.89
+star_wolf_rayet,stars_photosphere_trace,1920,1080,3,10,790.875,791.019,792.441,795.017,2.6214,26.225,1.90,86.44
+type_ii_supernova,stars_supernova_trace,1920,1080,3,10,743.765,743.966,743.994,744.202,2.7872,25.689,1.94,81.29
+snia_w7,stars_supernova_trace,1920,1080,3,10,1113.055,1113.989,1114.071,1115.607,1.8614,25.902,1.92,121.73
+kilonova_gw170817,stars_supernova_trace,1920,1080,3,10,687.058,687.547,687.574,688.225,3.0159,26.233,1.90,75.13
