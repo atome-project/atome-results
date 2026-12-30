@@ -25,6 +25,7 @@ use std::process::ExitCode;
 use atome_kernel::cast::usize_to_f64;
 
 use crate::bepu::steady::OUTPUTS;
+use crate::error::{CliError, CliResult};
 
 // - constants section                                                                - //
 /// CLI usage string for `bepu-multiseed-report`.
@@ -309,20 +310,17 @@ fn mean_top_k_jaccard(per_seed_ranks: &[BTreeMap<String, f64>], k: usize) -> f64
 
 // - csv parsing section                                                              - //
 /// Parses `summary.csv` returning `(seed, output -> SeedOutputRow)`.
-fn parse_summary_csv(
-    path: &Path,
-) -> Result<(u64, BTreeMap<String, SeedOutputRow>), String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
+fn parse_summary_csv(path: &Path) -> CliResult<(u64, BTreeMap<String, SeedOutputRow>)> {
+    let text = fs::read_to_string(path)?;
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let hdr_line = lines
-        .next()
-        .ok_or_else(|| format!("empty summary '{}'", path.display()))?;
+    let hdr_line = lines.next().ok_or_else(|| {
+        CliError::Runtime(format!("empty summary '{}'", path.display()))
+    })?;
     let hdr: Vec<&str> = hdr_line.split(',').map(str::trim).collect();
     let col = |name: &str| {
-        hdr.iter()
-            .position(|&h| h == name)
-            .ok_or_else(|| format!("missing column '{name}' in '{}'", path.display()))
+        hdr.iter().position(|&h| h == name).ok_or_else(|| {
+            CliError::Runtime(format!("missing column '{name}' in '{}'", path.display()))
+        })
     };
     let c_out = col("output")?;
     let c_n = col("n_replicas")?;
@@ -349,7 +347,11 @@ fn parse_summary_csv(
         }
         let out_name = cols[c_out].to_owned();
         let seed_v = cols[c_seed].parse::<u64>().map_err(|e| {
-            format!("bad seed '{}' in '{}': {e}", cols[c_seed], path.display())
+            CliError::Runtime(format!(
+                "bad seed '{}' in '{}': {e}",
+                cols[c_seed],
+                path.display()
+            ))
         })?;
         seed_opt = Some(seed_opt.unwrap_or(seed_v));
         let pf = |idx: usize| {
@@ -379,7 +381,9 @@ fn parse_summary_csv(
             },
         );
     }
-    let seed = seed_opt.ok_or_else(|| format!("no data rows in '{}'", path.display()))?;
+    let seed = seed_opt.ok_or_else(|| {
+        CliError::Runtime(format!("no data rows in '{}'", path.display()))
+    })?;
     Ok((seed, map))
 }
 
@@ -387,13 +391,12 @@ fn parse_summary_csv(
 type ParsedReplicas = (Vec<f64>, Vec<f64>, BTreeMap<String, Vec<f64>>);
 
 /// Parses `replicas.csv` returning `(melt_margins, t_fuel_peaks, output -> values)`.
-fn parse_replicas_csv(path: &Path) -> Result<ParsedReplicas, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
+fn parse_replicas_csv(path: &Path) -> CliResult<ParsedReplicas> {
+    let text = fs::read_to_string(path)?;
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let hdr_line = lines
-        .next()
-        .ok_or_else(|| format!("empty replicas '{}'", path.display()))?;
+    let hdr_line = lines.next().ok_or_else(|| {
+        CliError::Runtime(format!("empty replicas '{}'", path.display()))
+    })?;
     let hdr: Vec<&str> = hdr_line.split(',').map(str::trim).collect();
     let out_cols: Vec<(usize, String)> = OUTPUTS
         .iter()
@@ -424,12 +427,11 @@ fn parse_replicas_csv(path: &Path) -> Result<ParsedReplicas, String> {
 }
 
 /// Discovers completed per-seed directories under `parent_dir`, sorted by seed.
-fn discover_seed_dirs(parent_dir: &Path) -> Result<Vec<SeedData>, String> {
-    let entries = fs::read_dir(parent_dir)
-        .map_err(|e| format!("read_dir '{}': {e}", parent_dir.display()))?;
+fn discover_seed_dirs(parent_dir: &Path) -> CliResult<Vec<SeedData>> {
+    let entries = fs::read_dir(parent_dir)?;
     let mut found = Vec::new();
     for ent in entries {
-        let path = ent.map_err(|e| format!("dir entry: {e}"))?.path();
+        let path = ent?.path();
         if !path.is_dir() {
             continue;
         }
@@ -462,10 +464,10 @@ fn discover_seed_dirs(parent_dir: &Path) -> Result<Vec<SeedData>, String> {
     }
     found.sort_by_key(|d| (d.seed, d.dir.clone()));
     if found.is_empty() {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "no completed seed_* directories with summary.csv + replicas.csv under '{}'",
             parent_dir.display()
-        ));
+        )));
     }
     Ok(found)
 }
@@ -482,10 +484,9 @@ fn discover_seed_dirs(parent_dir: &Path) -> Result<Vec<SeedData>, String> {
 pub(crate) fn run_multiseed_report(
     parent_dir: &Path,
     out_dir: &Path,
-) -> Result<MultiseedSummary, String> {
+) -> CliResult<MultiseedSummary> {
     let seeds = discover_seed_dirs(parent_dir)?;
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     let n_seeds = seeds.len();
 
     // 1. multiseed_stability.csv
@@ -535,8 +536,7 @@ pub(crate) fn run_multiseed_report(
             "[{out_name}] pooled={pm:.6e} +/- {ps:.4e} | seed_mean=[{m0:.6e}, {m2:.6e}] | 2s_lo=[{l20:.6e}, {l22:.6e}] | 2s_hi=[{h20:.6e}, {h22:.6e}]"
         );
     }
-    fs::write(out_dir.join("multiseed_stability.csv"), stab)
-        .map_err(|e| format!("write multiseed_stability.csv: {e}"))?;
+    fs::write(out_dir.join("multiseed_stability.csv"), stab)?;
 
     // 2. multiseed_crossings.csv
     let mut xcsv = String::from(
@@ -585,8 +585,7 @@ pub(crate) fn run_multiseed_report(
         xcsv,
         "POOLED,POOLED,{total_rep},{total_cross},{p_rate:.6},{cp_lower:.6},{cp_upper:.6},{pooled_min_mm:.3},{pooled_max_tf:.3},NA"
     );
-    fs::write(out_dir.join("multiseed_crossings.csv"), xcsv)
-        .map_err(|e| format!("write multiseed_crossings.csv: {e}"))?;
+    fs::write(out_dir.join("multiseed_crossings.csv"), xcsv)?;
     let _ = writeln!(
         rep_txt,
         "\nSolidus crossings: {total_cross}/{total_rep} ({:.2}%), exact Clopper-Pearson 95% CI [{:.2}%, {:.2}%], min_margin={pooled_min_mm:.2} K, max_T_fuel={pooled_max_tf:.2} K\n",
@@ -666,10 +665,8 @@ pub(crate) fn run_multiseed_report(
             "Spearman [{out_name}] top-5 Jaccard={j5:.3} | top-10 Jaccard={j10:.3}"
         );
     }
-    fs::write(out_dir.join("multiseed_spearman_stability.csv"), sp_csv)
-        .map_err(|e| format!("write multiseed_spearman_stability.csv: {e}"))?;
-    fs::write(out_dir.join("multiseed_report.txt"), rep_txt)
-        .map_err(|e| format!("write multiseed_report.txt: {e}"))?;
+    fs::write(out_dir.join("multiseed_spearman_stability.csv"), sp_csv)?;
+    fs::write(out_dir.join("multiseed_report.txt"), rep_txt)?;
 
     Ok(MultiseedSummary {
         n_seeds,
@@ -683,48 +680,45 @@ pub(crate) fn run_multiseed_report(
 // - cli dispatch section                                                             - //
 /// CLI entry point for `atome-cli bepu-multiseed-report <parent_dir> [--out <dir>]`.
 pub(crate) fn dispatch_multiseed_report(args: &[String]) -> ExitCode {
-    let Some(parent) = args.get(2) else {
-        eprintln!("{MULTISEED_USAGE}");
-        return ExitCode::from(2);
-    };
-    let parent_dir = PathBuf::from(parent);
-    let mut out_dir = parent_dir.clone();
-    let mut i = 3_usize;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--out" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("--out requires a value\n{MULTISEED_USAGE}");
-                    return ExitCode::from(2);
-                };
-                out_dir = PathBuf::from(v);
-                i += 2;
+    let res: CliResult<()> = (|| {
+        let Some(parent) = args.get(2) else {
+            return Err(CliError::Usage(MULTISEED_USAGE.to_owned()));
+        };
+        let parent_dir = PathBuf::from(parent);
+        let mut out_dir = parent_dir.clone();
+        let mut i = 3_usize;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--out" => {
+                    let Some(v) = args.get(i + 1) else {
+                        return Err(CliError::Usage(format!(
+                            "--out requires a value\n{MULTISEED_USAGE}"
+                        )));
+                    };
+                    out_dir = PathBuf::from(v);
+                    i += 2;
+                }
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "unknown option '{other}'\n{MULTISEED_USAGE}"
+                    )));
+                }
             }
-            other => {
-                eprintln!("unknown option '{other}'\n{MULTISEED_USAGE}");
-                return ExitCode::from(2);
-            }
         }
-    }
-    match run_multiseed_report(&parent_dir, &out_dir) {
-        Ok(s) => {
-            println!(
-                "bepu-multiseed-report OK: {} seeds, {} total replicas, crossings={}/{} (CP95 [{:.4}, {:.4}]) -> {}",
-                s.n_seeds,
-                s.total_replicas,
-                s.total_crossings,
-                s.total_replicas,
-                s.cp_lower,
-                s.cp_upper,
-                out_dir.display()
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("bepu-multiseed-report error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        let s = run_multiseed_report(&parent_dir, &out_dir)?;
+        println!(
+            "bepu-multiseed-report OK: {} seeds, {} total replicas, crossings={}/{} (CP95 [{:.4}, {:.4}]) -> {}",
+            s.n_seeds,
+            s.total_replicas,
+            s.total_crossings,
+            s.total_replicas,
+            s.cp_lower,
+            s.cp_upper,
+            out_dir.display()
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("bepu-multiseed-report", res)
 }
 
 // ------------------------------------------------------------------------------------ //

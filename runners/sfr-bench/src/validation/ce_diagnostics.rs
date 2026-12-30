@@ -36,6 +36,7 @@ use crate::benchmarks::cpu_drivers::SolverTolTier;
 use crate::benchmarks::spx_core::{
     SpxSolveCtx, build_spx_hex_z_mesh, pack_spx_macro_xs_opts, spx_regions_3d,
 };
+use crate::error::{CliError, CliResult};
 
 // - structures section                                                               - //
 pub(super) struct DiagCtx<'a> {
@@ -162,9 +163,9 @@ pub(super) fn solve_fvm_mode(
     tier: SolverTolTier,
     n_hex: usize,
     guess: Option<(&FluxVec, f64)>,
-) -> Result<(f64, Vec<f64>, f64, Vec<f64>), String> {
-    let pattern =
-        MeshSparsityPattern::build(mesh).map_err(|e| format!("fvm pattern: {e:?}"))?;
+) -> CliResult<(f64, Vec<f64>, f64, Vec<f64>)> {
+    let pattern = MeshSparsityPattern::build(mesh)
+        .map_err(|e| CliError::Runtime(format!("fvm pattern: {e:?}")))?;
     let op = MultiGroupOperator::assemble_with_pattern(
         mode,
         mesh,
@@ -172,7 +173,7 @@ pub(super) fn solve_fvm_mode(
         PrecondKind::Ic0,
         &pattern,
     )
-    .map_err(|e| format!("fvm assemble: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("fvm assemble: {e:?}")))?;
     let cfg = EigenConfig {
         allow_upscatter: true,
         ..Default::default()
@@ -182,7 +183,7 @@ pub(super) fn solve_fvm_mode(
     let t0 = Instant::now();
     let sol = neut
         .solve_eigenvalue_with_guess(&op, &tier.eigen_tol(), valid_guess)
-        .map_err(|e| format!("fvm solve: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("fvm solve: {e:?}")))?;
     let secs = t0.elapsed().as_secs_f64();
     let ng = xs.n_groups;
     let vols = mesh.cell_volumes();
@@ -193,7 +194,7 @@ pub(super) fn solve_fvm_mode(
         for (sa_idx, slot) in sa.iter_mut().enumerate() {
             for sub in 0..cph {
                 let c = prism_cell_index(iz, sa_idx, sub, n_hex, cph)
-                    .ok_or_else(|| "fvm cell overflow".to_string())?;
+                    .ok_or_else(|| CliError::Runtime("fvm cell overflow".to_string()))?;
                 let p: f64 = (0..ng)
                     .map(|g| {
                         let phi = op.scalar_flux_at(&sol.flux.0, g, c);
@@ -214,7 +215,7 @@ pub(super) fn format_power_and_rings(
     map: &CoreMap,
     atome_sa: &[f64],
     openmc_sa: &[f64],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let cmp = compare_mox_sa_powers(map, atome_sa, openmc_sa)?;
     let (mut sum, mut n) = (0.0_f64, 0_usize);
     let mut ring_sum = [0.0_f64; 16];
@@ -320,7 +321,7 @@ fn diag_d1_p1_legendre(ctx: &DiagCtx<'_>, rep: &mut String) {
     clippy::too_many_lines,
     reason = "runs the 7-case D2 solver mode and mesh comparison sweep"
 )]
-fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), String> {
+fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()> {
     let ng = ctx.bundle.manifest().num_groups;
     let n_hex = ctx.map.assemblies.len();
     let k_omc = ctx.sp_sa.k_combined;
@@ -443,7 +444,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
     // 6. NEM SP3 Tri(1) with DirichletZero external BCs
     if !ctx.map.sector_120 {
         let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(ctx.opts.nz)
-            .ok_or_else(|| format!("invalid nz {}", ctx.opts.nz))?;
+            .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", ctx.opts.nz)))?;
         let coords: Vec<AxialCoord> = ctx
             .map
             .assemblies
@@ -473,7 +474,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
             None,
             BoundaryCond::DirichletZero,
         )
-        .map_err(|e| format!("dz Hex2dMesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("dz Hex2dMesh: {e:?}")))?;
         let (z_edges, _) = build_superphenix_axial_z_edges(
             nz_segs.0, nz_segs.1, nz_segs.2, nz_segs.3, nz_segs.4,
         );
@@ -483,7 +484,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
             Some(ctx.regs.to_vec()),
             BoundaryCond::DirichletZero,
         )
-        .map_err(|e| format!("dz HexZMesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("dz HexZMesh: {e:?}")))?;
         let (run_dz, _) = solve_nem_mode(
             &mesh_dz,
             ctx.xs_ce,
@@ -518,7 +519,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
 
     // 7b. Hex1 x 18L suite (NEM SP3/P1 + FVM SP3/P1)
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(ctx.opts.nz)
-        .ok_or_else(|| format!("invalid nz {}", ctx.opts.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", ctx.opts.nz)))?;
     let (mesh_h1, ax_h1, _) = build_spx_hex_z_mesh(
         ctx.map,
         HexSubdivision::Hex1,
@@ -528,8 +529,8 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
         (0.0, 0.0, 0.0),
     )?;
     let regs_h1 = spx_regions_3d(ctx.map, &mesh_h1, &ax_h1, ctx.lut, (0.0, 0.0, 0.0))?;
-    let pat_h1 =
-        MeshSparsityPattern::build(&mesh_h1).map_err(|e| format!("h1 pat: {e:?}"))?;
+    let pat_h1 = MeshSparsityPattern::build(&mesh_h1)
+        .map_err(|e| CliError::Runtime(format!("h1 pat: {e:?}")))?;
     let neut_h1 =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol_h1 = ctx.opts.tol.eigen_tol();
@@ -545,7 +546,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), Stri
     let n_cols_h1 = n_hex * mesh_h1.nz();
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(ctx.opts.t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
     let xs_bundle_h1 = pack_spx_macro_xs_opts(
         &sctx_h1,
         &regs_h1,
@@ -812,7 +813,7 @@ fn overwrite_region_groups(
     target_r: usize,
     g_range: std::ops::Range<usize>,
     copy_chi: bool,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let ng = dst.n_groups;
     let mut out =
         MacroXsField::with_capacity(dst.n_states(), dst.n_cells, ng, dst.delayed_groups);
@@ -823,8 +824,9 @@ fn overwrite_region_groups(
         let src_opt = (r == target_r).then(|| src.state_of_cell(c));
         let key = (dst_s, src_opt);
         if let Some(&new_s) = state_map.get(&key) {
-            out.push_cell_state(new_s)
-                .map_err(|e| format!("overwrite_region_groups push_cell_state: {e}"))?;
+            out.push_cell_state(new_s).map_err(|e| {
+                CliError::Runtime(format!("overwrite_region_groups push_cell_state: {e}"))
+            })?;
             continue;
         }
         let mut st = dst.extract_state(dst_s);
@@ -856,9 +858,9 @@ fn overwrite_region_groups(
             }
             st.sig_s0 = std::sync::Arc::new(dense_to_csr(&s0_dense, ng)?);
         }
-        let new_s = out
-            .push_state_and_cell(&st)
-            .map_err(|e| format!("overwrite_region_groups push_state: {e}"))?;
+        let new_s = out.push_state_and_cell(&st).map_err(|e| {
+            CliError::Runtime(format!("overwrite_region_groups push_state: {e}"))
+        })?;
         state_map.insert(key, new_s);
     }
     *dst = out;
@@ -869,11 +871,11 @@ fn overwrite_region_groups(
     clippy::too_many_lines,
     reason = "computes ic_mox group-band attribution and 0D vs 3D CE spectrum comparison"
 )]
-fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), String> {
+fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()> {
     let ng = ctx.bundle.manifest().num_groups;
     let n_hex = ctx.map.assemblies.len();
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(ctx.opts.nz)
-        .ok_or_else(|| format!("invalid nz {}", ctx.opts.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", ctx.opts.nz)))?;
     let (mesh_h1, ax_h1, _) = build_spx_hex_z_mesh(
         ctx.map,
         HexSubdivision::Hex1,
@@ -883,8 +885,8 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
         (0.0, 0.0, 0.0),
     )?;
     let regs_h1 = spx_regions_3d(ctx.map, &mesh_h1, &ax_h1, ctx.lut, (0.0, 0.0, 0.0))?;
-    let pat_h1 =
-        MeshSparsityPattern::build(&mesh_h1).map_err(|e| format!("h1 pat: {e:?}"))?;
+    let pat_h1 = MeshSparsityPattern::build(&mesh_h1)
+        .map_err(|e| CliError::Runtime(format!("h1 pat: {e:?}")))?;
     let neut_h1 =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol_h1 = ctx.opts.tol.eigen_tol();
@@ -900,7 +902,7 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
     let n_cols_h1 = n_hex * mesh_h1.nz();
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(ctx.opts.t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
     let xs_bundle_h1 = pack_spx_macro_xs_opts(
         &sctx_h1,
         &regs_h1,
@@ -983,7 +985,7 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
     let c0_ic = regs_h1
         .iter()
         .position(|&r| r == r_ic)
-        .ok_or_else(|| "no ic_mox cell in Hex1".to_string())?;
+        .ok_or_else(|| CliError::Runtime("no ic_mox cell in Hex1".to_string()))?;
     let rx = &ctx.ce[&r_ic];
     let sig_t = xs_ce_h1.cell_sig_t(c0_ic);
     let d0 = xs_ce_h1.cell_d0(c0_ic);
@@ -1064,7 +1066,7 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> Result<(), St
     Ok(())
 }
 
-pub(super) fn run_solver_diagnostics(ctx: &DiagCtx<'_>) -> Result<(), String> {
+pub(super) fn run_solver_diagnostics(ctx: &DiagCtx<'_>) -> CliResult<()> {
     let mut rep = format!(
         "ATOME Solver & Data Diagnostics [preset={}] (OpenMC k={:.6}+/-{:.1}pcm, bundle k={:.6}, CE NEM k={:.6})\n",
         ctx.preset.as_str(),
@@ -1078,13 +1080,15 @@ pub(super) fn run_solver_diagnostics(ctx: &DiagCtx<'_>) -> Result<(), String> {
     diag_d3_region_balance(ctx, &mut rep);
     diag_d4_ic_mox_spectrum(ctx, &mut rep)?;
 
-    fs::create_dir_all(ctx.out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", ctx.out_dir.display()))?;
+    fs::create_dir_all(ctx.out_dir).map_err(|e| {
+        CliError::Runtime(format!("mkdir '{}': {e}", ctx.out_dir.display()))
+    })?;
     let diag_path = ctx
         .out_dir
         .join(format!("solver_diag_{}.txt", ctx.preset.as_str()));
-    fs::write(&diag_path, &rep)
-        .map_err(|e| format!("write '{}': {e}", diag_path.display()))?;
+    fs::write(&diag_path, &rep).map_err(|e| {
+        CliError::Runtime(format!("write '{}': {e}", diag_path.display()))
+    })?;
     println!("{rep}");
     println!("solver diagnostics -> {}", diag_path.display());
     Ok(())

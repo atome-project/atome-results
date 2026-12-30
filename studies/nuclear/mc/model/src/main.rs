@@ -12,6 +12,7 @@ use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+use std::process::ExitCode;
 
 use atome_continuous_mc::data::schema::{
     DOPPLER_MIN_K, ReactionChannel, TemperatureTable,
@@ -39,6 +40,9 @@ use atome_continuous_mc::transport::tally::{EstimatorKind, TallyRequest};
 use atome_continuous_mc::transport::woodcock::{MultiRegionTotalXs, RegionMap};
 use atome_mc_kernel::estimator::TallyId;
 use atome_mc_kernel::geometry::{Direction, Geometry, Point};
+use atome_study_cli::{
+    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
+};
 use sha2::{Digest as _, Sha256};
 
 // - structures section                                                               - //
@@ -98,11 +102,14 @@ fn f64_ulp_diff(a: f64, b: f64) -> u64 {
     ord(a).abs_diff(ord(b))
 }
 
-fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
+fn verify_slab_event_parity(dir: &Direction) -> StudyResult<Vec<ParityRow>> {
     let ctx = TransportContext {
-        geometry: Geometry::slab_x(toy::TOY_SLAB_THICKNESS).map_err(|e| e.to_string())?,
+        geometry: Geometry::slab_x(toy::TOY_SLAB_THICKNESS)
+            .map_err(|e| StudyError::Runtime(e.to_string()))?,
         materials: vec![toy::slab_material()],
-        tables: vec![toy::absorber_table().map_err(|e| e.to_string())?],
+        tables: vec![
+            toy::absorber_table().map_err(|e| StudyError::Runtime(e.to_string()))?,
+        ],
         source: SourceDist::Beam {
             position: Point::new(1.0e-6, 0.0, 0.0),
             direction: dir.clone(),
@@ -135,7 +142,7 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
     ];
     let (cpu_ref, _) = CanonicalCpuReference
         .run_fixed_source(&ctx, &tallies)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let mut eng_s = EventEngine::new();
     let ev_stable = eng_s
         .run_fixed_source_with_options(
@@ -146,7 +153,7 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
                 cta_schedule: None,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let mut eng_e = EventEngine::new();
     let ev_energy = eng_e
         .run_fixed_source_with_options(
@@ -157,7 +164,7 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
                 cta_schedule: None,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let p_cfg = ParityConfig {
         seed: ctx.config.seed,
         histories: cpu_ref.histories,
@@ -168,7 +175,7 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
             &mut |_| Ok(ev_stable.clone()),
             &p_cfg,
         )
-        .map_err(|e| e.to_string())?
+        .map_err(|e| StudyError::Runtime(e.to_string()))?
         .passed();
     let ok_e = BitwiseParityHarness
         .compare(
@@ -176,7 +183,7 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
             &mut |_| Ok(ev_energy.clone()),
             &p_cfg,
         )
-        .map_err(|e| e.to_string())?
+        .map_err(|e| StudyError::Runtime(e.to_string()))?
         .passed();
     let mut ulp_s = f64_ulp_diff(cpu_ref.leakage_fraction, ev_stable.leakage_fraction);
     let mut ulp_e = f64_ulp_diff(cpu_ref.leakage_fraction, ev_energy.leakage_fraction);
@@ -206,10 +213,10 @@ fn verify_slab_event_parity(dir: &Direction) -> Result<Vec<ParityRow>, String> {
     ])
 }
 
-fn verify_woodcock_parity(dir: Direction) -> Result<ParityRow, String> {
-    let (d_geo, d_reg) =
-        RegionMap::slab_x_regions(&[0.0, 20.0, 50.0]).map_err(|e| e.to_string())?;
-    let mk_tbl = |st: f64, sc: f64| -> Result<TemperatureTable, String> {
+fn verify_woodcock_parity(dir: Direction) -> StudyResult<ParityRow> {
+    let (d_geo, d_reg) = RegionMap::slab_x_regions(&[0.0, 20.0, 50.0])
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let mk_tbl = |st: f64, sc: f64| -> StudyResult<TemperatureTable> {
         TemperatureTable::new(
             DOPPLER_MIN_K,
             vec![1.0e5, toy::TOY_SOURCE_ENERGY, 1.0e7],
@@ -232,7 +239,7 @@ fn verify_woodcock_parity(dir: Direction) -> Result<ParityRow, String> {
             ],
             vec![],
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| StudyError::Runtime(e.to_string()))
     };
     let d_ctx = TransportContext {
         geometry: d_geo,
@@ -260,13 +267,17 @@ fn verify_woodcock_parity(dir: Direction) -> Result<ParityRow, String> {
         },
     };
     let mut analog = CpuTransport::new().with_regions(d_reg.clone());
-    let a_sum = analog.run_fixed_source(&d_ctx).map_err(|e| e.to_string())?;
+    let a_sum = analog
+        .run_fixed_source(&d_ctx)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let txs = MultiRegionTotalXs::from_context(&d_ctx, Some(&d_reg));
-    let maj = txs.majorant_over_tables().map_err(|e| e.to_string())?;
+    let maj = txs
+        .majorant_over_tables()
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let mut delta = CpuTransport::new().with_regions(d_reg.clone());
     let d_sum = delta
         .run_delta_fixed_source(&d_ctx, &maj, &txs)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let delta_ok = (a_sum.leakage_fraction - d_sum.leakage_fraction).abs() < 0.05;
     Ok(ParityRow {
         case_name: "slab_2reg_woodcock_vs_analog",
@@ -278,20 +289,22 @@ fn verify_woodcock_parity(dir: Direction) -> Result<ParityRow, String> {
     })
 }
 
-fn verify_cpu_event_parity() -> Result<Vec<ParityRow>, String> {
-    let dir = Direction::new(1.0, 0.0, 0.0).map_err(|e| e.to_string())?;
+fn verify_cpu_event_parity() -> StudyResult<Vec<ParityRow>> {
+    let dir =
+        Direction::new(1.0, 0.0, 0.0).map_err(|e| StudyError::Runtime(e.to_string()))?;
     let mut rows = verify_slab_event_parity(&dir)?;
     rows.push(verify_woodcock_parity(dir)?);
     Ok(rows)
 }
 
-fn verify_tier1() -> Result<Vec<Tier1Row>, String> {
+fn verify_tier1() -> StudyResult<Vec<Tier1Row>> {
     let mut rows = Vec::new();
     for spec in tier1_specs() {
         if spec.id == "icbep-zppr" {
             continue;
         }
-        let model = build_tier1_sphere_model(spec.id, 64, 1)?;
+        let model = build_tier1_sphere_model(spec.id, 64, 1)
+            .map_err(|e| StudyError::Runtime(e.to_string()))?;
         let loc_ok = model
             .transport
             .geometry
@@ -315,13 +328,14 @@ fn verify_tier1() -> Result<Vec<Tier1Row>, String> {
     Ok(rows)
 }
 
-fn verify_tier2() -> Result<Vec<Tier2Row>, String> {
+fn verify_tier2() -> StudyResult<Vec<Tier2Row>> {
     let csv_path = Path::new("benchmarks/results_vps_openmc_spx/summary.csv");
     let vps_text = fs::read_to_string(csv_path)
-        .map_err(|e| format!("read {}: {e}", csv_path.display()))?;
+        .map_err(|e| StudyError::io(format!("read {}", csv_path.display()), e))?;
     let mut rows = Vec::new();
     for spec in tier2_spx_specs() {
-        let model = build_tier2_spx_model(spec.id, 64, 7)?;
+        let model = build_tier2_spx_model(spec.id, 64, 7)
+            .map_err(|e| StudyError::Runtime(e.to_string()))?;
         let loc_ok = model
             .macro_regions
             .locate(&model.transport.geometry, &Point::new(50.0, 0.0, 0.0))
@@ -358,10 +372,11 @@ fn verify_tier2() -> Result<Vec<Tier2Row>, String> {
     Ok(rows)
 }
 
-fn verify_tier3() -> Result<Vec<Tier3Row>, String> {
+fn verify_tier3() -> StudyResult<Vec<Tier3Row>> {
     let mut rows = Vec::new();
     for spec in tier3_fusion_specs() {
-        let model = build_tier3_fusion_model(spec.id, 64, 19)?;
+        let model = build_tier3_fusion_model(spec.id, 64, 19)
+            .map_err(|e| StudyError::Runtime(e.to_string()))?;
         let loc_ok = model
             .regions
             .locate(&model.transport.geometry, &Point::new(230.0, 0.0, 0.0))
@@ -375,14 +390,18 @@ fn verify_tier3() -> Result<Vec<Tier3Row>, String> {
         let mut heat = NuclearHeatingTally::new();
         for _ in 0..59 {
             tbr.score_track_length(1.0, 14.0, s6, s7)
-                .map_err(|e| e.to_string())?;
-            tbr.finish_batch(1).map_err(|e| e.to_string())?;
+                .map_err(|e| StudyError::Runtime(e.to_string()))?;
+            tbr.finish_batch(1)
+                .map_err(|e| StudyError::Runtime(e.to_string()))?;
             heat.score_track_length(1.0, 1.0, kerma)
-                .map_err(|e| e.to_string())?;
-            heat.finish_batch(1).map_err(|e| e.to_string())?;
+                .map_err(|e| StudyError::Runtime(e.to_string()))?;
+            heat.finish_batch(1)
+                .map_err(|e| StudyError::Runtime(e.to_string()))?;
         }
         let ts = tbr.summarize();
-        let hs = heat.summarize(1.0e20, 1.0e7).map_err(|e| e.to_string())?;
+        let hs = heat
+            .summarize(1.0e20, 1.0e7)
+            .map_err(|e| StudyError::Runtime(e.to_string()))?;
         let expected_mw = kerma * EV_TO_JOULES * 1.0e20 * 1.0e-6;
         let si_ok = (hs.megawatts_total - expected_mw).abs() < 1.0e-6
             && (spec.source_energy_ev - DT_FUSION_ENERGY_EV).abs() < 1.0e-3;
@@ -400,10 +419,11 @@ fn verify_tier3() -> Result<Vec<Tier3Row>, String> {
 
 // - emitter section                                                                  - //
 
-fn write_sha256sums(dir: &Path, files: &[&str]) -> Result<(), String> {
+fn write_sha256sums(dir: &Path, files: &[&str]) -> StudyResult<()> {
     let mut out = String::new();
     for name in files {
-        let data = fs::read(dir.join(name)).map_err(|e| format!("read {name}: {e}"))?;
+        let data = fs::read(dir.join(name))
+            .map_err(|e| StudyError::io(format!("read {name}"), e))?;
         let digest = Sha256::digest(&data);
         let mut hex = String::with_capacity(64);
         for b in digest {
@@ -411,7 +431,8 @@ fn write_sha256sums(dir: &Path, files: &[&str]) -> Result<(), String> {
         }
         let _ = writeln!(out, "{hex}  {name}");
     }
-    fs::write(dir.join("SHA256SUMS"), out).map_err(|e| format!("write SHA256SUMS: {e}"))
+    fs::write(dir.join("SHA256SUMS"), out)
+        .map_err(|e| StudyError::io("write SHA256SUMS", e))
 }
 
 fn emit_all(
@@ -420,9 +441,9 @@ fn emit_all(
     t1_rows: &[Tier1Row],
     t2_rows: &[Tier2Row],
     t3_rows: &[Tier3Row],
-) -> Result<(), String> {
+) -> StudyResult<()> {
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir {}: {e}", out_dir.display()))?;
+        .map_err(|e| StudyError::io(format!("mkdir {}", out_dir.display()), e))?;
 
     let mut c0 = String::from("case,histories,cpu_leak,cmp_leak,max_ulp,pass\n");
     for r in p_rows {
@@ -432,7 +453,8 @@ fn emit_all(
             r.case_name, r.histories, r.cpu_leak, r.cmp_leak, r.max_ulp, r.pass
         );
     }
-    fs::write(out_dir.join("oracle_mc_cpu_parity.csv"), c0).map_err(|e| e.to_string())?;
+    fs::write(out_dir.join("oracle_mc_cpu_parity.csv"), c0)
+        .map_err(|e| StudyError::io("write oracle_mc_cpu_parity.csv", e))?;
 
     let mut c1 = String::from(
         "deck,icsbep_id,k_eff_exp,sigma_exp,gate_pcm,l2b_delta_pcm,geom_ok\n",
@@ -451,7 +473,7 @@ fn emit_all(
         );
     }
     fs::write(out_dir.join("oracle_mc_tier1_icsbep.csv"), c1)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::io("write oracle_mc_tier1_icsbep.csv", e))?;
 
     let mut c2 = String::from(
         "deck,mode,openmc_k_mean,se_pcm,active_histories,cpu_rate_p_s,geom_ok\n",
@@ -469,7 +491,8 @@ fn emit_all(
             r.loc_ok
         );
     }
-    fs::write(out_dir.join("oracle_mc_tier2_spx.csv"), c2).map_err(|e| e.to_string())?;
+    fs::write(out_dir.join("oracle_mc_tier2_spx.csv"), c2)
+        .map_err(|e| StudyError::io("write oracle_mc_tier2_spx.csv", e))?;
 
     let mut c3 = String::from("deck,tbr_li6,tbr_li7,tbr_total,heating_mw,ok\n");
     for r in t3_rows {
@@ -480,7 +503,7 @@ fn emit_all(
         );
     }
     fs::write(out_dir.join("oracle_mc_tier3_fusion.csv"), c3)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::io("write oracle_mc_tier3_fusion.csv", e))?;
 
     let manifest = concat!(
         "study=atome-continuous-mc\n",
@@ -488,7 +511,8 @@ fn emit_all(
         "openmc_baseline=0.15.3 (9 states, 3.02B active histories)\n",
         "gpu_status=pending_colab_mc_gpu_cert\n"
     );
-    fs::write(out_dir.join("manifest.txt"), manifest).map_err(|e| e.to_string())?;
+    fs::write(out_dir.join("manifest.txt"), manifest)
+        .map_err(|e| StudyError::io("write manifest.txt", e))?;
 
     write_sha256sums(
         out_dir,
@@ -504,8 +528,26 @@ fn emit_all(
 
 // - main section                                                                     - //
 
-fn main() -> Result<(), String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+fn print_help() {
+    println!(
+        "Usage: mc-model [--emit-oracles <dir>] [--log-level <lvl>] \
+         [--log-format text|json] [--quiet|-q] [--log-no-time]"
+    );
+}
+
+fn run(args: &[String]) -> StudyResult<()> {
+    let emit_dir = match args {
+        [] => None,
+        [flag, dir] if flag == "--emit-oracles" => Some(dir.as_str()),
+        [flag] if flag == "--emit-oracles" => {
+            return Err(StudyError::Usage(
+                "--emit-oracles requires a directory".to_owned(),
+            ));
+        }
+        [flag, ..] => {
+            return Err(StudyError::Usage(format!("unknown argument '{flag}'")));
+        }
+    };
     let p_rows = verify_cpu_event_parity()?;
     let t1_rows = verify_tier1()?;
     let t2_rows = verify_tier2()?;
@@ -515,18 +557,19 @@ fn main() -> Result<(), String> {
         || !t2_rows.iter().all(|r| r.loc_ok)
         || !t3_rows.iter().all(|r| r.loc_ok)
     {
-        return Err("one or more mc-model verification gates failed".into());
+        return Err(StudyError::GateFailed(
+            "one or more mc-model verification gates failed".to_owned(),
+        ));
     }
-    if let (Some(flag), Some(dir)) = (args.first(), args.get(1))
-        && flag == "--emit-oracles"
-    {
+    if let Some(dir) = emit_dir {
         emit_all(Path::new(dir), &p_rows, &t1_rows, &t2_rows, &t3_rows)?;
         println!("Wrote mc verification oracle CSVs and SHA256SUMS to {dir}");
         return Ok(());
     }
     let total_vps: u64 = t2_rows.iter().map(|r| r.active_histories).sum();
     println!(
-        "Verified mc-model (parity={} cases 0-ULP | tier1={} | tier2={} states {} hist | tier3={})",
+        "Verified mc-model (parity={} cases 0-ULP | tier1={} | \
+         tier2={} states {} hist | tier3={})",
         p_rows.len(),
         t1_rows.len(),
         t2_rows.len(),
@@ -534,4 +577,18 @@ fn main() -> Result<(), String> {
         t3_rows.len()
     );
     Ok(())
+}
+
+fn main() -> ExitCode {
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => return finish_study_result("mc-model", Err(err)),
+    };
+    init_logging(&log_cfg);
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print_help();
+        return ExitCode::SUCCESS;
+    }
+    finish_study_result("mc-model", run(&args))
 }

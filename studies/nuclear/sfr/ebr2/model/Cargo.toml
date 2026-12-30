@@ -18,6 +18,7 @@ description = "EBR-II SHRT-17 and SHRT-45R loss-of-flow transient study model co
 # runtime
 [dependencies]
 atome-sdk = { version = "0.2.0", features = ["sfr"] }
+atome-study-cli = { version = "0.2.0", path = "../../../../../runners/study-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

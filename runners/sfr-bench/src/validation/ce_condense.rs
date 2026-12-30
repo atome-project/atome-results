@@ -23,6 +23,7 @@ use super::openmc_decks::{
     ACC_TALLY_RATES, HOM_MATERIAL_REGIONS,
 };
 use crate::benchmarks::spx_core::density_for_spx_region_in_bundle;
+use crate::error::{CliError, CliResult};
 
 /// Number of `P_l` moments in [`ACC_TALLY_NUSCATTER`] (`legendre` order 3).
 pub(super) const N_LEGENDRE: usize = 4;
@@ -164,36 +165,37 @@ pub(crate) fn condense_region_xs(
     chi: &OpenMcTally,
     ng: usize,
     lut: SfrRegionIndices,
-) -> Result<BTreeMap<usize, RegionCeXs>, String> {
+) -> CliResult<BTreeMap<usize, RegionCeXs>> {
     let n_mat = HOM_MATERIAL_REGIONS.len();
     if rates.n_bins != n_mat * ng || rates.n_scores != 6 {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "tally {ACC_TALLY_RATES}: {} bins x {} scores, expected {} x 6 (hom deck, {ng} groups)",
             rates.n_bins,
             rates.n_scores,
             n_mat * ng
-        ));
+        )));
     }
     if nuscatter.n_bins != n_mat * ng * ng * N_LEGENDRE || nuscatter.n_scores != 1 {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "tally {ACC_TALLY_NUSCATTER}: {} bins, expected {}",
             nuscatter.n_bins,
             n_mat * ng * ng * N_LEGENDRE
-        ));
+        )));
     }
     if chi.n_bins != n_mat * ng || chi.n_scores != 1 {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "tally {ACC_TALLY_CHI}: {} bins, expected {}",
             chi.n_bins,
             n_mat * ng
-        ));
+        )));
     }
     // OpenMC energy bins ascend; Atome group 0 is the highest energy.
     let grp = |e: usize| ng - 1 - e;
     let mut acc: BTreeMap<usize, RegionRates> = BTreeMap::new();
     for (m, name) in HOM_MATERIAL_REGIONS.iter().enumerate() {
-        let r = lut_index_by_name(lut, name)
-            .ok_or_else(|| format!("no Atome region for material '{name}'"))?;
+        let r = lut_index_by_name(lut, name).ok_or_else(|| {
+            CliError::Runtime(format!("no Atome region for material '{name}'"))
+        })?;
         let a = acc.entry(r).or_insert_with(|| RegionRates::new(ng));
         for e in 0..ng {
             let g = grp(e);
@@ -364,7 +366,7 @@ impl XsClasses {
 
 // - csr conversion helpers section                                                   - //
 /// Converts a dense row-major `ng x ng` scattering matrix (`[dst * ng + src]`) into `CSR`, dropping exact zeros.
-pub(super) fn dense_to_csr(dense: &[f64], ng: usize) -> Result<CsrMatrixF64, String> {
+pub(super) fn dense_to_csr(dense: &[f64], ng: usize) -> CliResult<CsrMatrixF64> {
     let est_nnz = (ng * (ng + 1)) / 2;
     let mut indptr = Vec::with_capacity(ng + 1);
     let mut indices = Vec::with_capacity(est_nnz);
@@ -374,13 +376,19 @@ pub(super) fn dense_to_csr(dense: &[f64], ng: usize) -> Result<CsrMatrixF64, Str
         for col in 0..ng {
             let v = dense[row * ng + col];
             if v != 0.0 || row == col {
-                indices.push(usize_to_u32(col).map_err(|e| format!("csr col: {e:?}"))?);
+                indices.push(
+                    usize_to_u32(col)
+                        .map_err(|e| CliError::Runtime(format!("csr col: {e:?}")))?,
+                );
                 values.push(v);
             }
         }
-        indptr.push(usize_to_u32(indices.len()).map_err(|e| format!("csr ptr: {e:?}"))?);
+        indptr.push(
+            usize_to_u32(indices.len())
+                .map_err(|e| CliError::Runtime(format!("csr ptr: {e:?}")))?,
+        );
     }
-    let n = usize_to_u32(ng).map_err(|e| format!("csr n: {e:?}"))?;
+    let n = usize_to_u32(ng).map_err(|e| CliError::Runtime(format!("csr n: {e:?}")))?;
     Ok(CsrMatrixF64 {
         n_rows: n,
         n_cols: n,
@@ -414,7 +422,7 @@ fn merged_scatter_csr(
     sig_t: &[f64],
     sig_a: &[f64],
     ng: usize,
-) -> Result<CsrMatrixF64, String> {
+) -> CliResult<CsrMatrixF64> {
     let mut s0 = vec![0.0; ng * ng];
     for row in 0..ng {
         let (start, end) = (
@@ -451,13 +459,13 @@ pub(crate) fn substitute_ce_xs(
     ce: &BTreeMap<usize, RegionCeXs>,
     classes: XsClasses,
     regions: Option<&[usize]>,
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let (nc, ng) = (xs.n_cells, xs.n_groups);
     if cell_regions.len() != nc {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "cell_regions has {} entries for {nc} cells",
             cell_regions.len()
-        ));
+        )));
     }
     let mut out = MacroXsField::with_capacity(xs.n_states(), nc, ng, xs.delayed_groups);
     let mut state_map: BTreeMap<(usize, usize), u32> = BTreeMap::new();
@@ -466,8 +474,9 @@ pub(crate) fn substitute_ce_xs(
         let apply = regions.is_none_or(|rs| rs.contains(&r)) && ce.contains_key(&r);
         let key = (old_s, if apply { r } else { usize::MAX });
         if let Some(&new_s) = state_map.get(&key) {
-            out.push_cell_state(new_s)
-                .map_err(|e| format!("substitute_ce_xs push_cell_state: {e}"))?;
+            out.push_cell_state(new_s).map_err(|e| {
+                CliError::Runtime(format!("substitute_ce_xs push_cell_state: {e}"))
+            })?;
             continue;
         }
         let mut st = xs.extract_state(old_s);
@@ -537,9 +546,9 @@ pub(crate) fn substitute_ce_xs(
                 }
             }
         }
-        let new_s = out
-            .push_state_and_cell(&st)
-            .map_err(|e| format!("substitute_ce_xs push_state: {e}"))?;
+        let new_s = out.push_state_and_cell(&st).map_err(|e| {
+            CliError::Runtime(format!("substitute_ce_xs push_state: {e}"))
+        })?;
         state_map.insert(key, new_s);
     }
     Ok(out)
@@ -576,14 +585,14 @@ pub(super) fn build_bundle_aniso_scatter(
     xs_bundle: &MacroXsField,
     t_na_k: f64,
     l_max: usize,
-) -> Result<SnAnisoScatter, String> {
+) -> CliResult<SnAnisoScatter> {
     let ng = bundle.manifest().num_groups;
     let zais = &bundle.manifest().nuclide_zais;
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
     let n_na_pure = SodiumFinkLeibowitz::atom_density_b_cm(rho_na)
-        .map_err(|e| format!("Na atom density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na atom density: {e:?}")))?;
 
     let mut reg_map: BTreeMap<usize, Vec<Vec<f64>>> = BTreeMap::new();
     for (c, &r) in cell_regions.iter().enumerate() {
@@ -622,7 +631,7 @@ pub(super) fn build_bundle_aniso_scatter(
         reg_map.insert(r, tables);
     }
     SnAnisoScatter::from_region_tables(cell_regions, &reg_map, ng, l_max)
-        .map_err(|e| format!("bundle SnAnisoScatter: {e:?}"))
+        .map_err(|e| CliError::Runtime(format!("bundle SnAnisoScatter: {e:?}")))
 }
 
 // - transport filter constants section                                               - //
@@ -690,15 +699,15 @@ pub(crate) fn current_weighted_sig_t1(
     cur: &OpenMcTally,
     ng: usize,
     lut: SfrRegionIndices,
-) -> Result<BTreeMap<usize, RegionSigT1>, String> {
+) -> CliResult<BTreeMap<usize, RegionSigT1>> {
     let n_mat = HOM_MATERIAL_REGIONS.len();
     let per_mesh_bin = n_mat * ng * ACC_SH_BINS;
     if cur.n_scores != 2 || cur.n_bins == 0 || !cur.n_bins.is_multiple_of(per_mesh_bin) {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "tally {ACC_TALLY_CURRENT}: {} bins x {} scores, expected a multiple of {per_mesh_bin} x 2 \
              ({n_mat} materials x mesh x {ng} groups x {ACC_SH_BINS} Y_lm; scores flux total)",
             cur.n_bins, cur.n_scores
-        ));
+        )));
     }
     let n_mesh = cur.n_bins / per_mesh_bin;
     let bin = |m: usize, cell: usize, e: usize, sh: usize| {
@@ -708,8 +717,9 @@ pub(crate) fn current_weighted_sig_t1(
     // per Atome group.
     let mut acc: BTreeMap<usize, [Vec<f64>; 7]> = BTreeMap::new();
     for (m, name) in HOM_MATERIAL_REGIONS.iter().enumerate() {
-        let r = lut_index_by_name(lut, name)
-            .ok_or_else(|| format!("no Atome region for material '{name}'"))?;
+        let r = lut_index_by_name(lut, name).ok_or_else(|| {
+            CliError::Runtime(format!("no Atome region for material '{name}'"))
+        })?;
         let a = acc
             .entry(r)
             .or_insert_with(|| std::array::from_fn(|_| vec![0.0; ng]));
@@ -1057,7 +1067,7 @@ pub(super) fn build_ce_aniso_scatter(
     aniso_part: AnisoPart,
     sig_t1: Option<&BTreeMap<usize, RegionSigT1>>,
     sig_t1_mode: SigT1Mode,
-) -> Result<SnAnisoScatter, String> {
+) -> CliResult<SnAnisoScatter> {
     let ng = xs_ce.n_groups;
     let mut reg_map: BTreeMap<usize, Vec<Vec<f64>>> = BTreeMap::new();
     for (c, &r) in cell_regions.iter().enumerate() {
@@ -1144,7 +1154,7 @@ pub(super) fn build_ce_aniso_scatter(
         reg_map.insert(r, tables);
     }
     SnAnisoScatter::from_region_tables(cell_regions, &reg_map, ng, l_max)
-        .map_err(|e| format!("CE SnAnisoScatter: {e:?}"))
+        .map_err(|e| CliError::Runtime(format!("CE SnAnisoScatter: {e:?}")))
 }
 
 /// `P0` scattering entry `src -> dst` of a per-cell CSR (rows = destination groups).

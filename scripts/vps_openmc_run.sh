@@ -34,6 +34,7 @@ DEFAULT_STATES="cmp,c1d,nominal,cmp_void,cmp_ari,cmp_dop600,cmp_dop2500,cmp_het,
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 # shellcheck source=scripts/lib/openmc.sh
 source "${SCRIPT_DIR}/lib/openmc.sh"
 

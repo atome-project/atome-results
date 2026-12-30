@@ -43,6 +43,7 @@ use crate::benchmarks::pin_cutout::{
 use crate::bepu::steady::{
     NdModel, SYNTHETIC_ND, closure_params, nd_inputs, nd_model, perturbed_bundle,
 };
+use crate::error::{CliError, CliResult};
 
 // - constants section                                                                - //
 /// CSV header written to `m9_<cid>_uq_replicas.csv`.
@@ -114,14 +115,14 @@ fn tier1_group_flux(h_mesh: &HexZMesh, flux: &FluxVec, ng: usize) -> Vec<f64> {
 /// Loads already-completed replica rows from `csv_path` when resuming.
 fn load_completed_rows(
     csv_path: &Path,
-) -> Result<(BTreeSet<usize>, Vec<UqReplicaRow>), String> {
+) -> CliResult<(BTreeSet<usize>, Vec<UqReplicaRow>)> {
     let mut seen = BTreeSet::new();
     let mut rows = Vec::new();
     if !csv_path.is_file() {
         return Ok((seen, rows));
     }
     let text = fs::read_to_string(csv_path)
-        .map_err(|e| format!("read '{}': {e}", csv_path.display()))?;
+        .map_err(|e| CliError::Runtime(format!("read '{}': {e}", csv_path.display())))?;
     for line in text.lines().skip(1) {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -178,7 +179,7 @@ fn write_uq_summary(
     input_names: &[String],
     inputs: &[Vec<f64>],
     rows: &[UqReplicaRow],
-) -> Result<(), String> {
+) -> CliResult<()> {
     const NAMES: [&str; 16] = [
         "k_t1",
         "k_t3_hom",
@@ -286,13 +287,11 @@ fn write_uq_summary(
     fs::write(
         ctx.out_dir.join(format!("m9_{}_uq_summary.csv", ctx.cid)),
         csv,
-    )
-    .map_err(|e| format!("write uq_summary.csv: {e}"))?;
+    )?;
     fs::write(
         ctx.out_dir.join(format!("m9_{}_uq_report.txt", ctx.cid)),
         rep,
-    )
-    .map_err(|e| format!("write uq_report.txt: {e}"))?;
+    )?;
     Ok(())
 }
 
@@ -300,7 +299,7 @@ fn write_uq_summary(
 /// Executes resumable `JEFF-3.3` + `TH`-closure UQ propagation on one cutout cluster.
 ///
 /// # Errors
-/// Returns `Err(String)` if sampling, bundle perturbation, eigensolve, TH solve, or I/O fails.
+/// Returns [`CliError`] if sampling, bundle perturbation, eigensolve, TH solve, or I/O fails.
 #[allow(
     clippy::too_many_lines,
     reason = "sequential warm-started replica driver with immediate CSV flush and resume"
@@ -308,7 +307,7 @@ fn write_uq_summary(
 pub(crate) fn run_cluster_uq(
     ctx: &CutoutUqCtx<'_>,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let ng = ctx.base_bundle.manifest().num_groups;
     let model = nd_model(ctx.base_bundle, ctx.replicas, ctx.seed)?;
     let n_synth = match &model {
@@ -332,7 +331,7 @@ pub(crate) fn run_cluster_uq(
     let n_cl = cl_params.len();
     params_uq.extend(cl_params.iter().cloned());
     let design = Design::new(ctx.seed, ctx.replicas, params_uq, Scheme::Random);
-    let sampled = design.multipliers().map_err(|e| e.to_string())?;
+    let sampled = design.multipliers()?;
     let phi_g = tier1_group_flux(ctx.h_mesh, ctx.t1_warm_flux, ng);
     let (mut input_names, mut inputs, edits) =
         nd_inputs(ctx.base_bundle, &model, ng, &phi_g, &sampled);
@@ -360,18 +359,16 @@ pub(crate) fn run_cluster_uq(
         (BTreeSet::new(), Vec::new())
     };
     if !ctx.resume || !csv_path.is_file() {
-        fs::write(&csv_path, format!("{UQ_REPLICAS_HDR}\n"))
-            .map_err(|e| format!("create '{}': {e}", csv_path.display()))?;
+        fs::write(&csv_path, format!("{UQ_REPLICAS_HDR}\n"))?;
     }
     let mut csv_file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&csv_path)
-        .map_err(|e| format!("open '{}': {e}", csv_path.display()))?;
+        .open(&csv_path)?;
 
     let solidus = MoxFuelSpec::oxide_sfr_inner()
         .solidus_temp()
-        .map_err(|e| format!("MOX solidus: {e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("MOX solidus: {e:?}")))?
         .get();
     let rep_tol = EigenTol {
         k_tol: ctx.params.tol.k_tol.max(1.0e-8),
@@ -433,7 +430,7 @@ pub(crate) fn run_cluster_uq(
             .th_model_base
             .clone()
             .with_closure_scales(cl)
-            .map_err(|e| format!("uq th closures r={r}: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("uq th closures r={r}: {e:?}")))?;
         let mox_specs_r = scaled_mox_specs(ctx.mox_specs_base, cl);
         let mut sub_cfg_r = SubchannelConfig::default();
         sub_cfg_r.pin_cfg.check_melt = false;
@@ -570,11 +567,8 @@ pub(crate) fn run_cluster_uq(
             csv_file,
             "{r},{},{k_t1:.8},{k_t3_hom:.8},{:.8},{dk_cutout_pcm:.3},{t2a_tf:.3},{t3_hom_tf:.3},{t3_tf:.3},{dt_cutout:.3},{dt_geom_th:.3},{dt_het_xs:.3},{mm_t2a:.3},{mm_t3:.3},{t2a_tc:.3},{t3_tc:.3},{t2a_tn:.3},{t3_tn:.3},{dt_s:.3}",
             ctx.seed, p_het.keff
-        )
-        .map_err(|e| format!("write uq row {r}: {e}"))?;
-        csv_file
-            .flush()
-            .map_err(|e| format!("flush uq row {r}: {e}"))?;
+        )?;
+        csv_file.flush()?;
         println!(
             "[pin-cutout-uq {}] r={r:02}/{} k_t1={k_t1:.6} k_t3={:.6} dT_cutout={dt_cutout:+.1}K mm_t2a={mm_t2a:+.1}K mm_t3={mm_t3:+.1}K ({dt_s:.1}s)",
             ctx.cid, ctx.replicas, p_het.keff

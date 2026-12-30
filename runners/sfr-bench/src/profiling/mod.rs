@@ -34,6 +34,7 @@ use atome_th::{
     ThModelConfig, ThSpatialMapper, ThSteadyProfile, ThermalExpansionParams,
 };
 
+use crate::error::{CliError, CliResult};
 use crate::{
     DemoScale, build_th_cell_state, build_th_demo_channels, build_th_demo_mesh,
     demo_deplete_bundle, demo_th_bundle, demo_two_group_hexz_xs, demo_xs_from_regions,
@@ -233,12 +234,11 @@ fn append_case_rows(
 /// Assembles, builds `IC(0)`, and solves a fixed-source `SP3` system on `mesh`, returning `(asm_ms, ic0_ms, krylov_prof, solve_ms)`.
 fn profile_sp3_fixed_mesh(
     mesh: &dyn GeometryEngine,
-) -> Result<(f64, f64, KrylovProfile, f64), String> {
+) -> CliResult<(f64, f64, KrylovProfile, f64)> {
     let regions = mesh.cell_regions();
     let xs = demo_xs_from_regions(regions);
     let t_asm = Instant::now();
-    let (mat, mut rhs) = assemble_within_group_sp3(mesh, &xs, 0)
-        .map_err(|e| format!("SP3 assembly: {e:?}"))?;
+    let (mat, mut rhs) = assemble_within_group_sp3(mesh, &xs, 0)?;
     let vols = mesh.cell_volumes();
     for (i, &v) in vols.iter().enumerate() {
         let q0 = if regions[i] == 0 { 1.0 } else { 0.15 };
@@ -248,19 +248,18 @@ fn profile_sp3_fixed_mesh(
     let asm_ms = elapsed_ms(t_asm);
 
     let t_prec = Instant::now();
-    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)
-        .map_err(|e| format!("SP3 IC(0): {e:?}"))?;
+    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)?;
     let prec_build_ms = elapsed_ms(t_prec);
 
     let t_solve = Instant::now();
-    let (_, _, kprof) = solve_sp3_pcg_profiled(&mat, &precond, &rhs, None, 1e-12, 10_000)
-        .map_err(|e| format!("SP3 PCG: {e:?}"))?;
+    let (_, _, kprof) =
+        solve_sp3_pcg_profiled(&mat, &precond, &rhs, None, 1e-12, 10_000)?;
     let solve_ms = elapsed_ms(t_solve);
     Ok((asm_ms, prec_build_ms, kprof, solve_ms))
 }
 
 /// Profiles `HexZMesh` and `RzMesh` construction, `SP3` assembly, `IC(0)` build, and `PCG` solves.
-fn profile_viz(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String> {
+fn profile_viz(scale: DemoScale) -> CliResult<(Vec<ProfileRow>, CaseDetail)> {
     let t_total = Instant::now();
     let (tri_k, hex_nz, nr, nz) = viz_demo_dims(scale);
 
@@ -277,15 +276,13 @@ fn profile_viz(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String
         HexSubdivision::Tri(tri_k),
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("Hex2D init: {e:?}"))?;
+    )?;
     let hexz = HexZMesh::new(
         hex2d,
         uniform_edges(100.0, hex_nz),
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("HexZ init: {e:?}"))?;
+    )?;
     let hz_mesh_ms = elapsed_ms(t_hm);
     let (hz_asm_ms, hz_ic0_ms, hz_k, hz_solve_ms) = profile_sp3_fixed_mesh(&hexz)?;
 
@@ -302,8 +299,7 @@ fn profile_viz(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String
             ));
         }
     }
-    let rz = RzMesh::new(r_edges, z_edges, rz_regs, BoundaryCond::Vacuum)
-        .map_err(|e| format!("RZ init: {e:?}"))?;
+    let rz = RzMesh::new(r_edges, z_edges, rz_regs, BoundaryCond::Vacuum)?;
     let rz_mesh_ms = elapsed_ms(t_rm);
     let (rz_asm_ms, rz_ic0_ms, rz_k, rz_solve_ms) = profile_sp3_fixed_mesh(&rz)?;
 
@@ -441,7 +437,7 @@ fn push_eigen_subrows(
 }
 
 /// Profiles 2-group `HexZMesh` `SP3` assembly, forward/adjoint Wielandt solves, power normalization, and kinetics.
-fn profile_eigen(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String> {
+fn profile_eigen(scale: DemoScale) -> CliResult<(Vec<ProfileRow>, CaseDetail)> {
     let t_total = Instant::now();
     let (tri_k, nz) = eigen_demo_dims(scale);
 
@@ -458,43 +454,36 @@ fn profile_eigen(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), Stri
         HexSubdivision::Tri(tri_k),
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("Hex2dMesh error: {e:?}"))?;
+    )?;
     let mesh = HexZMesh::new(
         base_2d,
         uniform_edges(120.0, nz),
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("HexZMesh error: {e:?}"))?;
+    )?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
     let mesh_xs_ms = elapsed_ms(t_mesh);
 
     let solver =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)?;
     let (op, asm_p) = MultiGroupOperator::assemble_profiled_with_pattern(
         solver.mode,
         &mesh,
         &xs,
         solver.config.precond,
         &pattern,
-    )
-    .map_err(|e| format!("assemble_profiled_with_pattern: {e:?}"))?;
+    )?;
     let tol = match scale {
         DemoScale::Fast => EigenTol::production(),
         DemoScale::Fine => EigenTol::verification(),
     };
-    let ((fwd, fwd_p), (adj, adj_p)) = solver
-        .solve_forward_and_adjoint_profiled(&op, &tol)
-        .map_err(|e| format!("solve_forward_and_adjoint_profiled: {e:?}"))?;
+    let ((fwd, fwd_p), (adj, adj_p)) =
+        solver.solve_forward_and_adjoint_profiled(&op, &tol)?;
 
     let t_kin = Instant::now();
-    let _ = normalize_power(&op, &fwd.flux, 3.0e9_f64)
-        .map_err(|e| format!("normalize_power: {e:?}"))?;
-    let _ = compute_kinetics_params(&op, &fwd.flux, &adj.flux)
-        .map_err(|e| format!("compute_kinetics_params: {e:?}"))?;
+    let _ = normalize_power(&op, &fwd.flux, 3.0e9_f64)?;
+    let _ = compute_kinetics_params(&op, &fwd.flux, &adj.flux)?;
     let kin_ms = elapsed_ms(t_kin);
     let total_ms = elapsed_ms(t_total);
 
@@ -598,7 +587,7 @@ fn eval_deplete_flux_profiled(
     acc.flux_solves += 1;
     let t_xs = Instant::now();
     let xs = pack_zone_macro_xs(env.provider, env.mesh, env.chain, dens, env.temps)
-        .map_err(atome_data::SolverErr::InvalidInput)?;
+        .map_err(|e| atome_data::SolverErr::InvalidInput(e.to_string()))?;
     acc.xs_ms += elapsed_ms(t_xs);
 
     let (op, asm_p) = MultiGroupOperator::assemble_profiled_with_pattern(
@@ -648,7 +637,7 @@ fn eval_deplete_flux_profiled(
 pub(crate) fn build_deplete_prof_mesh(
     nr: usize,
     nz: usize,
-) -> Result<(RzMesh, [f64; 2]), String> {
+) -> CliResult<(RzMesh, [f64; 2])> {
     let r_edges = uniform_edges(100.0, nr);
     let z_edges = uniform_edges(100.0, nz);
     let mut regs = Vec::with_capacity(nr * nz);
@@ -660,8 +649,7 @@ pub(crate) fn build_deplete_prof_mesh(
             regs.push(usize::from(!is_core));
         }
     }
-    let mesh = RzMesh::new(r_edges, z_edges, regs, BoundaryCond::Vacuum)
-        .map_err(|e| format!("RzMesh: {e:?}"))?;
+    let mesh = RzMesh::new(r_edges, z_edges, regs, BoundaryCond::Vacuum)?;
     let mut zone_vols = [0.0_f64; 2];
     for (&r, &v) in mesh.cell_regions().iter().zip(mesh.cell_volumes()) {
         zone_vols[r] += v;
@@ -764,7 +752,7 @@ fn finalize_deplete_rows(
 }
 
 /// Profiles multi-step `CRAM-16` `IPF` burnup (`CeLi` for `Fast`, `LeQi` for `Fine`) on the 2-zone `RZ` mesh.
-fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String> {
+fn profile_deplete(scale: DemoScale) -> CliResult<(Vec<ProfileRow>, CaseDetail)> {
     let t_total = Instant::now();
     let (nr, nz, n_steps) = deplete_demo_dims(scale);
     let t_setup = Instant::now();
@@ -780,8 +768,7 @@ fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), St
         vec![0, 1],
         vec![0, 1],
         BatemanOptions::default(),
-    )
-    .map_err(|e| format!("BatemanBuilder: {e:?}"))?;
+    )?;
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol = EigenTol {
@@ -803,12 +790,10 @@ fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), St
         },
         ..BurnupConfig::default()
     };
-    let mut stepper = BurnupStepper::new(&builder, zone_vols.to_vec(), cfg)
-        .map_err(|e| format!("BurnupStepper: {e:?}"))?;
+    let mut stepper = BurnupStepper::new(&builder, zone_vols.to_vec(), cfg)?;
     let setup_ms = elapsed_ms(t_setup);
 
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)?;
     let env = DepleteProfEnv {
         provider: &provider,
         mesh: &mesh,
@@ -823,8 +808,7 @@ fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), St
     for step in 0..=n_steps {
         let (k_eff, zf) = {
             let mut a = acc.borrow_mut();
-            eval_deplete_flux_profiled(&env, &dens, &mut a)
-                .map_err(|e| format!("eval {step}: {e:?}"))?
+            eval_deplete_flux_profiled(&env, &dens, &mut a)?
         };
         if step < n_steps {
             let boc_eval = FluxEvaluation {
@@ -846,9 +830,13 @@ fn profile_deplete(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), St
                     power_w: Some(1.0e9_f64),
                 })
             };
-            let _ = stepper
-                .step_with_boc_eval(&temps, &mut dens, dt_s, Some(boc_eval), &mut cb)
-                .map_err(|e| format!("burnup step {step}: {e:?}"))?;
+            let _ = stepper.step_with_boc_eval(
+                &temps,
+                &mut dens,
+                dt_s,
+                Some(boc_eval),
+                &mut cb,
+            )?;
             acc.borrow_mut().step_ms += elapsed_ms(t_step);
         }
     }
@@ -1036,7 +1024,7 @@ fn eval_th_prof_iter(
 
     let t_xs = Instant::now();
     let xs = pack_th_cell_macro_xs(provider, work_mesh, zais, &dens, &temps)
-        .map_err(atome_th::ThError::InvalidInput)?;
+        .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
     acc.xs_ms += elapsed_ms(t_xs);
 
     let (op, asm_p) = MultiGroupOperator::assemble_profiled_with_pattern(
@@ -1070,7 +1058,7 @@ fn eval_th_prof_iter(
 }
 
 /// Profiles steady-state Anderson-Picard coupled neutronics + multi-channel `TH` at `scale`.
-fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String> {
+fn profile_th(scale: DemoScale) -> CliResult<(Vec<ProfileRow>, CaseDetail)> {
     let t_total = Instant::now();
     let t_setup = Instant::now();
     let base_data = build_th_demo_mesh(scale)?;
@@ -1087,10 +1075,8 @@ fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String>
     let (ch_specs, _) =
         build_th_demo_channels(&base_data.r_edges, &base_data.ring_regs, &dz_m, scale)?;
     let th_model =
-        MultiChannelThModel::try_new(ch_specs, vec![], ThModelConfig::verification())
-            .map_err(|e| format!("MultiChannelThModel: {e:?}"))?;
-    let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
-        .map_err(|e| format!("ThSpatialMapper: {e:?}"))?;
+        MultiChannelThModel::try_new(ch_specs, vec![], ThModelConfig::verification())?;
+    let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)?;
     let exp_params = ThermalExpansionParams {
         axial_mode: AxialExpansionMode::FreePellet,
         t_fuel_ref_k: t_in_k,
@@ -1121,8 +1107,7 @@ fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String>
     let setup_ms = elapsed_ms(t_setup);
 
     let acc = RefCell::new(ThAcc::default());
-    let pattern = MeshSparsityPattern::build(&base_data.mesh)
-        .map_err(|e| format!("pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&base_data.mesh)?;
     let mut work_mesh = base_data.mesh.clone();
     let mut eps_z_buf = vec![0.0_f64; n_z];
     let init_t = vec![t_in_k; n_r * n_z];
@@ -1136,18 +1121,16 @@ fn profile_th(scale: DemoScale) -> Result<(Vec<ProfileRow>, CaseDetail), String>
         &exp_params,
         &bc,
     );
-    let _ = coupler
-        .solve(&init_t, &init_t, |t_eff_th, t_na_th| {
-            let mut a = acc.borrow_mut();
-            eval_th_prof_iter(
-                env,
-                (t_eff_th, t_na_th),
-                &mut work_mesh,
-                &mut eps_z_buf,
-                &mut a,
-            )
-        })
-        .map_err(|e| format!("profile_th coupler: {e:?}"))?;
+    let _ = coupler.solve(&init_t, &init_t, |t_eff_th, t_na_th| {
+        let mut a = acc.borrow_mut();
+        eval_th_prof_iter(
+            env,
+            (t_eff_th, t_na_th),
+            &mut work_mesh,
+            &mut eps_z_buf,
+            &mut a,
+        )
+    })?;
 
     let acc_val = acc.into_inner();
     let rows = finalize_th_rows(&acc_val, setup_ms, elapsed_ms(t_total));
@@ -1165,7 +1148,7 @@ pub(crate) fn run_profile_with_detail(
     case: &str,
     scale: DemoScale,
     csv_out: Option<&Path>,
-) -> Result<(Vec<ProfileRow>, Vec<CaseDetail>), String> {
+) -> CliResult<(Vec<ProfileRow>, Vec<CaseDetail>)> {
     let mut all_rows = Vec::new();
     let mut all_details = Vec::new();
     let run_viz = matches!(case, "all" | "viz");
@@ -1173,9 +1156,9 @@ pub(crate) fn run_profile_with_detail(
     let run_dep = matches!(case, "all" | "deplete");
     let run_t = matches!(case, "all" | "th");
     if !(run_viz || run_eig || run_dep || run_t) {
-        return Err(format!(
+        return Err(CliError::Usage(format!(
             "unknown profile case '{case}' (expected: all | viz | eigen | deplete | th)"
-        ));
+        )));
     }
     if run_viz {
         let (r, d) = profile_viz(scale)?;
@@ -1205,18 +1188,17 @@ pub(crate) fn run_profile_with_detail(
 }
 
 /// Writes `ProfileRow` entries as CSV, creating parent directories as needed.
-fn write_profile_csv(path: &Path, all_rows: &[ProfileRow]) -> Result<(), String> {
+fn write_profile_csv(path: &Path, all_rows: &[ProfileRow]) -> CliResult<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|e| format!("create csv dir: {e}"))?;
+        fs::create_dir_all(parent)?;
     }
-    let mut f = fs::File::create(path).map_err(|e| format!("create profile csv: {e}"))?;
+    let mut f = fs::File::create(path)?;
     writeln!(
         f,
         "case,stage,time_ms,pct_case,calls,outer_iters,gmres_iters,pcg_iters"
-    )
-    .map_err(|e| format!("write profile csv header: {e}"))?;
+    )?;
     for r in all_rows {
         writeln!(
             f,
@@ -1229,8 +1211,7 @@ fn write_profile_csv(path: &Path, all_rows: &[ProfileRow]) -> Result<(), String>
             r.outer_iters,
             r.gmres_iters,
             r.pcg_iters
-        )
-        .map_err(|e| format!("write profile csv row: {e}"))?;
+        )?;
     }
     Ok(())
 }
@@ -1247,66 +1228,63 @@ pub(crate) fn dispatch_profile_command(args: &[String]) -> ExitCode {
             #[cfg(not(feature = "macos-tools"))]
             {
                 let _ = args;
-                eprintln!(
-                    "analyze-xctrace requires building atome-cli with --features macos-tools"
+                return crate::finish_cli_result(
+                    "profile",
+                    Err(CliError::Usage(
+                        "analyze-xctrace requires building atome-cli with --features macos-tools"
+                            .to_owned(),
+                    )),
                 );
-                return ExitCode::from(2);
             }
         }
     }
 
-    let mut case = "all";
-    let mut scale = DemoScale::Fine;
-    let mut show_detail = false;
-    let mut csv_path: Option<&Path> = None;
-    let mut i = 2usize;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--fast" => scale = DemoScale::Fast,
-            "--fine" => scale = DemoScale::Fine,
-            "--detail" => show_detail = true,
-            "--csv" => {
-                let Some(next) = args.get(i + 1) else {
-                    eprintln!("missing path after --csv");
-                    return ExitCode::from(2);
-                };
-                csv_path = Some(Path::new(next));
-                i += 1;
-            }
-            val if !val.starts_with('-') => case = val,
-            other => {
-                eprintln!(
-                    "unknown profile flag '{other}' (expected: [all|viz|eigen|deplete|th|kernel|analyze-xctrace] [--fast|--fine] [--detail] [--csv <path>])"
-                );
-                return ExitCode::from(2);
-            }
-        }
-        i += 1;
-    }
-
-    let hw = detect_host_hardware();
-    println!(
-        "Atome profiler (scale={:?}, host={}, cpu={}, cores={}, build={})",
-        scale, hw.platform, hw.cpu_model, hw.cpu_cores, hw.build_profile
-    );
-    match run_profile_with_detail(case, scale, csv_path) {
-        Ok((rows, details)) => {
-            print_profile_table(&rows);
-            if show_detail {
-                for d in &details {
-                    print_case_detail(d);
+    let res = (|| -> CliResult<()> {
+        let mut case = "all";
+        let mut scale = DemoScale::Fine;
+        let mut show_detail = false;
+        let mut csv_path: Option<&Path> = None;
+        let mut i = 2usize;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--fast" => scale = DemoScale::Fast,
+                "--fine" => scale = DemoScale::Fine,
+                "--detail" => show_detail = true,
+                "--csv" => {
+                    let next = args.get(i + 1).ok_or_else(|| {
+                        CliError::Usage("missing path after --csv".to_owned())
+                    })?;
+                    csv_path = Some(Path::new(next));
+                    i += 1;
+                }
+                val if !val.starts_with('-') => case = val,
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "unknown profile flag '{other}' (expected: [all|viz|eigen|deplete|th|kernel|analyze-xctrace] [--fast|--fine] [--detail] [--csv <path>])"
+                    )));
                 }
             }
-            if let Some(p) = csv_path {
-                println!("profile CSV written to {}", p.display());
+            i += 1;
+        }
+
+        let hw = detect_host_hardware();
+        println!(
+            "Atome profiler (scale={:?}, host={}, cpu={}, cores={}, build={})",
+            scale, hw.platform, hw.cpu_model, hw.cpu_cores, hw.build_profile
+        );
+        let (rows, details) = run_profile_with_detail(case, scale, csv_path)?;
+        print_profile_table(&rows);
+        if show_detail {
+            for d in &details {
+                print_case_detail(d);
             }
-            ExitCode::SUCCESS
         }
-        Err(e) => {
-            eprintln!("profile error: {e}");
-            ExitCode::from(1)
+        if let Some(p) = csv_path {
+            println!("profile CSV written to {}", p.display());
         }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("profile", res)
 }
 
 /// Prints stage profiling rows as a fixed-width table separated after each `"total"` row.

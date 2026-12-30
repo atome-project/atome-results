@@ -481,10 +481,10 @@ pub(crate) fn run_spx_het_sph_from_openmc(
     let (k_ari_ref, s_ari_ref, t_het_ari_opt) =
         load_openmc_tally(&openmc_dir.join("cmp_het_ari"), 5)?;
     let t_het_ari = t_het_ari_opt.ok_or_else(|| {
-        crate::error::CliError::from("cmp_het_ari missing tally 5".to_string())
+        crate::error::CliError::Runtime("cmp_het_ari missing tally 5".to_owned())
     })?;
     if t_het_ari.n_bins != N_HET_MATS * NG || t_het_ari.n_scores != 6 {
-        return Err(crate::error::CliError::from(format!(
+        return Err(crate::error::CliError::Runtime(format!(
             "cmp_het_ari tally 5 shape {}x{}, expected {}x6",
             t_het_ari.n_bins,
             t_het_ari.n_scores,
@@ -496,10 +496,10 @@ pub(crate) fn run_spx_het_sph_from_openmc(
     let (k_hom_ari, s_hom_ari, t_hom_ari_opt) =
         load_openmc_tally(&openmc_dir.join("cmp_ari"), 5)?;
     let t_hom_ari = t_hom_ari_opt.ok_or_else(|| {
-        crate::error::CliError::from("cmp_ari missing tally 5".to_string())
+        crate::error::CliError::Runtime("cmp_ari missing tally 5".to_owned())
     })?;
     if t_hom_ari.n_bins != N_HOM_MATS * NG || t_hom_ari.n_scores != 6 {
-        return Err(crate::error::CliError::from(format!(
+        return Err(crate::error::CliError::Runtime(format!(
             "cmp_ari tally 5 shape {}x{}, expected {}x6",
             t_hom_ari.n_bins,
             t_hom_ari.n_scores,

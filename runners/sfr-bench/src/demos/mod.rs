@@ -8,6 +8,8 @@ use atome_data::{CsrMatrixF64, MacroXsField, VtkGeometryData};
 use atome_kernel::cast::usize_to_f64;
 use atome_viz::vtk::{CellFieldView, PvdSeriesWriter, UnstructuredMeshView, VtkCellType};
 
+use crate::error::{CliError, CliResult};
+
 pub(crate) mod depletion;
 pub(crate) mod th;
 pub(crate) mod transient;
@@ -54,12 +56,12 @@ pub(crate) fn write_vtk_mesh(
     timestep: f64,
     geom: &VtkGeometryData,
     fields: &[CellFieldView<'_>],
-) -> Result<PathBuf, String> {
+) -> CliResult<PathBuf> {
     let cell_types: Vec<VtkCellType> = geom
         .cell_types
         .iter()
-        .map(|&code| VtkCellType::from_vtk_code(code).map_err(|e| format!("{e}")))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|&code| VtkCellType::from_vtk_code(code).map_err(CliError::from))
+        .collect::<CliResult<Vec<_>>>()?;
     let view = UnstructuredMeshView {
         points: &geom.points,
         connectivity: &geom.connectivity,
@@ -68,7 +70,7 @@ pub(crate) fn write_vtk_mesh(
     };
     writer
         .push_step(timestep, &view, fields)
-        .map_err(|e| format!("VTK write error: {e}"))
+        .map_err(|e| CliError::Runtime(format!("VTK write error: {e}")))
 }
 
 /// Builds a synthetic 1-group `MacroXsField` for fixed-source `SP3` visualization demos.

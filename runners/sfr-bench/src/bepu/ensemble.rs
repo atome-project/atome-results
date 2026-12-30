@@ -44,6 +44,7 @@ use crate::benchmarks::nem_cmfd::{
     Ecco33RegionData, build_ecco33_region_data, build_hexz_core_regions,
     pack_ecco33_from_table,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{SimPrecision, parse_precision_flag};
 
 // - constants section                                                                - //
@@ -299,12 +300,12 @@ pub(super) trait PointProblem: Sync {
         &self,
         mult: &[f64],
         insertion: f64,
-    ) -> Result<(MacroXsField, MultiGroupOperator), String>;
+    ) -> CliResult<(MacroXsField, MultiGroupOperator)>;
     /// Power peaking of a solved state.
     ///
     /// # Errors
     /// Returns an error if the fission rates cannot be evaluated.
-    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> Result<f64, String>;
+    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> CliResult<f64>;
     /// Eigen configuration of the replica solves.
     fn eigen_config(&self) -> EigenConfig;
     /// CMFD configuration of the replica solves.
@@ -348,7 +349,7 @@ fn solve_point_cpu(
     insertion: f64,
     guess: Option<(&FluxVec, f64)>,
     prec: &SimPrecision,
-) -> Result<PointState, String> {
+) -> CliResult<PointState> {
     let (xs, op) = problem.assemble(mult, insertion)?;
     let sol = atome_neutronics::solve_eigenvalue_cmfd(
         problem.mesh(),
@@ -358,8 +359,7 @@ fn solve_point_cpu(
         &problem.cmfd_config(),
         &prec.eigen_tol,
         guess,
-    )
-    .map_err(|e| format!("replica solve: {e:?}"))?;
+    )?;
     let peak = problem.peaking(&op, &sol.solution.flux)?;
     Ok(PointState {
         k: sol.solution.keff,
@@ -374,9 +374,10 @@ fn solve_point_cpu(
 impl UqProblem {
     // constructors
 
-    fn new(cfg: &UqEnsembleConfig, prec: &SimPrecision) -> Result<Self, String> {
+    fn new(cfg: &UqEnsembleConfig, prec: &SimPrecision) -> CliResult<Self> {
         let coords = hex_ring_coords(cfg.rings);
-        let ring_max = u32::try_from(cfg.rings).map_err(|e| format!("rings: {e}"))?;
+        let ring_max = u32::try_from(cfg.rings)
+            .map_err(|e| CliError::Runtime(format!("rings: {e}")))?;
         let core_ring = ring_max.saturating_sub(2);
         let regions = build_hexz_core_regions(
             &coords,
@@ -391,8 +392,7 @@ impl UqProblem {
             HexSubdivision::Hex1,
             None,
             BoundaryCond::Vacuum,
-        )
-        .map_err(|e| format!("mesh: {e:?}"))?;
+        )?;
         let z_edges: Vec<f64> = (0..=cfg.nz)
             .map(|i| 160.0 * usize_to_f64(i) / usize_to_f64(cfg.nz))
             .collect();
@@ -401,14 +401,13 @@ impl UqProblem {
             z_edges,
             Some(regions.clone()),
             BoundaryCond::Vacuum,
-        )
-        .map_err(|e| format!("mesh: {e:?}"))?;
+        )?;
         let base = (0..3)
             .map(build_ecco33_region_data)
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         // The bank: every assembly of the ring inside the outermost fuel ring.
         let bank_ring = i32::try_from(core_ring.saturating_sub(1).max(1))
-            .map_err(|e| format!("bank ring: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("bank ring: {e}")))?;
         let n2d = coords.len();
         let mut control = Vec::new();
         for (h, c) in coords.iter().enumerate() {
@@ -447,7 +446,7 @@ impl UqProblem {
         insertion: f64,
         guess: Option<(&FluxVec, f64)>,
         prec: &SimPrecision,
-    ) -> Result<PointState, String> {
+    ) -> CliResult<PointState> {
         solve_point_cpu(self, mult, insertion, guess, prec)
     }
 
@@ -460,14 +459,13 @@ impl UqProblem {
     fn adjoint_sensitivities(
         &self,
         prec: &SimPrecision,
-    ) -> Result<(f64, Vec<f64>, [f64; 2]), String> {
+    ) -> CliResult<(f64, Vec<f64>, [f64; 2])> {
         let ones = vec![1.0_f64; self.params.len()];
         let (xs, op) = self.assemble(&ones, 0.0)?;
         let (cfg, cmfd, tol) = (eigen_config(), CmfdConfig::default(), &prec.eigen_tol);
         let fwd = atome_neutronics::solve_eigenvalue_cmfd(
             &self.mesh, &xs, &op, &cfg, &cmfd, tol, None,
-        )
-        .map_err(|e| format!("forward solve: {e:?}"))?;
+        )?;
         let k = fwd.solution.keff;
         let phi = &fwd.solution.flux;
         let adj = atome_neutronics::solve_adjoint_cmfd(
@@ -479,14 +477,12 @@ impl UqProblem {
             tol,
             Some(k),
             Some((phi, k)),
-        )
-        .map_err(|e| format!("adjoint solve: {e:?}"))?;
+        )?;
         let phi_adj = &adj.solution.flux.0;
-        let err = |e: atome_neutronics::NeutronicsError| format!("operator: {e:?}");
-        let f_phi = op.apply_f(&phi.0).map_err(err)?;
-        let m_phi = op.apply_m(&phi.0).map_err(err)?;
-        let ft_adj = op.apply_f_transpose(phi_adj).map_err(err)?;
-        let mt_adj = op.apply_m_transpose(phi_adj).map_err(err)?;
+        let f_phi = op.apply_f(&phi.0)?;
+        let m_phi = op.apply_m(&phi.0)?;
+        let ft_adj = op.apply_f_transpose(phi_adj)?;
+        let mt_adj = op.apply_m_transpose(phi_adj)?;
         let residual = |a: &[f64], b: &[f64]| {
             let num = a
                 .iter()
@@ -508,10 +504,10 @@ impl UqProblem {
             pert[p] = 1.0 - eps;
             let (_, op_down) = self.assemble(&pert, 0.0)?;
             pert[p] = 1.0;
-            let f_up = op_up.apply_f(&phi.0).map_err(err)?;
-            let f_down = op_down.apply_f(&phi.0).map_err(err)?;
-            let m_up = op_up.apply_m(&phi.0).map_err(err)?;
-            let m_down = op_down.apply_m(&phi.0).map_err(err)?;
+            let f_up = op_up.apply_f(&phi.0)?;
+            let f_down = op_down.apply_f(&phi.0)?;
+            let m_up = op_up.apply_m(&phi.0)?;
+            let m_down = op_down.apply_m(&phi.0)?;
             let num: f64 = phi_adj
                 .iter()
                 .enumerate()
@@ -543,7 +539,7 @@ impl PointProblem for UqProblem {
         &self,
         mult: &[f64],
         insertion: f64,
-    ) -> Result<(MacroXsField, MultiGroupOperator), String> {
+    ) -> CliResult<(MacroXsField, MultiGroupOperator)> {
         let mut tables = perturbed_tables(&self.base, &self.params, mult);
         if (self.fuel_scale - 1.0).abs() > 0.0 {
             for t in &mut tables {
@@ -566,17 +562,14 @@ impl PointProblem for UqProblem {
             pack_ecco33_from_table(&self.regions, &tables, 2)
         };
         let op = FvmNeutronicsSolver::new(TransportMode::TransportSp3, eigen_config())
-            .assemble_system(&self.mesh, &xs)
-            .map_err(|e| format!("assemble: {e:?}"))?;
+            .assemble_system(&self.mesh, &xs)?;
         Ok((xs, op))
     }
 
     /// Fission-density peaking factor: largest cell density over the volume-weighted mean of the
     /// fissile cells.
-    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> Result<f64, String> {
-        let rate = op
-            .cell_fission_source_rate(&flux.0)
-            .map_err(|e| format!("fission rate: {e:?}"))?;
+    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> CliResult<f64> {
+        let rate = op.cell_fission_source_rate(&flux.0)?;
         let vol = self.mesh.cell_volumes();
         let (mut num, mut den, mut peak) = (0.0_f64, 0.0_f64, 0.0_f64);
         for (r, v) in rate.iter().zip(vol) {
@@ -632,7 +625,7 @@ pub(super) trait PointBackend {
         problem: &dyn PointProblem,
         prec: &SimPrecision,
         jobs: &[PointJob<'_>],
-    ) -> Result<Vec<PointState>, String>;
+    ) -> CliResult<Vec<PointState>>;
     /// Lanes of the last batched call (`0` for the independent backends).
     fn last_lanes(&self) -> usize {
         0
@@ -656,14 +649,14 @@ impl PointBackend for CpuPoints {
         problem: &dyn PointProblem,
         prec: &SimPrecision,
         jobs: &[PointJob<'_>],
-    ) -> Result<Vec<PointState>, String> {
+    ) -> CliResult<Vec<PointState>> {
         let one = |j: &PointJob<'_>| {
             solve_point_cpu(problem, j.mult, j.insertion, j.guess, prec)
         };
         if self.parallel {
             let mut out = Vec::with_capacity(jobs.len());
             for chunk in jobs.chunks(host_lane_cap(problem)) {
-                out.extend(chunk.par_iter().map(one).collect::<Result<Vec<_>, _>>()?);
+                out.extend(chunk.par_iter().map(one).collect::<CliResult<Vec<_>>>()?);
             }
             Ok(out)
         } else {
@@ -690,7 +683,7 @@ impl PointBackend for GpuPoints<'_> {
         problem: &dyn PointProblem,
         prec: &SimPrecision,
         jobs: &[PointJob<'_>],
-    ) -> Result<Vec<PointState>, String> {
+    ) -> CliResult<Vec<PointState>> {
         jobs.iter()
             .map(|j| {
                 let (xs, op) = problem.assemble(j.mult, j.insertion)?;
@@ -724,7 +717,7 @@ fn solve_jobs_batched<F>(
     jobs: &[PointJob<'_>],
     lanes: usize,
     mut solve_chunk: F,
-) -> Result<Vec<PointState>, String>
+) -> CliResult<Vec<PointState>>
 where
     F: for<'m> FnMut(
         &[BatchMember<'m>],
@@ -738,7 +731,7 @@ where
         let assembled = chunk
             .par_iter()
             .map(|j| problem.assemble(j.mult, j.insertion))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<CliResult<Vec<_>>>()?;
         let members: Vec<BatchMember<'_>> = chunk
             .iter()
             .zip(&assembled)
@@ -748,9 +741,9 @@ where
                 guess: j.guess,
             })
             .collect();
-        let sols = solve_chunk(&members).map_err(|e| format!("batched solve: {e:?}"))?;
+        let sols = solve_chunk(&members)?;
         for (sol, (_, op)) in sols.into_iter().zip(&assembled) {
-            let sol = sol.map_err(|e| format!("batched lane: {e:?}"))?;
+            let sol = sol?;
             let peak = problem.peaking(op, &sol.solution.flux)?;
             out.push(PointState {
                 k: sol.solution.keff,
@@ -782,7 +775,7 @@ impl PointBackend for CpuBatchedPoints {
         problem: &dyn PointProblem,
         prec: &SimPrecision,
         jobs: &[PointJob<'_>],
-    ) -> Result<Vec<PointState>, String> {
+    ) -> CliResult<Vec<PointState>> {
         let lanes = self.lanes.max(1).min(host_lane_cap(problem));
         self.last_lanes = lanes.min(jobs.len());
         solve_jobs_batched(problem, jobs, lanes, |members| {
@@ -859,24 +852,24 @@ impl PointBackend for GpuBatchedPoints<'_> {
         problem: &dyn PointProblem,
         prec: &SimPrecision,
         jobs: &[PointJob<'_>],
-    ) -> Result<Vec<PointState>, String> {
+    ) -> CliResult<Vec<PointState>> {
         let (rt, lib) = (&self.ctx.rt, &self.ctx.lib);
         // Memory plan: as many lanes as fit in 80 % of the free device memory.
         let (free, _) = rt
             .context()
             .mem_get_info()
-            .map_err(|e| format!("device memory query: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("device memory query: {e:?}")))?;
         let fit = atome_kernel::cast::f64_to_usize_trunc(
             0.8 * atome_kernel::cast::u64_to_f64(u64::try_from(free).unwrap_or(u64::MAX))
                 / problem.lane_bytes(),
         )
         .unwrap_or(0);
         if fit == 0 {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "one batched lane needs about {:.0} MiB, the device has {} MiB free",
                 problem.lane_bytes() / 1_048_576.0,
                 free / 1_048_576
-            ));
+            )));
         }
         let mut lanes = self
             .lanes
@@ -919,7 +912,7 @@ impl PointBackend for GpuBatchedPoints<'_> {
             });
             match run {
                 // The plan is an estimate: when the device runs out of memory, halve the lanes.
-                Err(e) if lanes > 1 && e.contains("OUT_OF_MEMORY") => {
+                Err(e) if lanes > 1 && e.to_string().contains("OUT_OF_MEMORY") => {
                     eprintln!(
                         "[gpu-batched] {lanes} lanes ran out of device memory; retrying with {}",
                         lanes / 2
@@ -949,9 +942,9 @@ struct ModeSolver<'p, 'b> {
 
 // - error mapping helpers section                                                    - //
 
-/// Wraps a formatted solver error string into `UqError::Solver`.
-fn uq_err(e: String) -> UqError {
-    UqError::Solver(e)
+/// Wraps a CLI error into `UqError::Solver`.
+fn uq_err(e: &CliError) -> UqError {
+    UqError::Solver(e.to_string())
 }
 
 // - mode solver impl section                                                         - //
@@ -992,7 +985,7 @@ impl ModeSolver<'_, '_> {
                     .collect();
                 self.points
                     .solve_many(self.problem, self.prec, &jobs)
-                    .map_err(uq_err)?
+                    .map_err(|e| uq_err(&e))?
             };
             for (&i, st) in pending.iter().zip(states) {
                 cycles[i] += st.cycles;
@@ -1014,7 +1007,7 @@ impl ModeSolver<'_, '_> {
                 .collect();
             self.points
                 .solve_many(self.problem, self.prec, &jobs)
-                .map_err(uq_err)?
+                .map_err(|e| uq_err(&e))?
         };
         Ok(finals
             .into_iter()
@@ -1073,7 +1066,7 @@ impl BatchSolver for ModeSolver<'_, '_> {
                 let states = self
                     .points
                     .solve_many(self.problem, self.prec, &jobs)
-                    .map_err(uq_err)?;
+                    .map_err(|e| uq_err(&e))?;
                 Ok(states
                     .into_iter()
                     .map(|s| vec![s.k, s.peak, usize_to_f64(s.cycles)])
@@ -1093,7 +1086,7 @@ impl BatchSolver for ModeSolver<'_, '_> {
                 let states = self
                     .points
                     .solve_many(self.problem, self.prec, &jobs)
-                    .map_err(uq_err)?;
+                    .map_err(|e| uq_err(&e))?;
                 Ok(states
                     .into_iter()
                     .map(|s| {
@@ -1136,7 +1129,7 @@ fn linear_cross_check(
     cfg: &UqEnsembleConfig,
     prec: &SimPrecision,
     scale: f64,
-) -> Result<UqLinearCheck, String> {
+) -> CliResult<UqLinearCheck> {
     let mut small = cfg.clone();
     small.mode = UqMode::Fixed;
     for p in &mut small.params {
@@ -1144,14 +1137,12 @@ fn linear_cross_check(
     }
     if let Some(f) = &small.covariance {
         let c: Vec<f64> = f.covariance().iter().map(|v| v * scale * scale).collect();
-        small.covariance = Some(
-            CovarianceFactor::from_relative_covariance(f.names(), &c)
-                .map_err(|e| e.to_string())?,
-        );
+        small.covariance =
+            Some(CovarianceFactor::from_relative_covariance(f.names(), &c)?);
     }
     let problem = UqProblem::new(&small, prec)?;
     let (k0, sens, residuals) = problem.adjoint_sensitivities(prec)?;
-    let mult = small.design().multipliers().map_err(|e| e.to_string())?;
+    let mult = small.design().multipliers()?;
     let mut cpu = CpuPoints { parallel: true };
     let jobs: Vec<PointJob<'_>> = mult
         .iter()
@@ -1189,9 +1180,7 @@ fn linear_cross_check(
 }
 
 /// The replica inputs of `cfg`: sampled multipliers, or the sweep's insertion points.
-fn ensemble_inputs(
-    cfg: &UqEnsembleConfig,
-) -> Result<(Vec<String>, Vec<Vec<f64>>), String> {
+fn ensemble_inputs(cfg: &UqEnsembleConfig) -> CliResult<(Vec<String>, Vec<Vec<f64>>)> {
     match cfg.mode {
         UqMode::Sweep { points } => {
             let n = points.max(2);
@@ -1204,7 +1193,7 @@ fn ensemble_inputs(
         }
         UqMode::Fixed | UqMode::Critical => {
             let d = cfg.design();
-            Ok((d.names(), d.multipliers().map_err(|e| e.to_string())?))
+            Ok((d.names(), d.multipliers()?))
         }
     }
 }
@@ -1214,7 +1203,7 @@ fn run_uq_ensemble(
     cfg: &UqEnsembleConfig,
     prec: &SimPrecision,
     points: &mut dyn PointBackend,
-) -> Result<EnsembleRun, String> {
+) -> CliResult<EnsembleRun> {
     let problem = UqProblem::new(cfg, prec)?;
     let (names, inputs) = ensemble_inputs(cfg)?;
     let mut solver = ModeSolver {
@@ -1223,7 +1212,7 @@ fn run_uq_ensemble(
         points,
         mode: cfg.mode,
     };
-    run_ensemble(&names, inputs, &mut solver).map_err(|e| e.to_string())
+    Ok(run_ensemble(&names, inputs, &mut solver)?)
 }
 
 /// Writes `uq_replicas.csv`, `uq_summary.csv`, optional `uq_covariance_factor.csv`, and sweep S-curve SVG.
@@ -1231,10 +1220,11 @@ fn write_outputs(
     out_dir: &Path,
     cfg: &UqEnsembleConfig,
     run: &EnsembleRun,
-) -> Result<(), String> {
-    fs::create_dir_all(out_dir).map_err(|e| format!("create out_dir: {e}"))?;
-    let w = |name: &str, text: String| {
-        fs::write(out_dir.join(name), text).map_err(|e| format!("write {name}: {e}"))
+) -> CliResult<()> {
+    fs::create_dir_all(out_dir)?;
+    let w = |name: &str, text: String| -> CliResult<()> {
+        fs::write(out_dir.join(name), text)?;
+        Ok(())
     };
     w("uq_replicas.csv", run.replicas_csv(cfg.seed))?;
     w("uq_summary.csv", run.summary_csv(cfg.seed))?;
@@ -1258,20 +1248,15 @@ fn write_outputs(
                 color: SERIES_COLORS[0],
                 points: &pts,
             }],
-        )
-        .map_err(|e| format!("S-curve svg: {e:?}"))?;
+        )?;
     }
     Ok(())
 }
 
 /// Writes `uq_linear_check.csv` comparing nonlinear ensemble variance against adjoint first-order prediction.
-fn write_linear_check(
-    out_dir: &Path,
-    scale: f64,
-    chk: &UqLinearCheck,
-) -> Result<(), String> {
+fn write_linear_check(out_dir: &Path, scale: f64, chk: &UqLinearCheck) -> CliResult<()> {
     use std::fmt::Write as _;
-    fs::create_dir_all(out_dir).map_err(|e| format!("create out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)?;
     let mut csv = String::from(
         "scale,k0,var_nonlinear,var_linear,variance_ratio,max_dev_over_std,fwd_residual,adj_residual",
     );
@@ -1293,7 +1278,8 @@ fn write_linear_check(
         let _ = write!(csv, ",{s:.8e}");
     }
     csv.push('\n');
-    fs::write(out_dir.join("uq_linear_check.csv"), csv).map_err(|e| format!("write: {e}"))
+    fs::write(out_dir.join("uq_linear_check.csv"), csv)?;
+    Ok(())
 }
 
 // - cli options structures section                                                   - //
@@ -1316,14 +1302,17 @@ const USAGE: &str = "usage: atome-cli uq-ensemble <out_dir> [--precision fast|st
 // - cli dispatch section                                                             - //
 
 /// Parses CLI value `v` into `T` with a flag-tagged error message.
-fn parse_value<T: std::str::FromStr>(flag: &str, v: &str) -> Result<T, String> {
+fn parse_value<T: std::str::FromStr>(flag: &str, v: &str) -> CliResult<T> {
     v.parse::<T>()
-        .map_err(|_| format!("bad value '{v}' for {flag}"))
+        .map_err(|_| CliError::Usage(format!("bad value '{v}' for {flag}")))
 }
 
 /// Parses `atome-cli uq-ensemble` flags and validates replica/ring/plane bounds.
-fn parse_uq_args(args: &[String]) -> Result<UqOpts, String> {
-    let dir = args.get(2).ok_or_else(|| USAGE.to_owned())?.clone();
+fn parse_uq_args(args: &[String]) -> CliResult<UqOpts> {
+    let dir = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(USAGE.to_owned()))?
+        .clone();
     let mut o = UqOpts {
         dir,
         prec: SimPrecision::standard(),
@@ -1354,23 +1343,23 @@ fn parse_uq_args(args: &[String]) -> Result<UqOpts, String> {
         if takes_value {
             let v = args
                 .get(i + 1)
-                .ok_or_else(|| format!("{flag} needs a value"))?;
+                .ok_or_else(|| CliError::Usage(format!("{flag} needs a value")))?;
             match flag {
                 "--replicas" => o.cfg.n_replicas = parse_value(flag, v)?,
                 "--seed" => o.cfg.seed = parse_value(flag, v)?,
                 "--sampling" => {
-                    o.cfg.scheme = Scheme::parse(v).map_err(|e| e.to_string())?;
+                    o.cfg.scheme =
+                        Scheme::parse(v).map_err(|e| CliError::Usage(e.to_string()))?;
                 }
                 "--covariance" => {
-                    let text = fs::read_to_string(v).map_err(|e| format!("{v}: {e}"))?;
-                    let f =
-                        CovarianceFactor::from_csv(&text).map_err(|e| e.to_string())?;
+                    let text = fs::read_to_string(v)?;
+                    let f = CovarianceFactor::from_csv(&text)?;
                     if f.len() != o.cfg.params.len() {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "covariance of {} parameters, the ensemble has {}",
                             f.len(),
                             o.cfg.params.len()
-                        ));
+                        )));
                     }
                     o.cfg.covariance = Some(f);
                 }
@@ -1382,18 +1371,18 @@ fn parse_uq_args(args: &[String]) -> Result<UqOpts, String> {
                 "--lanes" => {
                     o.lanes = parse_value(flag, v)?;
                     if !(1..=64).contains(&o.lanes) {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "--lanes must be in 1..=64, got {}",
                             o.lanes
-                        ));
+                        )));
                     }
                 }
                 _ => {
                     let s: f64 = parse_value(flag, v)?;
                     if s <= 0.0 || !s.is_finite() {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "--linear-check needs a positive scale, got {s}"
-                        ));
+                        )));
                     }
                     o.linear_scale = Some(s);
                 }
@@ -1401,28 +1390,31 @@ fn parse_uq_args(args: &[String]) -> Result<UqOpts, String> {
             i += 2;
             continue;
         }
-        match parse_precision_flag(args, &mut i, &mut o.prec) {
-            Ok(true) => {}
-            Ok(false) => return Err(format!("unknown flag '{flag}'\n{USAGE}")),
-            Err(msg) => return Err(msg),
+        if parse_precision_flag(args, &mut i, &mut o.prec)? {
+            continue;
         }
+        return Err(CliError::Usage(format!("unknown flag '{flag}'\n{USAGE}")));
     }
     o.cfg.mode = match mode.as_str() {
         "fixed" => UqMode::Fixed,
         "critical" => UqMode::Critical,
         "sweep" => UqMode::Sweep { points },
         other => {
-            return Err(format!("unknown mode '{other}' (fixed, critical or sweep)"));
+            return Err(CliError::Usage(format!(
+                "unknown mode '{other}' (fixed, critical or sweep)"
+            )));
         }
     };
     if o.cfg.n_replicas < 2 || o.cfg.rings < 3 || o.cfg.nz < 2 {
-        return Err("need at least 2 replicas, 3 rings and 2 planes".to_owned());
+        return Err(CliError::Usage(
+            "need at least 2 replicas, 3 rings and 2 planes".to_owned(),
+        ));
     }
     Ok(o)
 }
 
 /// Dispatches `run_uq_ensemble` onto the selected backend (`cpu`, `cpu-serial`, `cpu-batched`, `gpu`, `gpu-batched`).
-fn run_on_backend(o: &UqOpts) -> Result<EnsembleRun, String> {
+fn run_on_backend(o: &UqOpts) -> CliResult<EnsembleRun> {
     match o.backend.as_str() {
         "cpu" | "cpu-serial" => {
             let mut cpu = CpuPoints {
@@ -1462,78 +1454,58 @@ fn run_on_backend(o: &UqOpts) -> Result<EnsembleRun, String> {
             };
             run_uq_ensemble(&o.cfg, &o.prec, &mut gpu)
         }
-        other => Err(format!(
+        other => Err(CliError::Usage(format!(
             "backend '{other}' is not available in this build (cpu, cpu-serial, cpu-batched{})",
             if cfg!(feature = "cuda") {
                 ", gpu, gpu-batched"
             } else {
                 "; rebuild with --features cuda for gpu"
             }
-        )),
+        ))),
     }
 }
 
 /// `atome-cli uq-ensemble <out_dir> [options]` (see [`USAGE`]).
 pub(crate) fn dispatch_uq_ensemble(args: &[String]) -> ExitCode {
-    let o = match parse_uq_args(args) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("uq-ensemble: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let dir = o.dir.as_str();
-    if let Some(scale) = o.linear_scale {
-        let chk = linear_cross_check(&o.cfg, &o.prec, scale)
-            .and_then(|c| write_linear_check(Path::new(dir), scale, &c).map(|()| c));
-        return match chk {
-            Ok(c) => {
-                println!(
-                    "uq-ensemble linear check ok: k0 {:.9}, sigma x {scale:e}: variance ratio {:.6} (nonlinear / adjoint), max replica deviation {:.2e} std, residuals {:.1e}/{:.1e} -> {dir}",
-                    c.k0,
-                    c.var_nonlinear / c.var_linear,
-                    c.max_dev_over_std,
-                    c.residuals[0],
-                    c.residuals[1]
-                );
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("uq-ensemble linear check error: {e}");
-                ExitCode::from(1)
-            }
-        };
-    }
-    let run = run_on_backend(&o)
-        .and_then(|r| write_outputs(Path::new(dir), &o.cfg, &r).map(|()| r));
-    match run {
-        Ok(r) => {
-            let bound = |b: Option<f64>| {
-                b.map_or_else(|| "n/a".to_owned(), |v| format!("{v:.6}"))
-            };
-            let head = r.summaries.first();
+    let res: CliResult<()> = (|| {
+        let o = parse_uq_args(args)?;
+        let dir = o.dir.as_str();
+        if let Some(scale) = o.linear_scale {
+            let c = linear_cross_check(&o.cfg, &o.prec, scale)?;
+            write_linear_check(Path::new(dir), scale, &c)?;
             println!(
-                "uq-ensemble ok: mode {:?}, backend {}, sampling {}, {} replicas in {} batch(es), {}: mean {:.6} std {:.3e}, Wilks 95/95 (order {}) [{}, {}] ({:.2}s) -> {dir}",
-                o.cfg.mode,
-                o.backend,
-                o.cfg.scheme.name(),
-                r.inputs.len(),
-                r.batches,
-                head.map_or("-", |s| s.name.as_str()),
-                head.map_or(f64::NAN, |s| s.moments.mean),
-                head.map_or(f64::NAN, |s| s.moments.std),
-                head.map_or(0, |s| s.wilks.order),
-                bound(head.and_then(|s| s.wilks.lower)),
-                bound(head.and_then(|s| s.wilks.upper)),
-                r.wall_s
+                "uq-ensemble linear check ok: k0 {:.9}, sigma x {scale:e}: variance ratio {:.6} (nonlinear / adjoint), max replica deviation {:.2e} std, residuals {:.1e}/{:.1e} -> {dir}",
+                c.k0,
+                c.var_nonlinear / c.var_linear,
+                c.max_dev_over_std,
+                c.residuals[0],
+                c.residuals[1]
             );
-            ExitCode::SUCCESS
+            return Ok(());
         }
-        Err(e) => {
-            eprintln!("uq-ensemble error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        let r = run_on_backend(&o)?;
+        write_outputs(Path::new(dir), &o.cfg, &r)?;
+        let bound =
+            |b: Option<f64>| b.map_or_else(|| "n/a".to_owned(), |v| format!("{v:.6}"));
+        let head = r.summaries.first();
+        println!(
+            "uq-ensemble ok: mode {:?}, backend {}, sampling {}, {} replicas in {} batch(es), {}: mean {:.6} std {:.3e}, Wilks 95/95 (order {}) [{}, {}] ({:.2}s) -> {dir}",
+            o.cfg.mode,
+            o.backend,
+            o.cfg.scheme.name(),
+            r.inputs.len(),
+            r.batches,
+            head.map_or("-", |s| s.name.as_str()),
+            head.map_or(f64::NAN, |s| s.moments.mean),
+            head.map_or(f64::NAN, |s| s.moments.std),
+            head.map_or(0, |s| s.wilks.order),
+            bound(head.and_then(|s| s.wilks.lower)),
+            bound(head.and_then(|s| s.wilks.upper)),
+            r.wall_s
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("uq-ensemble", res)
 }
 
 // ------------------------------------------------------------------------------------ //

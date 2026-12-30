@@ -54,6 +54,7 @@ use crate::benchmarks::spx_core::{
     SpxBenchOpts, SpxSetup, build_spx_hex_z_mesh, density_for_spx_region_in_bundle,
     load_spx_bundle_and_map, pack_hexz_column_states, resolve_spx_region_indices,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
 // - cluster selection enum section                                                   - //
@@ -90,14 +91,14 @@ impl CutoutClusterSel {
     ///
     /// # Errors
     /// Returns an explanatory error on an unrecognized cluster name.
-    pub fn parse(s: &str) -> Result<Self, String> {
+    pub fn parse(s: &str) -> CliResult<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "ring4-scp-7sa" | "ring4" | "cluster-a" => Ok(Self::Ring4Scp7Sa),
             "outer-scp-dimep-7sa" | "outer" | "cluster-b" => Ok(Self::OuterScpDimep7Sa),
             "both" => Ok(Self::Both),
-            other => Err(format!(
+            other => Err(CliError::Usage(format!(
                 "invalid --cluster '{other}' (expected ring4-scp-7sa | outer-scp-dimep-7sa | both)"
-            )),
+            ))),
         }
     }
 
@@ -557,7 +558,7 @@ fn verify_atom_conservation_for_kind(
     infos: &[CutoutSaInfo],
     reg: usize,
     (pin_tag, rim_tag): (HetCellTag, HetCellTag),
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     let Some(info) = infos
         .iter()
         .find(|i| Some(i.kind) == cutout_kind_for_tag(pin_tag))
@@ -570,7 +571,7 @@ fn verify_atom_conservation_for_kind(
     let f_p = a_pins / a_sa;
     let f_r = a_rim / a_sa;
     let n_na = SodiumFinkLeibowitz::atom_density_b_cm(865.0)
-        .map_err(|e| format!("na atom density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na atom density: {e:?}")))?;
     let mut max_err = 0.0_f64;
     for &zai in &bundle.manifest().nuclide_zais {
         let n_hom = density_for_spx_region_in_bundle(
@@ -593,9 +594,9 @@ fn verify_atom_conservation_for_kind(
         max_err = max_err.max(err);
     }
     if max_err >= 1.0e-13 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "pin/rim atom conservation error {max_err:.3e} >= 1e-13"
-        ));
+        )));
     }
     Ok(max_err)
 }
@@ -606,7 +607,7 @@ fn verify_all_atom_conservation(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
     infos: &[CutoutSaInfo],
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     let pairs = [
         (lut.ic_mox, HetCellTag::MoxPin, HetCellTag::MoxRim),
         (lut.oc_mox, HetCellTag::MoxPin, HetCellTag::MoxRim),
@@ -655,17 +656,18 @@ fn fill_pin_rim_densities(
     tag: HetCellTag,
     rho_na: f64,
     dens: &mut Vec<f64>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let zais = &bundle.manifest().nuclide_zais;
     let n_na_pure = if rho_na <= 0.0 {
         0.0
     } else {
         SodiumFinkLeibowitz::atom_density_b_cm(rho_na)
-            .map_err(|e| format!("na density: {e:?}"))?
+            .map_err(|e| CliError::Runtime(format!("na density: {e:?}")))?
     };
     let (f_p, f_r) = match cutout_kind_for_tag(tag) {
-        Some(k) => area_table[cutout_kind_slot(k)]
-            .ok_or_else(|| format!("missing CutoutSaInfo for {k:?}"))?,
+        Some(k) => area_table[cutout_kind_slot(k)].ok_or_else(|| {
+            CliError::Runtime(format!("missing CutoutSaInfo for {k:?}"))
+        })?,
         None => (1.0, 1.0),
     };
     let inv_denom = if tag == HetCellTag::Homog {
@@ -698,7 +700,7 @@ fn eval_m9_cell_state_xs_with_scratch(
     tag: HetCellTag,
     (t_eff, t_na, rho_na): (f64, f64, f64),
     scratch: &mut CutoutXsScratch,
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     // Stack-backed unity SPH slice avoids per-cell heap allocation for all standard <= 64G bundles.
     const ONES_64: [f64; 64] = [1.0; 64];
     let bundle = provider.bundle();
@@ -745,7 +747,7 @@ fn eval_m9_cell_state_xs_with_scratch(
             sph,
             escape_opt,
         )
-        .map_err(|e| format!("eval m9 cell xs: {e:?}"))
+        .map_err(|e| CliError::Runtime(format!("eval m9 cell xs: {e:?}")))
 }
 
 // - xs cache structures section                                                      - //
@@ -772,7 +774,7 @@ fn pack_cutout_macro_xs(
     regions_3d: &[usize],
     heterog: bool,
     (t_eff_cells, t_na_cells, rho_na_cells): (&[f64], &[f64], &[f64]),
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let provider = BondarenkoXsProvider::new(bundle);
     let m = bundle.manifest();
     let (ng, idel) = (m.num_groups, m.delayed_group_count);
@@ -787,7 +789,9 @@ fn pack_cutout_macro_xs(
         || t_na_cells.len() != n_cells
         || rho_na_cells.len() != n_cells
     {
-        return Err("m9 XS cell field length mismatch".to_string());
+        return Err(CliError::Runtime(
+            "m9 XS cell field length mismatch".to_string(),
+        ));
     }
     let mut slot_of: HashMap<CutoutXsKey, usize> =
         HashMap::with_capacity((n_cells / 4).clamp(64, 8_192));
@@ -821,9 +825,11 @@ fn pack_cutout_macro_xs(
         }
     }
     if !validate_index_map(&cell_state, n_cells, states.len()) {
-        return Err("m9 cell-to-state map failed C15 total index validation".to_string());
+        return Err(CliError::Runtime(
+            "m9 cell-to-state map failed C15 total index validation".to_string(),
+        ));
     }
-    let state_xs_res: Vec<Result<MacroXsField, String>> = states
+    let state_xs_res: Vec<CliResult<MacroXsField>> = states
         .par_iter()
         .map_init(
             || CutoutXsScratch::new(n_nuc, ng),
@@ -847,10 +853,13 @@ fn pack_cutout_macro_xs(
     let _ = (n_cells, ng, idel);
     let cell_to_state: Vec<u32> = cell_state
         .into_iter()
-        .map(|slot| u32::try_from(slot).map_err(|_| "m9 state index > u32".to_string()))
+        .map(|slot| {
+            u32::try_from(slot)
+                .map_err(|_| CliError::Runtime("m9 state index > u32".to_string()))
+        })
         .collect::<Result<_, _>>()?;
     MacroXsField::from_one_cell_fields(cell_to_state, &state_xs)
-        .map_err(|e| format!("m9 state-indexed MacroXsField: {e}"))
+        .map_err(|e| CliError::Runtime(format!("m9 state-indexed MacroXsField: {e}")))
 }
 
 /// Broadcasts assembly-layer temperatures `[K]` and sodium density `[kg/m^3]` (`[sa * nz + iz]`)
@@ -894,7 +903,7 @@ fn relax_sa_cell_temps_from_th(
     p_out: Pascal,
     omega: f64,
     (te_cur, tn_cur, rn_cur): (&mut [f64], &mut [f64], &mut [f64]),
-) -> Result<(), String> {
+) -> CliResult<()> {
     let nz = mesh.nz();
     let n_sa = mesh.base_2d().n_assemblies();
     let n2d = mesh.base_2d().num_cells();
@@ -917,7 +926,7 @@ fn relax_sa_cell_temps_from_th(
                 if bits != cached_tn_bits {
                     cached_rho = SodiumFinkLeibowitz
                         .density(Kelvin::new(tn_upd), p_out)
-                        .map_err(|e| format!("bg na rho: {e:?}"))?;
+                        .map_err(|e| CliError::Runtime(format!("bg na rho: {e:?}")))?;
                     cached_tn_bits = bits;
                 }
                 rn_cur[c3] = cached_rho;
@@ -973,12 +982,12 @@ fn cell_powers_from_flux(
     phi: &FluxVec,
     vols: &[f64],
     total_power_w: f64,
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let phi_p = normalize_power(op, phi, total_power_w)
-        .map_err(|e| format!("norm pwr: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("norm pwr: {e:?}")))?;
     let (qp, qd) = op
         .cell_prompt_and_decay_power(&phi_p.0)
-        .map_err(|e| format!("q power: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("q power: {e:?}")))?;
     Ok(qp
         .iter()
         .zip(&qd)
@@ -1097,7 +1106,7 @@ pub(crate) fn evaluate_tier2a_mox_subchannels(
     mox_specs: &HashMap<usize, SubchannelAssemblySpec>,
     sub_cfg: &SubchannelConfig,
     nz: usize,
-) -> Result<HashMap<usize, SubchannelAssemblySolution>, String> {
+) -> CliResult<HashMap<usize, SubchannelAssemblySolution>> {
     let n_hex = map.assemblies.len();
     let sa_power_w: Vec<f64> = (0..n_hex)
         .map(|sa| p_nodes[sa * nz..(sa + 1) * nz].iter().sum())
@@ -1135,16 +1144,18 @@ pub(crate) fn evaluate_tier2a_mox_subchannels(
                 2.0e5,
                 sub_cfg,
             )
-            .map_err(|e| format!("t2a subchannel SA {sa_idx}: {e:?}"))?;
+            .map_err(|e| {
+                CliError::Runtime(format!("t2a subchannel SA {sa_idx}: {e:?}"))
+            })?;
             if sol.energy_balance_rel_err >= 1.0e-12 {
-                return Err(format!(
+                return Err(CliError::GateFailed(format!(
                     "Tier 2a enthalpy balance error {:.3e} >= 1e-12",
                     sol.energy_balance_rel_err
-                ));
+                )));
             }
             Ok((sa_idx, sol))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     Ok(res.into_iter().collect())
 }
 
@@ -1164,11 +1175,11 @@ fn evaluate_cutout_mox_subchannels(
     cell_pwr_w: &[f64],
     sub_cfg: &SubchannelConfig,
     redistribute_rim: bool,
-) -> Result<(HashMap<usize, SubchannelAssemblySolution>, f64, f64), String> {
+) -> CliResult<(HashMap<usize, SubchannelAssemblySolution>, f64, f64)> {
     let p_nodes = aggregate_sa_layer_powers(mesh, cell_pwr_w);
     let core_th = th_model
         .solve_steady(&p_nodes, bc)
-        .map_err(|e| format!("ablation core th: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("ablation core th: {e:?}")))?;
     let mox_sas: Vec<usize> = cluster_sas
         .iter()
         .filter_map(|&(sa_idx, kind)| (kind == CutoutKind::Mox271).then_some(sa_idx))
@@ -1191,16 +1202,18 @@ fn evaluate_cutout_mox_subchannels(
                 2.0e5,
                 sub_cfg,
             )
-            .map_err(|e| format!("ablation subchannel SA {sa_idx}: {e:?}"))?;
+            .map_err(|e| {
+                CliError::Runtime(format!("ablation subchannel SA {sa_idx}: {e:?}"))
+            })?;
             if sol.energy_balance_rel_err >= 1.0e-12 {
-                return Err(format!(
+                return Err(CliError::GateFailed(format!(
                     "ablation enthalpy balance error {:.3e} >= 1e-12",
                     sol.energy_balance_rel_err
-                ));
+                )));
             }
             Ok((sa_idx, perr, sol))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let mut sols = HashMap::with_capacity(res.len());
     let mut max_perr = 0.0_f64;
     let mut max_bal = 0.0_f64;
@@ -1231,7 +1244,7 @@ pub(crate) fn solve_tier1_coupled_step(
     warm_eig: (&FluxVec, f64),
     init_temps: (&[f64], &[f64], &[f64]),
     backend: &mut ComputeBackend,
-) -> Result<(f64, FluxVec, Vec<f64>, atome_data::ThField), String> {
+) -> CliResult<(f64, FluxVec, Vec<f64>, atome_data::ThField)> {
     let ng = bundle.manifest().num_groups;
     let n_nuc = bundle.manifest().nuclide_zais.len();
     let n_hex = bc.t_in.len();
@@ -1293,7 +1306,7 @@ pub(crate) fn solve_tier1_coupled_step(
             neut.config.precond,
             h_pattern,
         )
-        .map_err(|e| format!("t1 coupled op: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("t1 coupled op: {e:?}")))?;
         let eig = backend.solve_eigen_cmfd(
             h_mesh,
             &xs,
@@ -1313,7 +1326,7 @@ pub(crate) fn solve_tier1_coupled_step(
         last_p_nodes = aggregate_tier1_sa_layer_powers(n_hex, cph, nz, &cell_pwr);
         let th = th_model
             .solve_steady(&last_p_nodes, bc)
-            .map_err(|e| format!("t1 coupled th: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("t1 coupled th: {e:?}")))?;
         let mut max_dtf = 0.0_f64;
         let mut max_dtna = 0.0_f64;
         for i in 0..n_nodes {
@@ -1325,7 +1338,7 @@ pub(crate) fn solve_tier1_coupled_step(
             tn[i] = omega * nn_v + (1.0 - omega) * tn[i];
             rn[i] = SodiumFinkLeibowitz
                 .density(Kelvin::new(tn[i]), bc.p_out)
-                .map_err(|e| format!("t1 coupled rho: {e:?}"))?;
+                .map_err(|e| CliError::Runtime(format!("t1 coupled rho: {e:?}")))?;
         }
         last_th_opt = Some(th);
         if iter > 0
@@ -1336,7 +1349,8 @@ pub(crate) fn solve_tier1_coupled_step(
             break;
         }
     }
-    let last_th = last_th_opt.ok_or_else(|| "t1 coupled loop ran 0 iters".to_owned())?;
+    let last_th = last_th_opt
+        .ok_or_else(|| CliError::Runtime("t1 coupled loop ran 0 iters".to_owned()))?;
     Ok((prev_k, prev_flux, last_p_nodes, last_th))
 }
 
@@ -1367,7 +1381,7 @@ pub(crate) fn run_cutout_picard_loop(
     mox_specs: &HashMap<usize, SubchannelAssemblySpec>,
     sub_cfg: &SubchannelConfig,
     backend: &mut ComputeBackend,
-) -> Result<CutoutPicardOut, String> {
+) -> CliResult<CutoutPicardOut> {
     let (mut te_cur, mut tn_cur, mut rn_cur) =
         fill_sa_cell_temps(mesh, init_sa_temps.0, init_sa_temps.1, init_sa_temps.2);
     let mut prev_eig = init_eig.map(|(f, k)| (f.clone(), k));
@@ -1400,7 +1414,7 @@ pub(crate) fn run_cutout_picard_loop(
             neut.config.precond,
             pattern,
         )
-        .map_err(|e| format!("m9 picard op: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m9 picard op: {e:?}")))?;
         let guess_ref = prev_eig.as_ref().map(|(f, k)| (f, *k));
         let eig_p = backend.solve_eigen_cmfd_partitioned(
             mesh,
@@ -1425,7 +1439,7 @@ pub(crate) fn run_cutout_picard_loop(
         let p_nodes = aggregate_sa_layer_powers(mesh, &last_pwr);
         let core_th = th_model
             .solve_steady(&p_nodes, bc)
-            .map_err(|e| format!("m9 picard core th: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("m9 picard core th: {e:?}")))?;
         relax_sa_cell_temps_from_th(
             mesh,
             &core_th.t_eff,
@@ -1453,16 +1467,18 @@ pub(crate) fn run_cutout_picard_loop(
                     2.0e5,
                     sub_cfg,
                 )
-                .map_err(|e| format!("m9 picard subchannel SA {sa_idx}: {e:?}"))?;
+                .map_err(|e| {
+                    CliError::Runtime(format!("m9 picard subchannel SA {sa_idx}: {e:?}"))
+                })?;
                 if sol.energy_balance_rel_err >= 1.0e-12 {
-                    return Err(format!(
+                    return Err(CliError::GateFailed(format!(
                         "Tier 3 enthalpy balance error {:.3e} >= 1e-12",
                         sol.energy_balance_rel_err
-                    ));
+                    )));
                 }
                 Ok((sa_idx, perr, sol))
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<CliResult<Vec<_>>>()?;
 
         let mut max_dtf = 0.0_f64;
         let mut max_dtna = 0.0_f64;
@@ -1491,7 +1507,7 @@ pub(crate) fn run_cutout_picard_loop(
     }
     let final_flux = prev_eig
         .map(|p| p.0)
-        .ok_or_else(|| "m9 picard loop ran 0 iters".to_owned())?;
+        .ok_or_else(|| CliError::Runtime("m9 picard loop ran 0 iters".to_owned()))?;
     Ok(CutoutPicardOut {
         keff: k_out,
         flux: final_flux,
@@ -1508,7 +1524,7 @@ fn write_cluster_ablation_csv(
     out_dir: &Path,
     cid: &str,
     points: &[AblationPoint],
-) -> Result<String, String> {
+) -> CliResult<String> {
     let mut csv = String::from(
         "cluster_id,stage,description,keff,dk_vs_a0_pcm,t_fuel_max_k,dt_fuel_vs_a0_k,t_clad_in_max_k,t_na_out_max_k\n",
     );
@@ -1529,7 +1545,7 @@ fn write_cluster_ablation_csv(
     }
     csv.push_str(&body);
     fs::write(out_dir.join(format!("m9_{cid}_ablation.csv")), csv)
-        .map_err(|e| format!("write ablation csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write ablation csv: {e}")))?;
     Ok(body)
 }
 
@@ -1556,11 +1572,11 @@ fn solve_tier1_isothermal_power(
     h_mesh: &atome_mesh::HexZMesh,
     h_regs: &[usize],
     backend: &mut ComputeBackend,
-) -> Result<(f64, FluxVec, Vec<f64>), String> {
+) -> CliResult<(f64, FluxVec, Vec<f64>)> {
     let ng = tctx.bundle.manifest().num_groups;
     let idel = tctx.bundle.manifest().delayed_group_count;
-    let pattern =
-        MeshSparsityPattern::build(h_mesh).map_err(|e| format!("t1 pat: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(h_mesh)
+        .map_err(|e| CliError::Runtime(format!("t1 pat: {e:?}")))?;
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -1573,7 +1589,7 @@ fn solve_tier1_isothermal_power(
     let n_nodes = n_hex * nz;
     let rho_iso = SodiumFinkLeibowitz
         .density(Kelvin::new(720.0), Pascal::new(2.0e5))
-        .map_err(|e| format!("na rho: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na rho: {e:?}")))?;
     let provider = BondarenkoXsProvider::new(tctx.bundle);
     let cph = h_mesh.base_2d().cells_per_hex();
     let mut states: Vec<(usize, (f64, f64, f64))> = Vec::new();
@@ -1620,7 +1636,7 @@ fn solve_tier1_isothermal_power(
         neut.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("t1 op: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("t1 op: {e:?}")))?;
     let cmfd_cfg = CmfdConfig {
         spatial_block: cph,
         ..CmfdConfig::default()
@@ -1648,10 +1664,10 @@ fn solve_tier1_isothermal_power(
 fn solve_tier1_cluster_reference(
     tctx: &Tier1BuildCtx<'_>,
     backend: &mut ComputeBackend,
-) -> Result<Tier1ClusterRef, String> {
+) -> CliResult<Tier1ClusterRef> {
     let ng = tctx.bundle.manifest().num_groups;
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(tctx.params.nz)
-        .ok_or_else(|| format!("invalid nz={}", tctx.params.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz={}", tctx.params.nz)))?;
     let (h_mesh, _, h_regs) = build_spx_hex_z_mesh(
         tctx.map,
         HexSubdivision::Tri(1),
@@ -1676,7 +1692,7 @@ fn solve_tier1_cluster_reference(
     let th = tctx
         .th_model
         .solve_steady(&p_nodes, &bc)
-        .map_err(|e| format!("t1 th: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("t1 th: {e:?}")))?;
     let sa_power_w: Vec<f64> = (0..n_hex)
         .map(|sa| p_nodes[sa * nz..(sa + 1) * nz].iter().sum())
         .collect();
@@ -1723,16 +1739,18 @@ fn solve_tier1_cluster_reference(
                 2.0e5,
                 &sub_cfg,
             )
-            .map_err(|e| format!("t2a subchannel SA {sa_idx}: {e:?}"))?;
+            .map_err(|e| {
+                CliError::Runtime(format!("t2a subchannel SA {sa_idx}: {e:?}"))
+            })?;
             if sol.energy_balance_rel_err >= 1.0e-12 {
-                return Err(format!(
+                return Err(CliError::GateFailed(format!(
                     "Tier 2a enthalpy balance error {:.3e} >= 1e-12",
                     sol.energy_balance_rel_err
-                ));
+                )));
             }
             Ok((sa_idx, p_flat, sol))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let mut t1_pin_pwrs = HashMap::with_capacity(t2a_results.len());
     let mut t2a_sols = HashMap::with_capacity(t2a_results.len());
     for (sa_idx, p_flat, sol) in t2a_results {
@@ -1761,7 +1779,7 @@ fn check_pin_coord_alignment(
     mesh: &PinCutoutHexZMesh,
     map: &CoreMap,
     mox_graph: &SubchannelGraph,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let base = mesh.base_2d();
     for info in base.cutout_infos() {
         if info.kind != CutoutKind::Mox271 {
@@ -1776,10 +1794,10 @@ fn check_pin_coord_alignment(
             let gx = sa_cx + mox_graph.pin_x_m[p] * 100.0;
             let gy = sa_cy + mox_graph.pin_y_m[p] * 100.0;
             if (cen[0] - gx).hypot(cen[1] - gy) > 1.0e-3 {
-                return Err(format!(
+                return Err(CliError::Runtime(format!(
                     "pin {p} coordinate mismatch in SA {} ({},{})",
                     info.sa_idx, info.coord.q, info.coord.r
-                ));
+                )));
             }
         }
     }
@@ -1797,7 +1815,7 @@ fn extract_cutout_mox_pin_powers(
     n_pins: usize,
     cell_powers_w: &[f64],
     redistribute_rim: bool,
-) -> Result<(Vec<f64>, f64), String> {
+) -> CliResult<(Vec<f64>, f64)> {
     let nz = mesh.nz();
     let mut p_flat = vec![0.0_f64; n_pins * nz];
     let mut sum_pins = 0.0_f64;
@@ -1805,13 +1823,13 @@ fn extract_cutout_mox_pin_powers(
     for iz in 0..nz {
         let (s, e) = mesh
             .sa_cell_range_3d(iz, sa_idx)
-            .map_err(|er| format!("sa_cell_range_3d: {er:?}"))?;
+            .map_err(|er| CliError::Runtime(format!("sa_cell_range_3d: {er:?}")))?;
         let layer_sa: f64 = cell_powers_w[s..e].iter().sum();
         let mut layer_pins = 0.0_f64;
         for p in 0..n_pins {
             let c3 = mesh
                 .pin_cell_3d(iz, sa_idx, p)
-                .map_err(|er| format!("pin_cell_3d: {er:?}"))?;
+                .map_err(|er| CliError::Runtime(format!("pin_cell_3d: {er:?}")))?;
             let pw = cell_powers_w[c3];
             p_flat[p * nz + iz] = pw;
             layer_pins += pw;
@@ -1832,9 +1850,9 @@ fn extract_cutout_mox_pin_powers(
         (sum_pins - sum_sa).abs()
     };
     if rel_err >= 1.0e-13 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "SA {sa_idx} pin-power conservation error {rel_err:.3e} >= 1e-13"
-        ));
+        )));
     }
     Ok((p_flat, rel_err))
 }
@@ -1849,7 +1867,7 @@ fn apply_cutout_subchannel_feedback(
     mox_graph: &SubchannelGraph,
     omega: f64,
     (te, tn, rn): (&mut [f64], &mut [f64], &mut [f64]),
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let nz = mesh.nz();
     let n2d = mesh.base_2d().num_cells();
     let n_pins = mox_graph.n_pins;
@@ -1860,7 +1878,7 @@ fn apply_cutout_subchannel_feedback(
         for iz in 0..nz {
             let c3 = mesh
                 .pin_cell_3d(iz, sa_idx, p)
-                .map_err(|e| format!("fb pin_cell_3d: {e:?}"))?;
+                .map_err(|e| CliError::Runtime(format!("fb pin_cell_3d: {e:?}")))?;
             let idx = p * nz + iz;
             let tf_new = sol.t_fuel_avg_pin_k[idx];
             let tn_new = sol.t_na_pin_k[idx];
@@ -1872,13 +1890,12 @@ fn apply_cutout_subchannel_feedback(
             tn[c3] = tn_upd;
             rn[c3] = SodiumFinkLeibowitz
                 .density(Kelvin::new(tn_upd), p_out)
-                .map_err(|e| format!("fb na density: {e:?}"))?;
+                .map_err(|e| CliError::Runtime(format!("fb na density: {e:?}")))?;
         }
     }
-    let info = mesh
-        .base_2d()
-        .cutout_for_sa(sa_idx)
-        .ok_or_else(|| format!("missing cutout info for SA {sa_idx}"))?;
+    let info = mesh.base_2d().cutout_for_sa(sa_idx).ok_or_else(|| {
+        CliError::Runtime(format!("missing cutout info for SA {sa_idx}"))
+    })?;
     let rim_start = info.cell_2d_start + info.n_pins;
     let rim_end = rim_start + info.n_rim;
     let n_perim = usize_to_f64((mox_graph.n_sub - mox_graph.n_interior).max(1));
@@ -1895,7 +1912,7 @@ fn apply_cutout_subchannel_feedback(
             tn[c3] = tn_upd;
             rn[c3] = SodiumFinkLeibowitz
                 .density(Kelvin::new(tn_upd), p_out)
-                .map_err(|e| format!("rim na density: {e:?}"))?;
+                .map_err(|e| CliError::Runtime(format!("rim na density: {e:?}")))?;
         }
     }
     Ok((max_dtf, max_dtna))
@@ -2022,7 +2039,7 @@ fn write_radial_transect_svg(
     out_path: &Path,
     bin_sum: &[[f64; 3]],
     bin_cnt: &[usize],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n_bins = bin_cnt.len();
     let mut s_t1 = Vec::with_capacity(n_bins);
     let mut s_hom = Vec::with_capacity(n_bins);
@@ -2060,7 +2077,7 @@ fn write_radial_transect_svg(
             },
         ],
     )
-    .map_err(|e| format!("svg transect: {e}"))
+    .map_err(|e| CliError::Runtime(format!("svg transect: {e}")))
 }
 
 /// Writes `m9_<cid>_pin_parity.csv` and collects 2D plot fields, radial transect bins, and
@@ -2072,7 +2089,7 @@ fn write_radial_transect_svg(
 fn collect_cluster_parity_fields(
     sctx: &M9SvgsCtx<'_>,
     orig_cells: &[usize],
-) -> Result<ClusterParityFields, String> {
+) -> CliResult<ClusterParityFields> {
     let base = sctx.mesh.base_2d();
     let n2d = base.num_cells();
     let nz = sctx.mesh.nz();
@@ -2101,13 +2118,13 @@ fn collect_cluster_parity_fields(
     let (mut sq_diff_sum, mut max_diff_pct, mut n_cmp_pins) = (0.0_f64, 0.0_f64, 0_usize);
     let mut f_parity = std::io::BufWriter::new(
         fs::File::create(sctx.out_dir.join(format!("m9_{}_pin_parity.csv", sctx.cid)))
-            .map_err(|e| format!("create pin_parity: {e}"))?,
+            .map_err(|e| CliError::Runtime(format!("create pin_parity: {e}")))?,
     );
     writeln!(
         f_parity,
         "sa_index,pin_idx,iz,r_from_scp_cm,t1_recon_w,t3_homog_w,t3_het_w,diff_het_vs_t1_pct"
     )
-    .map_err(|e| format!("hdr pin_parity: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("hdr pin_parity: {e}")))?;
 
     for &c2 in orig_cells {
         let c3 = sctx.iz_plot * n2d + c2;
@@ -2160,7 +2177,7 @@ fn collect_cluster_parity_fields(
                         "{sa_idx},{pin_idx},{},{dist:.4},{p_t1:.6},{p_hom:.6},{p_t3:.6},{diff_pct:.5}",
                         sctx.iz_plot
                     )
-                    .map_err(|e| format!("row pin_parity: {e}"))?;
+                    .map_err(|e| CliError::Runtime(format!("row pin_parity: {e}")))?;
                 } else {
                     pin_pwr_vals.push(f64::NAN);
                     pin_res_vals.push(f64::NAN);
@@ -2185,7 +2202,7 @@ fn collect_cluster_parity_fields(
     };
     f_parity
         .flush()
-        .map_err(|e| format!("flush pin_parity: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("flush pin_parity: {e}")))?;
     Ok(ClusterParityFields {
         reg_outline,
         flux_vals,
@@ -2200,9 +2217,7 @@ fn collect_cluster_parity_fields(
 
 /// Extracts the 7-SA cluster polygon subset, writes `m9_<cid>_pin_parity.csv` and all 4 cluster
 /// SVGs, and returns `(pin_rms_diff_pct, pin_max_diff_pct)`.
-fn export_cluster_pin_parity_and_svgs(
-    sctx: &M9SvgsCtx<'_>,
-) -> Result<(f64, f64), String> {
+fn export_cluster_pin_parity_and_svgs(sctx: &M9SvgsCtx<'_>) -> CliResult<(f64, f64)> {
     let base = sctx.mesh.base_2d();
     let cluster_set: std::collections::HashSet<usize> =
         base.cutout_infos().iter().map(|i| i.sa_idx).collect();
@@ -2213,7 +2228,7 @@ fn export_cluster_pin_parity_and_svgs(
             }
             CutoutCellRole::BackgroundHomog => false,
         })
-        .map_err(|e| format!("extract subset: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("extract subset: {e:?}")))?;
     let pf = collect_cluster_parity_fields(sctx, &orig_cells)?;
     let poly_mesh = MixedPolygonMesh2d {
         points_2d: &pts,
@@ -2252,7 +2267,7 @@ fn write_cluster_svgs(
     nz: usize,
     poly_mesh: &MixedPolygonMesh2d<'_>,
     pf: &ClusterParityFields,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let finite_pwrs: Vec<f64> = pf
         .pin_pwr_vals
         .iter()
@@ -2296,7 +2311,7 @@ fn write_cluster_svgs(
                             show_cell_edges: false,
                         },
                     )
-                    .map_err(|e| format!("svg flux: {e}"))
+                    .map_err(|e| CliError::Runtime(format!("svg flux: {e}")))
                 },
                 || {
                     write_mixed_polygon_heatmap_svg_annotated(
@@ -2318,7 +2333,7 @@ fn write_cluster_svgs(
                             show_cell_edges: false,
                         },
                     )
-                    .map_err(|e| format!("svg pin_power: {e}"))
+                    .map_err(|e| CliError::Runtime(format!("svg pin_power: {e}")))
                 },
             )
         },
@@ -2344,7 +2359,7 @@ fn write_cluster_svgs(
                             show_cell_edges: false,
                         },
                     )
-                    .map_err(|e| format!("svg pin_res: {e}"))
+                    .map_err(|e| CliError::Runtime(format!("svg pin_res: {e}")))
                 },
                 || {
                     write_radial_transect_svg(
@@ -2378,13 +2393,13 @@ fn run_m9_cluster(
     params: M9RunParams,
     out_dir: &Path,
     backend: &mut ComputeBackend,
-) -> Result<CutoutClusterSummary, String> {
+) -> CliResult<CutoutClusterSummary> {
     let t_cl = Instant::now();
     let ng = setup.bundle.manifest().num_groups;
     let cluster_sas = build_sfr_cutout_cluster(&setup.map, preset)
-        .map_err(|e| format!("cluster {cid}: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cluster {cid}: {e:?}")))?;
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(params.nz)
-        .ok_or_else(|| format!("invalid nz={}", params.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz={}", params.nz)))?;
     let (z_edges, ax_kinds) = build_superphenix_axial_z_edges(
         nz_segs.0, nz_segs.1, nz_segs.2, nz_segs.3, nz_segs.4,
     );
@@ -2400,14 +2415,14 @@ fn run_m9_cluster(
         10.0,
         th_cfg,
     )
-    .map_err(|e| format!("m9 core th_model: {e:?}"))?;
-    let mox_graph =
-        SubchannelGraph::hex_271_pin().map_err(|e| format!("mox graph: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("m9 core th_model: {e:?}")))?;
+    let mox_graph = SubchannelGraph::hex_271_pin()
+        .map_err(|e| CliError::Runtime(format!("mox graph: {e:?}")))?;
     let pin_mesh = RadialMesh::try_new(PinGeometry::sfr_mox_pin(
         params.pin_shells.0,
         params.pin_shells.1,
     ))
-    .map_err(|e| format!("mox pin mesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("mox pin mesh: {e:?}")))?;
 
     // Stage 1: Tier 1 / Tier 2a Reference
     let t1_ctx = Tier1BuildCtx {
@@ -2455,14 +2470,16 @@ fn run_m9_cluster(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("PinCutoutHex2dMesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("PinCutoutHex2dMesh: {e:?}")))?;
     let max_atom_cons_err =
         verify_all_atom_conservation(&setup.bundle, lut, base_2d.cutout_infos())?;
 
     let (regs_3d, base_2d_final) = {
         let tmp_3d =
             PinCutoutHexZMesh::new(base_2d, z_edges.clone(), None, BoundaryCond::Vacuum)
-                .map_err(|e| format!("tmp PinCutoutHexZMesh: {e:?}"))?;
+                .map_err(|e| {
+                    CliError::Runtime(format!("tmp PinCutoutHexZMesh: {e:?}"))
+                })?;
         let regs_3d = build_cutout_regions_3d(
             &tmp_3d,
             &setup.map,
@@ -2473,7 +2490,7 @@ fn run_m9_cluster(
             lut,
             None,
         )
-        .map_err(|e| format!("build_cutout_regions_3d: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("build_cutout_regions_3d: {e:?}")))?;
         let base_2d_final = tmp_3d.base_2d().clone();
         (regs_3d, base_2d_final)
     };
@@ -2483,16 +2500,16 @@ fn run_m9_cluster(
         Some(regs_3d),
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("final PinCutoutHexZMesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("final PinCutoutHexZMesh: {e:?}")))?;
     let regs_3d = mesh.cell_regions();
     check_pin_coord_alignment(&mesh, &setup.map, &mox_graph)?;
     let (_, indptr) = mesh
         .sa_assembly_partition_3d()
-        .map_err(|e| format!("sa_assembly_partition_3d: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("sa_assembly_partition_3d: {e:?}")))?;
     let partition = SpatialPartition::try_new(mesh.num_cells(), indptr)
-        .map_err(|e| format!("SpatialPartition: {e:?}"))?;
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("m9 pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("SpatialPartition: {e:?}")))?;
+    let pattern = MeshSparsityPattern::build(&mesh)
+        .map_err(|e| CliError::Runtime(format!("m9 pattern: {e:?}")))?;
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -2506,7 +2523,7 @@ fn run_m9_cluster(
     let n_cells = mesh.num_cells();
     let rho_nom = SodiumFinkLeibowitz
         .density(Kelvin::new(720.0), Pascal::new(2.0e5))
-        .map_err(|e| format!("na nom: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na nom: {e:?}")))?;
     let te_iso = vec![900.0_f64; n_cells];
     let tn_iso = vec![720.0_f64; n_cells];
     let rn_iso = vec![rho_nom; n_cells];
@@ -2525,7 +2542,7 @@ fn run_m9_cluster(
         neut.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("m9 hom op: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("m9 hom op: {e:?}")))?;
     let eig_hom = backend.solve_eigen_cmfd_partitioned(
         &mesh,
         &xs_hom,
@@ -2599,8 +2616,8 @@ fn run_m9_cluster(
         lut,
         (opts.scp_ins, opts.scp_ins, 0.0),
     )?;
-    let h_pattern =
-        MeshSparsityPattern::build(&h_mesh).map_err(|e| format!("t1 pat: {e:?}"))?;
+    let h_pattern = MeshSparsityPattern::build(&h_mesh)
+        .map_err(|e| CliError::Runtime(format!("t1 pat: {e:?}")))?;
     let t1_cmfd = CmfdConfig {
         spatial_block: h_mesh.base_2d().cells_per_hex(),
         ..CmfdConfig::default()
@@ -2745,7 +2762,7 @@ fn run_m9_cluster(
             neut.config.precond,
             &pattern,
         )
-        .map_err(|e| format!("m9 het iso op: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m9 het iso op: {e:?}")))?;
         let adj_check_tol = EigenTol {
             k_tol: params.tol.k_tol.min(1.0e-11),
             flux_tol: params.tol.flux_tol.min(1.0e-9),
@@ -2778,9 +2795,9 @@ fn run_m9_cluster(
         drop(adj_het);
         drop(xs_het_iso);
         if adj_mismatch_pcm >= 1.0e-5 {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "cluster {cid} adjoint parity mismatch {adj_mismatch_pcm:.3e} pcm >= 1e-5 pcm"
-            ));
+            )));
         }
         let het_iso_pwr = cell_powers_from_flux(
             &op_het_iso,
@@ -2939,13 +2956,13 @@ fn run_m9_cluster(
     // Write per-SA comparison CSV
     let mut f_sa = std::io::BufWriter::new(
         fs::File::create(out_dir.join(format!("m9_{cid}_sa_comparison.csv")))
-            .map_err(|e| format!("create sa_comparison: {e}"))?,
+            .map_err(|e| CliError::Runtime(format!("create sa_comparison: {e}")))?,
     );
     writeln!(
         f_sa,
         "sa_index,q,r,zone,t1_power_mw,t3_het_power_mw,t2a_t_fuel_max_k,t3_t_fuel_max_k,t2a_t_clad_in_max_k,t3_t_clad_in_max_k,t2a_t_na_out_max_k,t3_t_na_out_max_k,t3_th_bal_err"
     )
-    .map_err(|e| format!("hdr sa_comparison: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("hdr sa_comparison: {e}")))?;
     let t3_sa_nodes = aggregate_sa_layer_powers(&mesh, t3_final_pwr);
     let nz = mesh.nz();
     let (mut t2a_tf, mut t3_tf) = (0.0_f64, 0.0_f64);
@@ -2975,18 +2992,18 @@ fn run_m9_cluster(
                 "{sa_idx},{},{},{:?},{p_t1_mw:.4},{p_t3_mw:.4},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3e}",
                 sa.q, sa.r, sa.zone, s2.t_fuel_peak_k, s3.t_fuel_peak_k, s2.t_clad_in_peak_k, s3.t_clad_in_peak_k, s2.t_na_out_max_k, s3.t_na_out_max_k, s3.energy_balance_rel_err
             )
-            .map_err(|e| format!("row sa_comparison: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("row sa_comparison: {e}")))?;
         } else {
             writeln!(
                 f_sa,
                 "{sa_idx},{},{},{:?},{p_t1_mw:.4},{p_t3_mw:.4},N/A,N/A,N/A,N/A,N/A,N/A,0.0",
                 sa.q, sa.r, sa.zone
             )
-            .map_err(|e| format!("row nonfuel sa_comparison: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("row nonfuel sa_comparison: {e}")))?;
         }
     }
     f_sa.flush()
-        .map_err(|e| format!("flush sa_comparison: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("flush sa_comparison: {e}")))?;
 
     let explicit_cutout_pins: usize = cluster_sas.iter().map(|(_, k)| k.n_pins()).sum();
     Ok(CutoutClusterSummary {
@@ -3022,17 +3039,14 @@ fn run_m9_cluster(
 
 /// Writes `m9_summary.csv` containing eigenvalues, parity diffs, conservation errors, and timing
 /// for every evaluated cluster.
-fn write_m9_summary_csv(
-    out_dir: &Path,
-    summary: &PinCutoutSummary,
-) -> Result<(), String> {
+fn write_m9_summary_csv(out_dir: &Path, summary: &PinCutoutSummary) -> CliResult<()> {
     let mut f = fs::File::create(out_dir.join("m9_summary.csv"))
-        .map_err(|e| format!("create m9_summary: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("create m9_summary: {e}")))?;
     writeln!(
         f,
         "cluster_id,cluster_label,n_cells_2d,n_cells_3d,explicit_cutout_pins,nz,n_groups,k_tier1_iso,k_tier3_hom_iso,dk_spatial_pcm,k_tier3_het_iso,dk_het_iso_pcm,k_tier3_coupled,adjoint_mismatch_pcm,picard_iters,pin_rms_diff_pct,pin_max_diff_pct,tier2a_t_fuel_max_k,tier3_t_fuel_max_k,tier2a_t_clad_in_max_k,tier3_t_clad_in_max_k,tier2a_t_na_out_max_k,tier3_t_na_out_max_k,max_atom_cons_err,max_pin_power_cons_err,max_th_energy_bal_err,wall_time_s"
     )
-    .map_err(|e| format!("hdr m9_summary: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("hdr m9_summary: {e}")))?;
     for c in &summary.clusters {
         writeln!(
             f,
@@ -3065,7 +3079,7 @@ fn write_m9_summary_csv(
             c.max_th_energy_bal_err,
             c.wall_time_s
         )
-        .map_err(|e| format!("row m9_summary: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("row m9_summary: {e}")))?;
     }
     Ok(())
 }
@@ -3074,15 +3088,16 @@ fn write_m9_summary_csv(
 /// [`PinCutoutOpts`] and [`ComputeBackend`].
 ///
 /// # Errors
-/// Returns `Err(String)` if bundle/map load, conservation gates, eigensolve, or export fails.
+/// Returns [`CliError`] if bundle/map load, conservation gates, eigensolve, or export fails.
 pub(crate) fn run_pin_cutout_bench_with_backend(
     opts: &PinCutoutOpts,
     out_dir: &Path,
     backend: &mut ComputeBackend,
-) -> Result<PinCutoutSummary, String> {
+) -> CliResult<PinCutoutSummary> {
     let t_total = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir m9 out: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("mkdir m9 out: {e}")))?;
     let params = resolve_m9_run_params(opts);
     let spx_opts = SpxBenchOpts {
         bundle_dir: opts.bundle_dir.clone(),
@@ -3128,7 +3143,7 @@ pub(crate) fn run_pin_cutout_bench_with_backend(
         }
     }
     fs::write(out_dir.join("m9_ablation_summary.csv"), ab_sum)
-        .map_err(|e| format!("write m9_ablation_summary: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write m9_ablation_summary: {e}")))?;
     let dk_first = summary.clusters.first().map(|c| c.adjoint_mismatch_pcm);
     let perr_first = summary.clusters.first().map(|c| c.max_pin_power_cons_err);
     backend.write_stage_run_meta(
@@ -3144,11 +3159,8 @@ pub(crate) fn run_pin_cutout_bench_with_backend(
 /// Runs `pin-cutout-bench` on CPU across both canonical 7-SA cutout clusters.
 ///
 /// # Errors
-/// Returns `Err(String)` if any cluster solve or validation fails.
-pub fn run_pin_cutout_bench(
-    out_dir: &Path,
-    fast: bool,
-) -> Result<PinCutoutSummary, String> {
+/// Returns [`CliError`] if any cluster solve or validation fails.
+pub fn run_pin_cutout_bench(out_dir: &Path, fast: bool) -> CliResult<PinCutoutSummary> {
     let prec = if fast {
         SimPrecision::fast()
     } else {
@@ -3169,8 +3181,10 @@ const M9_USAGE: &str = "usage: atome-cli pin-cutout-bench <out_dir> [--cluster r
 /// `(out_dir, opts, backend_name, device_ordinal, ptx_cache_dir)`.
 fn parse_m9_args(
     args: &[String],
-) -> Result<(PathBuf, PinCutoutOpts, String, usize, Option<PathBuf>), String> {
-    let dir = args.get(2).ok_or_else(|| M9_USAGE.to_owned())?;
+) -> CliResult<(PathBuf, PinCutoutOpts, String, usize, Option<PathBuf>)> {
+    let dir = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(M9_USAGE.to_owned()))?;
     let mut prec = SimPrecision::standard();
     let mut i = 3_usize;
     let mut rest = Vec::new();
@@ -3188,10 +3202,10 @@ fn parse_m9_args(
     let mut k = 0_usize;
     while k < rest.len() {
         let j = rest[k];
-        let val = |flag: &str| -> Result<&str, String> {
+        let val = |flag: &str| -> CliResult<&str> {
             args.get(j + 1)
                 .map(String::as_str)
-                .ok_or_else(|| format!("{flag} requires an argument"))
+                .ok_or_else(|| CliError::Usage(format!("{flag} requires an argument")))
         };
         match args[j].as_str() {
             "--cluster" => {
@@ -3203,18 +3217,20 @@ fn parse_m9_args(
                     opts.bg_subdiv_override = Some(HexSubdivision::Tri(1));
                 }
                 other => {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "pin-cutout-bench: unsupported --bg-subdiv '{other}' (expected hex1 | tri1)"
-                    ));
+                    )));
                 }
             },
             "--scp-ins" => {
                 let raw = val("--scp-ins")?;
                 let f = raw
                     .parse::<f64>()
-                    .map_err(|_| format!("invalid --scp-ins '{raw}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --scp-ins '{raw}'")))?;
                 if !(0.0..=1.0).contains(&f) {
-                    return Err(format!("pin-cutout-bench: --scp-ins {f} out of [0, 1]"));
+                    return Err(CliError::Usage(format!(
+                        "pin-cutout-bench: --scp-ins {f} out of [0, 1]"
+                    )));
                 }
                 opts.scp_ins = f;
             }
@@ -3226,7 +3242,7 @@ fn parse_m9_args(
                 let raw = val("--device")?;
                 device = raw
                     .parse::<usize>()
-                    .map_err(|_| format!("invalid --device '{raw}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --device '{raw}'")))?;
             }
             "--ptx-cache" => {
                 ptx_cache_opt = Some(PathBuf::from(val("--ptx-cache")?));
@@ -3238,19 +3254,21 @@ fn parse_m9_args(
             }
             "--uq-replicas" => {
                 let raw = val("--uq-replicas")?;
-                let n = raw
-                    .parse::<usize>()
-                    .map_err(|_| format!("invalid --uq-replicas '{raw}'"))?;
+                let n = raw.parse::<usize>().map_err(|_| {
+                    CliError::Usage(format!("invalid --uq-replicas '{raw}'"))
+                })?;
                 if n < 2 {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "pin-cutout-bench: --uq-replicas {n} must be >= 2"
-                    ));
+                    )));
                 }
                 opts.uq_replicas = Some(n);
             }
             "--uq-seed" => {
                 opts.uq_seed = crate::bepu::steady::parse_seed_u64(val("--uq-seed")?)
-                    .map_err(|e| format!("pin-cutout-bench: --uq-seed {e}"))?;
+                    .map_err(|e| {
+                        CliError::Usage(format!("pin-cutout-bench: --uq-seed {e}"))
+                    })?;
             }
             "--uq-resume" => {
                 opts.uq_resume = true;
@@ -3263,9 +3281,9 @@ fn parse_m9_args(
                 continue;
             }
             other => {
-                return Err(format!(
+                return Err(CliError::Usage(format!(
                     "pin-cutout-bench: unknown flag '{other}'\n{M9_USAGE}"
-                ));
+                )));
             }
         }
         k += 2;
@@ -3275,81 +3293,67 @@ fn parse_m9_args(
 
 /// CLI entry point for `atome-cli pin-cutout-bench`.
 pub(crate) fn dispatch_pin_cutout_bench(args: &[String]) -> ExitCode {
-    let (dir, opts, backend_str, device, ptx_cache_opt) = match parse_m9_args(args) {
-        Ok(parsed) => parsed,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let _ = device;
-    let _ = ptx_cache_opt;
-    let backend_res = match backend_str.as_str() {
-        "cpu" => Ok(ComputeBackend::Cpu),
-        #[cfg(feature = "cuda")]
-        "gpu" => crate::backend::CudaBackendCtx::init(
-            device,
-            &crate::gpu::bench::ptx_cache_dir_from_opt(ptx_cache_opt),
-        )
-        .map(ComputeBackend::Cuda),
-        other => Err(format!(
-            "backend '{other}' unavailable (cpu{})",
-            if cfg!(feature = "cuda") {
-                ", gpu"
-            } else {
-                "; rebuild with --features cuda"
+    let res = (|| -> CliResult<()> {
+        let (dir, opts, backend_str, device, ptx_cache_opt) = parse_m9_args(args)?;
+        let _ = (device, &ptx_cache_opt);
+        let mut backend = match backend_str.as_str() {
+            "cpu" => ComputeBackend::Cpu,
+            #[cfg(feature = "cuda")]
+            "gpu" => crate::backend::CudaBackendCtx::init(
+                device,
+                &crate::gpu::bench::ptx_cache_dir_from_opt(ptx_cache_opt),
+            )
+            .map(ComputeBackend::Cuda)?,
+            other => {
+                return Err(CliError::Usage(format!(
+                    "backend '{other}' unavailable (cpu{})",
+                    if cfg!(feature = "cuda") {
+                        ", gpu"
+                    } else {
+                        "; rebuild with --features cuda"
+                    }
+                )));
             }
-        )),
-    };
-    let mut backend = match backend_res {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("pin-cutout-bench backend error: {e}");
-            return ExitCode::from(2);
+        };
+        let s = run_pin_cutout_bench_with_backend(&opts, &dir, &mut backend)?;
+        for c in &s.clusters {
+            println!(
+                "pin-cutout-bench [{}]: cells={} pins={} k_t1={:.6} k_t3_hom={:.6} ({:+.1}pcm) k_t3_het={:.6} ({:+.1}pcm) k_hot={:.6} adj={:.2e}pcm picard={} pin_rms={:.2}% Tf_t2a={:.1}K Tf_t3={:.1}K ({:.2}s)",
+                c.cluster_id,
+                c.n_cells_3d,
+                c.explicit_cutout_pins,
+                c.k_tier1_iso,
+                c.k_tier3_hom_iso,
+                c.dk_spatial_pcm,
+                c.k_tier3_het_iso,
+                c.dk_het_iso_pcm,
+                c.k_tier3_coupled,
+                c.adjoint_mismatch_pcm,
+                c.picard_iters,
+                c.pin_rms_diff_pct,
+                c.tier2a_t_fuel_max_k,
+                c.tier3_t_fuel_max_k,
+                c.wall_time_s
+            );
         }
-    };
-    match run_pin_cutout_bench_with_backend(&opts, &dir, &mut backend) {
-        Ok(s) => {
-            for c in &s.clusters {
-                println!(
-                    "pin-cutout-bench [{}]: cells={} pins={} k_t1={:.6} k_t3_hom={:.6} ({:+.1}pcm) k_t3_het={:.6} ({:+.1}pcm) k_hot={:.6} adj={:.2e}pcm picard={} pin_rms={:.2}% Tf_t2a={:.1}K Tf_t3={:.1}K ({:.2}s)",
-                    c.cluster_id,
-                    c.n_cells_3d,
-                    c.explicit_cutout_pins,
-                    c.k_tier1_iso,
-                    c.k_tier3_hom_iso,
-                    c.dk_spatial_pcm,
-                    c.k_tier3_het_iso,
-                    c.dk_het_iso_pcm,
-                    c.k_tier3_coupled,
-                    c.adjoint_mismatch_pcm,
-                    c.picard_iters,
-                    c.pin_rms_diff_pct,
-                    c.tier2a_t_fuel_max_k,
-                    c.tier3_t_fuel_max_k,
-                    c.wall_time_s
-                );
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("pin-cutout-bench error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("pin-cutout-bench", res)
 }
 
 /// Redraws `m9_<cid>_radial_transect.svg` in `dir` directly from `m9_<cid>_pin_parity.csv` and
 /// the Superphénix axial grid for `nz`.
-fn replot_cluster_transect(dir: &Path, cid: &str, nz: usize) -> Result<(), String> {
-    let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(nz)
-        .ok_or_else(|| format!("invalid nz={nz} for cluster '{cid}'"))?;
+fn replot_cluster_transect(dir: &Path, cid: &str, nz: usize) -> CliResult<()> {
+    let nz_segs =
+        atome_nuclear_kernel::axial::axial_zone_layers(nz).ok_or_else(|| {
+            CliError::Runtime(format!("invalid nz={nz} for cluster '{cid}'"))
+        })?;
     let (z_edges, _) = build_superphenix_axial_z_edges(
         nz_segs.0, nz_segs.1, nz_segs.2, nz_segs.3, nz_segs.4,
     );
     let parity_path = dir.join(format!("m9_{cid}_pin_parity.csv"));
     let text = fs::read_to_string(&parity_path)
-        .map_err(|e| format!("read {}: {e}", parity_path.display()))?;
+        .map_err(|e| CliError::Runtime(format!("read {}: {e}", parity_path.display())))?;
     let mut rows: Vec<(usize, f64, f64, f64, f64)> = Vec::new();
     let (mut sum_hom, mut sum_het) = (0.0_f64, 0.0_f64);
     for (idx, line) in text.lines().enumerate() {
@@ -3358,32 +3362,32 @@ fn replot_cluster_transect(dir: &Path, cid: &str, nz: usize) -> Result<(), Strin
         }
         let cols: Vec<&str> = line.split(',').collect();
         if cols.len() < 7 {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "{}:{}: expected >= 7 cols",
                 parity_path.display(),
                 idx + 1
-            ));
+            )));
         }
         let iz: usize = cols[2]
             .trim()
             .parse()
-            .map_err(|e| format!("iz parse: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("iz parse: {e}")))?;
         let dist: f64 = cols[3]
             .trim()
             .parse()
-            .map_err(|e| format!("dist parse: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("dist parse: {e}")))?;
         let p_t1: f64 = cols[4]
             .trim()
             .parse()
-            .map_err(|e| format!("t1 parse: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("t1 parse: {e}")))?;
         let p_hom: f64 = cols[5]
             .trim()
             .parse()
-            .map_err(|e| format!("hom parse: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("hom parse: {e}")))?;
         let p_het: f64 = cols[6]
             .trim()
             .parse()
-            .map_err(|e| format!("het parse: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("het parse: {e}")))?;
         sum_hom += p_hom;
         sum_het += p_het;
         rows.push((iz, dist, p_t1, p_hom, p_het));
@@ -3399,7 +3403,9 @@ fn replot_cluster_transect(dir: &Path, cid: &str, nz: usize) -> Result<(), Strin
         let dz_cm = z_edges
             .get(iz + 1)
             .and_then(|&top| z_edges.get(iz).map(|&bot| top - bot))
-            .ok_or_else(|| format!("iz={iz} out of bounds for nz={nz}"))?;
+            .ok_or_else(|| {
+                CliError::Runtime(format!("iz={iz} out of bounds for nz={nz}"))
+            })?;
         accumulate_transect_bin(
             &mut bin_sum,
             &mut bin_cnt,
@@ -3417,10 +3423,11 @@ fn replot_cluster_transect(dir: &Path, cid: &str, nz: usize) -> Result<(), Strin
 }
 
 /// Redraws radial transect SVGs for every cluster listed in `<dir>/m9_summary.csv`.
-fn replot_m9_dir(dir: &Path) -> Result<usize, String> {
+fn replot_m9_dir(dir: &Path) -> CliResult<usize> {
     let summary_path = dir.join("m9_summary.csv");
-    let text = fs::read_to_string(&summary_path)
-        .map_err(|e| format!("read {}: {e}", summary_path.display()))?;
+    let text = fs::read_to_string(&summary_path).map_err(|e| {
+        CliError::Runtime(format!("read {}: {e}", summary_path.display()))
+    })?;
     let mut count = 0_usize;
     for (idx, line) in text.lines().enumerate() {
         if idx == 0 || line.trim().is_empty() {
@@ -3429,7 +3436,9 @@ fn replot_m9_dir(dir: &Path) -> Result<usize, String> {
         let cid = line
             .split(',')
             .next()
-            .ok_or_else(|| format!("missing cluster_id on line {}", idx + 1))?
+            .ok_or_else(|| {
+                CliError::Runtime(format!("missing cluster_id on line {}", idx + 1))
+            })?
             .trim();
         let after_quote = line
             .rsplit_once('"')
@@ -3437,11 +3446,13 @@ fn replot_m9_dir(dir: &Path) -> Result<usize, String> {
         let tail_cols: Vec<&str> = after_quote.split(',').collect();
         let nz_str = tail_cols
             .get(3)
-            .ok_or_else(|| format!("missing nz col on line {}", idx + 1))?
+            .ok_or_else(|| {
+                CliError::Runtime(format!("missing nz col on line {}", idx + 1))
+            })?
             .trim();
         let nz: usize = nz_str
             .parse()
-            .map_err(|e| format!("nz parse '{nz_str}': {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("nz parse '{nz_str}': {e}")))?;
         replot_cluster_transect(dir, cid, nz)?;
         count += 1;
     }
@@ -3450,28 +3461,24 @@ fn replot_m9_dir(dir: &Path) -> Result<usize, String> {
 
 /// Regenerate `m9_<cid>_radial_transect.svg` from existing `m9_summary.csv` and `m9_<cid>_pin_parity.csv`.
 pub(crate) fn dispatch_pin_cutout_replot(args: &[String]) -> ExitCode {
-    if args.is_empty() {
-        eprintln!(
-            "Usage: atome-cli pin-cutout-replot <pin-cutout-bench-dir> [<pin-cutout-bench-dir> ...]"
-        );
-        return ExitCode::from(2);
-    }
-    for dir in args {
-        let p = Path::new(dir);
-        match replot_m9_dir(p) {
-            Ok(n) => {
-                println!(
-                    "[pin-cutout-replot] replotted {n} transect SVGs in {}",
-                    p.display()
-                );
-            }
-            Err(e) => {
-                eprintln!("[pin-cutout-replot] {} error: {e}", p.display());
-                return ExitCode::from(1);
-            }
+    let res = (|| -> CliResult<()> {
+        if args.is_empty() {
+            return Err(CliError::Usage(
+                "Usage: atome-cli pin-cutout-replot <pin-cutout-bench-dir> [<pin-cutout-bench-dir> ...]"
+                    .to_owned(),
+            ));
         }
-    }
-    ExitCode::SUCCESS
+        for dir in args {
+            let p = Path::new(dir);
+            let n = replot_m9_dir(p)?;
+            println!(
+                "[pin-cutout-replot] replotted {n} transect SVGs in {}",
+                p.display()
+            );
+        }
+        Ok(())
+    })();
+    crate::finish_cli_result("pin-cutout-replot", res)
 }
 
 // ------------------------------------------------------------------------------------ //

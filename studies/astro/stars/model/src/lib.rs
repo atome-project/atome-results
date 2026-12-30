@@ -17,6 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use atome_astro::oracles::stars::{StarsOraclesReport, run_stars_oracles};
+use atome_study_cli::{StudyError, StudyResult};
 use serde::Deserialize;
 
 // - constants section                                                                - //
@@ -83,10 +84,11 @@ pub fn default_config_path() -> PathBuf {
 /// # Errors
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
-pub fn load_config(path: &Path) -> Result<StarsStudyConfig, String> {
+pub fn load_config(path: &Path) -> StudyResult<StarsStudyConfig> {
     let raw = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse '{}': {e}", path.display()))
+        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
 }
 
 /// Executes all 5 Track E quantitative external oracles and asserts pass gates.
@@ -94,15 +96,14 @@ pub fn load_config(path: &Path) -> Result<StarsStudyConfig, String> {
 /// # Errors
 ///
 /// Returns an error if any oracle errors or misses its pre-registered gate.
-pub fn run_stars_verification(
-    cfg: &StarsStudyConfig,
-) -> Result<StarsStudySummary, String> {
-    let report = run_stars_oracles().map_err(|e| format!("stars oracles: {e}"))?;
+pub fn run_stars_verification(cfg: &StarsStudyConfig) -> StudyResult<StarsStudySummary> {
+    let report = run_stars_oracles()
+        .map_err(|e| StudyError::Runtime(format!("stars oracles: {e}")))?;
     if !report.passed {
-        return Err(format!(
+        return Err(StudyError::GateFailed(format!(
             "Track E oracles failed: tov={} nicer={} limb={} sn={} cram={}",
             report.tov_ok, report.nicer_ok, report.limb_ok, report.sn_ok, report.cram_ok
-        ));
+        )));
     }
     let (sly4_m_max, sly4_r_14_km) = report
         .tov
@@ -128,9 +129,9 @@ pub fn run_stars_verification(
 pub fn emit_stars_oracle_csvs(
     out_dir: &Path,
     summary: &StarsStudySummary,
-) -> Result<(), String> {
+) -> StudyResult<()> {
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+        .map_err(|e| StudyError::io(format!("mkdir '{}'", out_dir.display()), e))?;
     let rep = &summary.report;
 
     let mut tov_csv = String::from(
@@ -152,7 +153,7 @@ pub fn emit_stars_oracle_csvs(
         );
     }
     fs::write(out_dir.join("oracle_tov_eos.csv"), tov_csv)
-        .map_err(|e| format!("write oracle_tov_eos.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_tov_eos.csv", e))?;
 
     let mut nic_csv = String::from("bin,phase,flux,rvm_evpa_rad\n");
     for (i, (&fl, &ev)) in rep
@@ -166,7 +167,7 @@ pub fn emit_stars_oracle_csvs(
         let _ = writeln!(nic_csv, "{i},{ph:.6},{fl:.6e},{ev:.6}");
     }
     fs::write(out_dir.join("oracle_nicer_pulse.csv"), nic_csv)
-        .map_err(|e| format!("write oracle_nicer_pulse.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_nicer_pulse.csv", e))?;
 
     let limb_csv = format!(
         "lambda_nm,rms\n373.7,{:.6}\n450.0,{:.6}\n550.0,{:.6}\n\
@@ -178,7 +179,7 @@ pub fn emit_stars_oracle_csvs(
         rep.limb.rms_850nm,
     );
     fs::write(out_dir.join("oracle_neckel_labs.csv"), limb_csv)
-        .map_err(|e| format!("write oracle_neckel_labs.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_neckel_labs.csv", e))?;
 
     let mut sn_csv = String::from("day,l_bol_erg_s,b_flux,v_flux,r_flux\n");
     for p in &rep.sn_lc.points {
@@ -189,7 +190,7 @@ pub fn emit_stars_oracle_csvs(
         );
     }
     fs::write(out_dir.join("oracle_snia_w7.csv"), sn_csv)
-        .map_err(|e| format!("write oracle_snia_w7.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_snia_w7.csv", e))?;
 
     let mut cr_csv =
         String::from("day,max_abs_err,rel_inf_err,max_rel_err,mass_cons_err,passed\n");
@@ -201,7 +202,7 @@ pub fn emit_stars_oracle_csvs(
         );
     }
     fs::write(out_dir.join("oracle_cram16_bateman.csv"), cr_csv)
-        .map_err(|e| format!("write oracle_cram16_bateman.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_cram16_bateman.csv", e))?;
 
     let manifest = format!(
         "study_id={}\ntov_ok={}\nnicer_ok={}\nnicer_wf_max_pct={:.4}\n\
@@ -228,7 +229,7 @@ pub fn emit_stars_oracle_csvs(
         rep.cram_rprocess_max_rel,
     );
     fs::write(out_dir.join("manifest.txt"), manifest)
-        .map_err(|e| format!("write manifest.txt: {e}"))?;
+        .map_err(|e| StudyError::io("write manifest.txt", e))?;
     Ok(())
 }
 
@@ -239,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn track_e_stars_oracles_all_pass() -> Result<(), String> {
+    fn track_e_stars_oracles_all_pass() -> StudyResult<()> {
         let cfg = load_config(&default_config_path())?;
         let summary = run_stars_verification(&cfg)?;
         assert!(summary.report.passed);

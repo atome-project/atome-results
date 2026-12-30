@@ -13,6 +13,8 @@ use std::process::{Command, ExitCode, Stdio};
 
 use atome_kernel::cast::u64_to_f64;
 
+use crate::error::{CliError, CliResult};
+
 // - structures section                                                               - //
 
 /// Parsed `<frame>` symbol entry from an `xctrace` backtrace table.
@@ -898,12 +900,11 @@ fn print_trace_report(
 fn load_optional_xml<T>(
     path: Option<&Path>,
     parse: impl FnOnce(&str) -> T,
-) -> Result<Option<T>, String> {
+) -> CliResult<Option<T>> {
     let Some(p) = path else {
         return Ok(None);
     };
-    let content =
-        fs::read_to_string(p).map_err(|e| format!("read {}: {e}", p.display()))?;
+    let content = fs::read_to_string(p)?;
     if content.trim().is_empty() {
         Ok(None)
     } else {
@@ -911,15 +912,14 @@ fn load_optional_xml<T>(
     }
 }
 
-/// Consumes the path argument immediately following `flag` or returns exit code `2`.
+/// Consumes the path argument immediately following `flag` or returns [`CliError::Usage`].
 fn take_path_arg<'a>(
     args: &'a [String],
     i: &mut usize,
     flag: &str,
-) -> Result<&'a Path, ExitCode> {
+) -> CliResult<&'a Path> {
     let Some(p) = args.get(*i + 1) else {
-        eprintln!("missing path after {flag}");
-        return Err(ExitCode::from(2));
+        return Err(CliError::Usage(format!("missing path after {flag}")));
     };
     *i += 1;
     Ok(Path::new(p))
@@ -927,97 +927,74 @@ fn take_path_arg<'a>(
 
 /// CLI entrypoint for `atome-cli profile analyze-xctrace <time_profile.xml> [options]`.
 pub(crate) fn dispatch_analyze_xctrace(args: &[String]) -> ExitCode {
-    let Some(xml_path) = args.get(3).filter(|s| !s.starts_with('-')) else {
-        eprintln!(
-            "usage: atome-cli profile analyze-xctrace <time_profile.xml> [--counters <metrics.xml>] [--cpu-usage <cpu.xml>] [--core-type <core.xml>] [--pmc <pmc.xml>] [--stalls <stalls.xml>] [--binary <bin>] [--top N] [--lines]"
-        );
-        return ExitCode::from(2);
-    };
-    let mut counters_path: Option<&Path> = None;
-    let mut cpu_usage_path: Option<&Path> = None;
-    let mut core_type_path: Option<&Path> = None;
-    let mut pmc_path: Option<&Path> = None;
-    let mut stalls_path: Option<&Path> = None;
-    let mut binary_path: Option<&Path> = None;
-    let mut top_n = 25usize;
-    let mut show_lines = false;
+    let res = (|| -> CliResult<()> {
+        let xml_path = args.get(3).filter(|s| !s.starts_with('-')).ok_or_else(|| {
+            CliError::Usage(
+                "usage: atome-cli profile analyze-xctrace <time_profile.xml> [--counters <metrics.xml>] [--cpu-usage <cpu.xml>] [--core-type <core.xml>] [--pmc <pmc.xml>] [--stalls <stalls.xml>] [--binary <bin>] [--top N] [--lines]"
+                    .to_owned(),
+            )
+        })?;
+        let mut counters_path: Option<&Path> = None;
+        let mut cpu_usage_path: Option<&Path> = None;
+        let mut core_type_path: Option<&Path> = None;
+        let mut pmc_path: Option<&Path> = None;
+        let mut stalls_path: Option<&Path> = None;
+        let mut binary_path: Option<&Path> = None;
+        let mut top_n = 25usize;
+        let mut show_lines = false;
 
-    let mut i = 4usize;
-    while i < args.len() {
-        let res = match args[i].as_str() {
-            "--counters" => {
-                take_path_arg(args, &mut i, "--counters").map(|p| counters_path = Some(p))
+        let mut i = 4usize;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--counters" => {
+                    counters_path = Some(take_path_arg(args, &mut i, "--counters")?);
+                }
+                "--cpu-usage" => {
+                    cpu_usage_path = Some(take_path_arg(args, &mut i, "--cpu-usage")?);
+                }
+                "--core-type" => {
+                    core_type_path = Some(take_path_arg(args, &mut i, "--core-type")?);
+                }
+                "--pmc" => pmc_path = Some(take_path_arg(args, &mut i, "--pmc")?),
+                "--stalls" => {
+                    stalls_path = Some(take_path_arg(args, &mut i, "--stalls")?);
+                }
+                "--binary" => {
+                    binary_path = Some(take_path_arg(args, &mut i, "--binary")?);
+                }
+                "--top" => {
+                    let n = args
+                        .get(i + 1)
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .ok_or_else(|| {
+                            CliError::Usage("missing integer after --top".to_owned())
+                        })?;
+                    top_n = n.max(1);
+                    i += 1;
+                }
+                "--lines" => show_lines = true,
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "unknown analyze-xctrace flag '{other}'"
+                    )));
+                }
             }
-            "--cpu-usage" => take_path_arg(args, &mut i, "--cpu-usage")
-                .map(|p| cpu_usage_path = Some(p)),
-            "--core-type" => take_path_arg(args, &mut i, "--core-type")
-                .map(|p| core_type_path = Some(p)),
-            "--pmc" => take_path_arg(args, &mut i, "--pmc").map(|p| pmc_path = Some(p)),
-            "--stalls" => {
-                take_path_arg(args, &mut i, "--stalls").map(|p| stalls_path = Some(p))
-            }
-            "--binary" => {
-                take_path_arg(args, &mut i, "--binary").map(|p| binary_path = Some(p))
-            }
-            "--top" => {
-                let Some(n) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok())
-                else {
-                    eprintln!("missing integer after --top");
-                    return ExitCode::from(2);
-                };
-                top_n = n.max(1);
-                i += 1;
-                Ok(())
-            }
-            "--lines" => {
-                show_lines = true;
-                Ok(())
-            }
-            other => {
-                eprintln!("unknown analyze-xctrace flag '{other}'");
-                Err(ExitCode::from(2))
-            }
+            i += 1;
+        }
+
+        let xml = fs::read_to_string(xml_path)?;
+        let summary = parse_time_profile_xml(&xml);
+        let extra = ExtraTraceMetrics {
+            counters: load_optional_xml(counters_path, parse_counters_xml)?,
+            cpu_usage: load_optional_xml(cpu_usage_path, parse_cpu_usage_xml)?.flatten(),
+            core_type: load_optional_xml(core_type_path, parse_core_type_xml)?.flatten(),
+            ipc: load_optional_xml(pmc_path, parse_pmc_ipc_xml)?.flatten(),
+            stalls: load_optional_xml(stalls_path, parse_stalls_xml)?.unwrap_or_default(),
         };
-        if let Err(code) = res {
-            return code;
-        }
-        i += 1;
-    }
-
-    let xml = match fs::read_to_string(xml_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("read {xml_path}: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    let summary = parse_time_profile_xml(&xml);
-    let extra = match (
-        load_optional_xml(counters_path, parse_counters_xml),
-        load_optional_xml(cpu_usage_path, parse_cpu_usage_xml),
-        load_optional_xml(core_type_path, parse_core_type_xml),
-        load_optional_xml(pmc_path, parse_pmc_ipc_xml),
-        load_optional_xml(stalls_path, parse_stalls_xml),
-    ) {
-        (Ok(c), Ok(cpu), Ok(ct), Ok(ipc), Ok(st)) => ExtraTraceMetrics {
-            counters: c,
-            cpu_usage: cpu.flatten(),
-            core_type: ct.flatten(),
-            ipc: ipc.flatten(),
-            stalls: st.unwrap_or_default(),
-        },
-        (a, b, c, d, e) => {
-            for err in [a.err(), b.err(), c.err(), d.err(), e.err()]
-                .into_iter()
-                .flatten()
-            {
-                eprintln!("{err}");
-            }
-            return ExitCode::from(1);
-        }
-    };
-    print_trace_report(&summary, &extra, binary_path, top_n, show_lines);
-    ExitCode::SUCCESS
+        print_trace_report(&summary, &extra, binary_path, top_n, show_lines);
+        Ok(())
+    })();
+    crate::finish_cli_result("profile analyze-xctrace", res)
 }
 
 // ------------------------------------------------------------------------------------ //

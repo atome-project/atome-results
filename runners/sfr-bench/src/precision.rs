@@ -13,6 +13,8 @@ use std::path::Path;
 use atome_data::EigenTol;
 use atome_mesh::HexSubdivision;
 
+use crate::error::{CliError, CliResult};
+
 // - constants section                                                                - //
 
 /// Maximum fuel + cladding shells supported by the GPU Tier 2b constant-register TDMA kernel.
@@ -51,17 +53,17 @@ impl PrecisionTier {
     /// ```
     ///
     /// # Errors
-    /// Returns an explanatory message if `s` is not a recognized tier name.
-    pub fn parse(s: &str) -> Result<Self, String> {
+    /// Returns [`CliError::Usage`] if `s` is not a recognized tier name.
+    pub fn parse(s: &str) -> CliResult<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "fast" => Ok(Self::Fast),
             "standard" | "std" => Ok(Self::Standard),
             "fine" => Ok(Self::Fine),
             "ultra" => Ok(Self::Ultra),
             "extreme" => Ok(Self::Extreme),
-            other => Err(format!(
+            other => Err(CliError::Usage(format!(
                 "unsupported precision tier '{other}' (expected fast | standard | fine | ultra | extreme)"
-            )),
+            ))),
         }
     }
 
@@ -607,8 +609,8 @@ impl SimPrecision {
     /// ```
     ///
     /// # Errors
-    /// Returns an error string if `spec` cannot be parsed or `N == 0`.
-    pub fn apply_subdiv_override(&mut self, spec: &str) -> Result<(), String> {
+    /// Returns [`CliError::Usage`] if `spec` cannot be parsed or `N == 0`.
+    pub fn apply_subdiv_override(&mut self, spec: &str) -> CliResult<()> {
         let low = spec.trim().to_ascii_lowercase();
         match low.as_str() {
             "hex1" => {
@@ -631,12 +633,12 @@ impl SimPrecision {
             }
             _ => {
                 let k = low.parse::<usize>().map_err(|_| {
-                    format!(
+                    CliError::Usage(format!(
                         "invalid subdivision '{spec}' (expected hex1 | tri1 | tri2 | <N>)"
-                    )
+                    ))
                 })?;
                 if k == 0 {
-                    return Err("subdivision N must be >= 1".to_owned());
+                    return Err(CliError::Usage("subdivision N must be >= 1".to_owned()));
                 }
                 self.spx_subdiv = HexSubdivision::Tri(k);
                 self.m8b_subdiv = HexSubdivision::Tri(k);
@@ -662,14 +664,12 @@ impl SimPrecision {
     /// ```
     ///
     /// # Errors
-    /// Returns an error if either shell count is zero.
-    pub fn apply_pin_shells_override(
-        &mut self,
-        nf: usize,
-        nc: usize,
-    ) -> Result<(), String> {
+    /// Returns [`CliError::Usage`] if either shell count is zero.
+    pub fn apply_pin_shells_override(&mut self, nf: usize, nc: usize) -> CliResult<()> {
         if nf == 0 || nc == 0 {
-            return Err(format!("pin shell counts ({nf}, {nc}) must be >= 1"));
+            return Err(CliError::Usage(format!(
+                "pin shell counts ({nf}, {nc}) must be >= 1"
+            )));
         }
         self.th_pin_shells = (nf, nc);
         self.trans_pin_shells = (nf, nc);
@@ -706,13 +706,9 @@ pub(crate) fn subdiv_label(s: HexSubdivision) -> String {
 }
 
 /// Consumes the next CLI token after `flag` and advances `i` by 2.
-fn next_val<'a>(
-    args: &'a [String],
-    i: &mut usize,
-    flag: &str,
-) -> Result<&'a str, String> {
+fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> CliResult<&'a str> {
     let Some(val) = args.get(*i + 1) else {
-        return Err(format!("{flag} requires an argument"));
+        return Err(CliError::Usage(format!("{flag} requires an argument")));
     };
     *i += 2;
     Ok(val.as_str())
@@ -724,25 +720,31 @@ fn parse_usize_flag(
     i: &mut usize,
     flag: &str,
     min: usize,
-) -> Result<usize, String> {
+) -> CliResult<usize> {
     let raw = next_val(args, i, flag)?;
-    let v = raw
-        .parse::<usize>()
-        .map_err(|_| format!("{flag} expects a positive integer, got '{raw}'"))?;
+    let v = raw.parse::<usize>().map_err(|_| {
+        CliError::Usage(format!("{flag} expects a positive integer, got '{raw}'"))
+    })?;
     if v < min {
-        return Err(format!("{flag} requires >= {min}, got {v}"));
+        return Err(CliError::Usage(format!(
+            "{flag} requires >= {min}, got {v}"
+        )));
     }
     Ok(v)
 }
 
 /// Parses a strictly positive, finite `f64` tolerance flag.
-fn parse_pos_f64_flag(args: &[String], i: &mut usize, flag: &str) -> Result<f64, String> {
+fn parse_pos_f64_flag(args: &[String], i: &mut usize, flag: &str) -> CliResult<f64> {
     let raw = next_val(args, i, flag)?;
-    let v = raw
-        .parse::<f64>()
-        .map_err(|_| format!("{flag} expects a floating-point tolerance, got '{raw}'"))?;
+    let v = raw.parse::<f64>().map_err(|_| {
+        CliError::Usage(format!(
+            "{flag} expects a floating-point tolerance, got '{raw}'"
+        ))
+    })?;
     if !v.is_finite() || v <= 0.0 {
-        return Err(format!("{flag} must be finite and > 0, got '{raw}'"));
+        return Err(CliError::Usage(format!(
+            "{flag} must be finite and > 0, got '{raw}'"
+        )));
     }
     Ok(v)
 }
@@ -754,7 +756,7 @@ fn parse_precision_numeric_flag(
     args: &[String],
     i: &mut usize,
     prec: &mut SimPrecision,
-) -> Result<bool, String> {
+) -> CliResult<bool> {
     match arg {
         "--hex-subdiv" => {
             let k = parse_usize_flag(args, i, "--hex-subdiv", 1)?;
@@ -787,17 +789,15 @@ fn parse_precision_numeric_flag(
         }
         "--pin-shells" => {
             let raw = next_val(args, i, "--pin-shells")?;
-            let (a, b) = raw
-                .split_once(',')
-                .ok_or_else(|| format!("--pin-shells expects NF,NC, got '{raw}'"))?;
-            let nf = a
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| format!("invalid NF in --pin-shells '{raw}'"))?;
-            let nc = b
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| format!("invalid NC in --pin-shells '{raw}'"))?;
+            let (a, b) = raw.split_once(',').ok_or_else(|| {
+                CliError::Usage(format!("--pin-shells expects NF,NC, got '{raw}'"))
+            })?;
+            let nf = a.trim().parse::<usize>().map_err(|_| {
+                CliError::Usage(format!("invalid NF in --pin-shells '{raw}'"))
+            })?;
+            let nc = b.trim().parse::<usize>().map_err(|_| {
+                CliError::Usage(format!("invalid NC in --pin-shells '{raw}'"))
+            })?;
             prec.apply_pin_shells_override(nf, nc)?;
             Ok(true)
         }
@@ -831,12 +831,12 @@ fn parse_precision_numeric_flag(
 /// `Ok(false)` if `args[*i]` is not a precision flag.
 ///
 /// # Errors
-/// Returns an error message on invalid flag syntax or out-of-range values.
+/// Returns [`CliError::Usage`] on invalid flag syntax or out-of-range values.
 pub(crate) fn parse_precision_flag(
     args: &[String],
     i: &mut usize,
     prec: &mut SimPrecision,
-) -> Result<bool, String> {
+) -> CliResult<bool> {
     let Some(arg) = args.get(*i).map(String::as_str) else {
         return Ok(false);
     };
@@ -863,7 +863,8 @@ pub(crate) fn parse_precision_flag(
         "--tol" => {
             let tier = crate::benchmarks::cpu_drivers::SolverTolTier::parse(next_val(
                 args, i, "--tol",
-            )?)?;
+            )?)
+            .map_err(|e| CliError::Usage(e.to_string()))?;
             prec.eigen_tol = tier.eigen_tol();
             Ok(true)
         }
@@ -900,19 +901,18 @@ pub(crate) fn parse_precision_flag(
 /// Writes `precision_config.csv` (`parameter,value`) summarizing all resolved precision settings.
 ///
 /// # Errors
-/// Returns an error if creating parent directories or writing the CSV fails.
+/// Returns [`CliError::StdIo`] if creating parent directories or writing the CSV fails.
 pub(crate) fn write_precision_config_csv(
     path: &Path,
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir precision csv: {e}"))?;
+        fs::create_dir_all(parent)?;
     }
-    let mut f =
-        fs::File::create(path).map_err(|e| format!("create precision csv: {e}"))?;
+    let mut f = fs::File::create(path)?;
     let gpu_shells = prec.clamped_gpu_pin_shells();
     let mode = if prec.deplete_leqi { "LEQI" } else { "CELI" };
-    writeln!(f, "parameter,value").map_err(|e| format!("write precision hdr: {e}"))?;
+    writeln!(f, "parameter,value")?;
     writeln!(f, "tier,\"{}\"", prec.tier.as_str())
         .and_then(|()| writeln!(f, "k_tol,\"{:.3e}\"", prec.eigen_tol.k_tol))
         .and_then(|()| writeln!(f, "flux_tol,\"{:.3e}\"", prec.eigen_tol.flux_tol))
@@ -1005,8 +1005,7 @@ pub(crate) fn write_precision_config_csv(
                 gpu_shells.1,
                 prec.m8b_full_117k
             )
-        })
-        .map_err(|e| format!("write precision row: {e}"))?;
+        })?;
     Ok(())
 }
 
@@ -1102,10 +1101,10 @@ mod tests {
     }
 
     #[test]
-    fn precision_config_csv_is_valid_two_column_csv() -> Result<(), String> {
+    fn precision_config_csv_is_valid_two_column_csv() -> CliResult<()> {
         let dir =
             std::env::temp_dir().join(format!("atome_prec_csv_{}", std::process::id()));
-        fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+        fs::create_dir_all(&dir)?;
         for tier in [
             PrecisionTier::Fast,
             PrecisionTier::Standard,
@@ -1116,13 +1115,13 @@ mod tests {
             let p = dir.join(format!("{}.csv", tier.as_str()));
             let prec = SimPrecision::from_tier(tier);
             write_precision_config_csv(&p, &prec)?;
-            let text = fs::read_to_string(&p).map_err(|e| format!("read: {e}"))?;
+            let text = fs::read_to_string(&p)?;
             let mut lines = text.lines();
             assert_eq!(lines.next(), Some("parameter,value"));
             for line in lines {
-                let (key, val) = line
-                    .split_once(',')
-                    .ok_or_else(|| format!("missing delimiter in '{line}'"))?;
+                let (key, val) = line.split_once(',').ok_or_else(|| {
+                    CliError::Runtime(format!("missing delimiter in '{line}'"))
+                })?;
                 assert!(!key.is_empty() && !key.contains(','));
                 assert!(
                     val.starts_with('"') && val.ends_with('"'),

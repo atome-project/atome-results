@@ -24,6 +24,7 @@ use atome_nuclear_kernel::zai::{zai_decode_checked, zai_encode_checked};
 
 use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::build_builtin_spx_v15_bundle;
+use crate::error::{CliError, CliResult};
 
 // - constants section                                                                - //
 /// Minimum expected count of tracked Creusot `why3find.proofs/*.json` artifacts (`229` core + `115` nuclear).
@@ -144,35 +145,44 @@ fn count_kani_harnesses() -> usize {
 
 /// Runs lightweight runtime sanity checks on `atome-kernel` helpers (`zai`, `cram_ctrl`, `pcqm_ctrl`,
 /// `subchannel`, `batch_layout`, and `ct_wire_mixing_f64`).
-fn verify_m0_kernel_contracts() -> Result<(), String> {
+fn verify_m0_kernel_contracts() -> CliResult<()> {
     if smoke_checked_add(19, 23) != 42 {
-        return Err("atome-kernel smoke_checked_add mismatch".to_owned());
+        return Err(CliError::GateFailed(
+            "atome-kernel smoke_checked_add mismatch".to_owned(),
+        ));
     }
-    if zai_decode_checked(zai_encode_checked(94, 239, 0).ok_or("zai_encode")?)
-        != Some((94, 239, 0))
-    {
-        return Err("atome-kernel zai bijection check failed".to_owned());
+    let zai = zai_encode_checked(94, 239, 0)
+        .ok_or_else(|| CliError::GateFailed("zai_encode".to_owned()))?;
+    if zai_decode_checked(zai) != Some((94, 239, 0)) {
+        return Err(CliError::GateFailed(
+            "atome-kernel zai bijection check failed".to_owned(),
+        ));
     }
-    let half = cram_half_order(16).ok_or("cram_half_order(16)")?;
-    let total = cram_total_solves(half, 2).ok_or("cram_total_solves")?;
+    let half = cram_half_order(16)
+        .ok_or_else(|| CliError::GateFailed("cram_half_order(16)".to_owned()))?;
+    let total = cram_total_solves(half, 2)
+        .ok_or_else(|| CliError::GateFailed("cram_total_solves".to_owned()))?;
     if total != 16 {
-        return Err("atome-kernel CRAM-16 solve count mismatch".to_owned());
+        return Err(CliError::GateFailed(
+            "atome-kernel CRAM-16 solve count mismatch".to_owned(),
+        ));
     }
-    let dt_next = pcqm_accept_next_dt_f64(0.01, 1.0e-6, 0.5, 1.0e-5, 1.0e-4)
-        .map_err(|e| format!("pcqm_accept_next_dt_f64: {e:?}"))?;
-    let dt_half = pcqm_reject_halve_f64(dt_next, 1.0e-6)
-        .map_err(|e| format!("pcqm_reject_halve_f64: {e:?}"))?;
+    let dt_next = pcqm_accept_next_dt_f64(0.01, 1.0e-6, 0.5, 1.0e-5, 1.0e-4)?;
+    let dt_half = pcqm_reject_halve_f64(dt_next, 1.0e-6)?;
     if !(dt_half > 0.0 && dt_half < dt_next) {
-        return Err("pcqm_reject_halve_f64 monotonicity violated".to_owned());
+        return Err(CliError::GateFailed(
+            "pcqm_reject_halve_f64 monotonicity violated".to_owned(),
+        ));
     }
-    let _sub_off =
-        subchannel_soa_offset(358, 546, 40, 12, 34, 5).ok_or("subchannel_soa_offset")?;
-    let _bat_off =
-        batch_offset(33, 220_560, 2, 32, 0, 100, 1, 7).ok_or("batch_offset")?;
-    let (eps1, _c1l, _kap) = ct_wire_mixing_f64(4.5e4, 1.153, 25.5, 0.141, 1.153)
-        .map_err(|e| format!("ct_wire_mixing_f64: {e:?}"))?;
+    let _sub_off = subchannel_soa_offset(358, 546, 40, 12, 34, 5)
+        .ok_or_else(|| CliError::GateFailed("subchannel_soa_offset".to_owned()))?;
+    let _bat_off = batch_offset(33, 220_560, 2, 32, 0, 100, 1, 7)
+        .ok_or_else(|| CliError::GateFailed("batch_offset".to_owned()))?;
+    let (eps1, _c1l, _kap) = ct_wire_mixing_f64(4.5e4, 1.153, 25.5, 0.141, 1.153)?;
     if !eps1.is_finite() || eps1 <= 0.0 {
-        return Err("ct_wire_mixing_f64 returned non-positive diffusivity".to_owned());
+        return Err(CliError::GateFailed(
+            "ct_wire_mixing_f64 returned non-positive diffusivity".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -182,17 +192,15 @@ fn verify_m0_kernel_contracts() -> Result<(), String> {
 fn check_2g_analytic_kinf(
     xs_prov: &BondarenkoXsProvider<'_>,
     manifest: &Manifest,
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     if manifest.num_groups != 2 {
         return Ok(0.0);
     }
     let zais = [922_380_u32, 942_390_u32, 110_230_u32];
     let dens = [0.008_f64, 0.0022_f64, 0.015_f64];
     let temps = [900.0_f64; 3];
-    let xs = xs_prov
-        .evaluate_cell_macro_xs(0, &zais, &dens, &temps, None)
-        .map_err(|e| format!("2g eval: {e:?}"))?;
-    let k_crate = two_group_kinf(&xs, 0).map_err(|e| format!("two_group_kinf: {e:?}"))?;
+    let xs = xs_prov.evaluate_cell_macro_xs(0, &zais, &dens, &temps, None)?;
+    let k_crate = two_group_kinf(&xs, 0)?;
     let s0 = xs.sig_s0_cell(0);
     let sig_1_to_2 = {
         let (start, end) = csr_row_range(&s0.indptr, 1);
@@ -210,9 +218,9 @@ fn check_2g_analytic_kinf(
         xs.nu_sig_f(0, 0) / rem1 + (sig_1_to_2 / rem1) * (xs.nu_sig_f(0, 1) / rem2);
     let err = (k_crate - k_manual).abs();
     if err > 1.0e-13 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "2g analytic k_inf parity error too high: {err:.3e}"
-        ));
+        )));
     }
     Ok(err)
 }
@@ -223,7 +231,7 @@ fn check_doppler_capture_ratio(
     xs_prov: &BondarenkoXsProvider<'_>,
     bundle: &atome_data::NuclearDataBundle,
     target_zai: u32,
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     if !bundle.nuclides().iter().any(|n| n.zai == target_zai) {
         return Ok(1.0);
     }
@@ -231,20 +239,17 @@ fn check_doppler_capture_ratio(
     let dens = [0.008_f64, 0.015_f64];
     let low_t = [300.0_f64; 2];
     let high_t = [1500.0_f64; 2];
-    let xs_lo = xs_prov
-        .evaluate_cell_shielded_micro_xs(0, &zais, &dens, &low_t, None)
-        .map_err(|e| format!("doppler low {target_zai}: {e:?}"))?;
-    let xs_hi = xs_prov
-        .evaluate_cell_shielded_micro_xs(0, &zais, &dens, &high_t, None)
-        .map_err(|e| format!("doppler high {target_zai}: {e:?}"))?;
+    let xs_lo = xs_prov.evaluate_cell_shielded_micro_xs(0, &zais, &dens, &low_t, None)?;
+    let xs_hi =
+        xs_prov.evaluate_cell_shielded_micro_xs(0, &zais, &dens, &high_t, None)?;
     let ng = bundle.manifest().num_groups;
     let sum_lo: f64 = (0..ng).map(|g| xs_lo.sigma_capture[g]).sum();
     let sum_hi: f64 = (0..ng).map(|g| xs_hi.sigma_capture[g]).sum();
     let ratio = sum_hi / sum_lo.max(1.0e-30);
     if ratio < 1.0 - 1.0e-12 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "Doppler capture monotonicity failed for ZAI {target_zai}: ratio={ratio:.6}"
-        ));
+        )));
     }
     Ok(ratio)
 }
@@ -253,25 +258,23 @@ fn check_doppler_capture_ratio(
 /// using explicit `backend`.
 ///
 /// # Errors
-/// Returns an error string if kernel checks, bundle SHA-256 loading, Bondarenko Doppler checks,
+/// Returns [`CliError`] if kernel checks, bundle SHA-256 loading, Bondarenko Doppler checks,
 /// or writing `m0_m1_summary.csv` / `run_meta.csv` fails.
 pub(crate) fn run_verify_contracts_with_backend(
     out_dir: &Path,
     bundle_dir: Option<&Path>,
     backend: &mut ComputeBackend,
-) -> Result<ContractsSummary, String> {
+) -> CliResult<ContractsSummary> {
     backend.begin_stage();
     let t0 = Instant::now();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir m0_m1: {e}"))?;
+    fs::create_dir_all(out_dir)?;
 
     verify_m0_kernel_contracts()?;
     let creusot_proofs = count_creusot_proof_files();
     let kani_harnesses = count_kani_harnesses();
 
     let bundle = match bundle_dir {
-        Some(dir) => {
-            atome_io::load_bundle(dir).map_err(|e| format!("load_bundle: {e:?}"))?
-        }
+        Some(dir) => atome_io::load_bundle(dir)?,
         None => build_builtin_spx_v15_bundle()?,
     };
     let xs_prov = BondarenkoXsProvider::new(&bundle);
@@ -291,10 +294,9 @@ pub(crate) fn run_verify_contracts_with_backend(
 
     let dur = t0.elapsed();
     let wall_time_s = dur.as_secs_f64();
-    let mut f = fs::File::create(out_dir.join("m0_m1_summary.csv"))
-        .map_err(|e| format!("create csv: {e}"))?;
+    let mut f = fs::File::create(out_dir.join("m0_m1_summary.csv"))?;
     let n_nuclides = bundle.nuclides().len();
-    writeln!(f, "metric,value").map_err(|e| format!("hdr: {e}"))?;
+    writeln!(f, "metric,value")?;
     writeln!(f, "creusot_proofs,{creusot_proofs}")
         .and_then(|()| writeln!(f, "kani_harnesses,{kani_harnesses}"))
         .and_then(|()| writeln!(f, "library_id,{}", manifest.library_id))
@@ -305,8 +307,7 @@ pub(crate) fn run_verify_contracts_with_backend(
         .and_then(|()| writeln!(f, "u238_doppler_ratio,{u238_doppler_ratio:.6}"))
         .and_then(|()| writeln!(f, "fe56_doppler_ratio,{fe56_doppler_ratio:.6}"))
         .and_then(|()| writeln!(f, "pin_ff_mean_err,{pin_ff_mean_err:.6e}"))
-        .and_then(|()| writeln!(f, "wall_time_s,{wall_time_s:.4}"))
-        .map_err(|e| format!("row write: {e}"))?;
+        .and_then(|()| writeln!(f, "wall_time_s,{wall_time_s:.4}"))?;
 
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -335,62 +336,60 @@ pub(crate) fn run_verify_contracts_with_backend(
 /// `out_dir`.
 ///
 /// # Errors
-/// Returns an error string if kernel checks, bundle SHA-256 loading, Bondarenko Doppler checks,
+/// Returns [`CliError`] if kernel checks, bundle SHA-256 loading, Bondarenko Doppler checks,
 /// or writing `m0_m1_summary.csv` / `run_meta.csv` fails.
 pub fn run_verify_contracts(
     out_dir: &Path,
     bundle_dir: Option<&Path>,
-) -> Result<ContractsSummary, String> {
+) -> CliResult<ContractsSummary> {
     let mut backend = ComputeBackend::Cpu;
     run_verify_contracts_with_backend(out_dir, bundle_dir, &mut backend)
 }
 
 /// CLI entrypoint for `atome-cli verify-contracts <out_dir> [--bundle <dir>]`.
 pub(crate) fn dispatch_verify_contracts(args: &[String]) -> ExitCode {
-    let Some(dir) = args.get(2) else {
-        eprintln!("usage: atome-cli verify-contracts <out_dir> [--bundle <dir>]");
-        return ExitCode::from(2);
-    };
-    let mut bundle_dir: Option<PathBuf> = None;
-    let mut i = 3_usize;
-    while i < args.len() {
-        if args[i] == "--bundle" {
-            let Some(val) = args.get(i + 1) else {
-                eprintln!("--bundle requires a directory path");
-                return ExitCode::from(2);
-            };
-            bundle_dir = Some(PathBuf::from(val));
-            i += 2;
-        } else {
-            eprintln!("verify-contracts: unknown flag '{}'", args[i]);
-            return ExitCode::from(2);
+    let res = (|| -> CliResult<()> {
+        let dir = args.get(2).ok_or_else(|| {
+            CliError::Usage(
+                "usage: atome-cli verify-contracts <out_dir> [--bundle <dir>]".to_owned(),
+            )
+        })?;
+        let mut bundle_dir: Option<PathBuf> = None;
+        let mut i = 3_usize;
+        while i < args.len() {
+            if args[i] == "--bundle" {
+                let val = args.get(i + 1).ok_or_else(|| {
+                    CliError::Usage("--bundle requires a directory path".to_owned())
+                })?;
+                bundle_dir = Some(PathBuf::from(val));
+                i += 2;
+            } else {
+                return Err(CliError::Usage(format!(
+                    "verify-contracts: unknown flag '{}'",
+                    args[i]
+                )));
+            }
         }
-    }
-    let mut backend = ComputeBackend::Cpu;
-    match run_verify_contracts_with_backend(
-        Path::new(dir),
-        bundle_dir.as_deref(),
-        &mut backend,
-    ) {
-        Ok(s) => {
-            println!(
-                "verify-contracts ok: creusot={} kani={} lib={} schema={} groups={} u238_dop={:.4} fe56_dop={:.4} ({:.3}s) -> {dir}",
-                s.creusot_proofs,
-                s.kani_harnesses,
-                s.library_id,
-                s.schema_version,
-                s.n_groups,
-                s.u238_doppler_ratio,
-                s.fe56_doppler_ratio,
-                s.wall_time_s
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("verify-contracts error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        let mut backend = ComputeBackend::Cpu;
+        let s = run_verify_contracts_with_backend(
+            Path::new(dir),
+            bundle_dir.as_deref(),
+            &mut backend,
+        )?;
+        println!(
+            "verify-contracts ok: creusot={} kani={} lib={} schema={} groups={} u238_dop={:.4} fe56_dop={:.4} ({:.3}s) -> {dir}",
+            s.creusot_proofs,
+            s.kani_harnesses,
+            s.library_id,
+            s.schema_version,
+            s.n_groups,
+            s.u238_doppler_ratio,
+            s.fe56_doppler_ratio,
+            s.wall_time_s
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("verify-contracts", res)
 }
 
 // ------------------------------------------------------------------------------------ //

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-study-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Shared typed error and tracing CLI helper for atome-results studies"
+
+# - dependencies section                                                               - #
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true

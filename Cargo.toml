@@ -6,6 +6,7 @@
 [workspace]
 members = [
     "runners/sfr-bench",
+    "runners/study-cli",
     "studies/astro/black_hole/kerr/model",
     "studies/astro/black_hole/schwarzschild/model",
     "studies/astro/galaxy/model",
@@ -28,6 +29,11 @@ rust-version = "1.89"
 authors = ["atome-project <contact@buzzybis.com>", "BuzzY_ <contact@buzzybis.com>"]
 license = "MIT"
 repository = "https://github.com/atome-project/atome-results"
+
+[workspace.dependencies]
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
 
 # - lints section                                                                      - #

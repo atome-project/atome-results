@@ -28,6 +28,7 @@ use atome_viz::vtk::{CellFieldView, PvdSeriesWriter};
 
 use super::{DemoScale, demo_xs_from_regions, uniform_edges, write_vtk_mesh};
 use crate::backend::ComputeBackend;
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
 // - types section                                                                    - //
@@ -40,11 +41,11 @@ fn solve_sp3_fixed_source(
     mesh: &dyn GeometryEngine,
     tol: f64,
     backend: &mut ComputeBackend,
-) -> Result<Sp3Fields, String> {
+) -> CliResult<Sp3Fields> {
     let regions = mesh.cell_regions();
     let xs = demo_xs_from_regions(regions);
     let (mat, mut rhs) = assemble_within_group_sp3(mesh, &xs, 0)
-        .map_err(|e| format!("SP3 assembly: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("SP3 assembly: {e:?}")))?;
     let vols = mesh.cell_volumes();
     for (i, &v) in vols.iter().enumerate() {
         let q0 = if regions[i] == 0 { 1.0 } else { 0.15 };
@@ -73,7 +74,7 @@ fn export_viz_hexz_outputs(
     hz_p2: &[f64],
     hz_p0: &[f64],
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if !prec.skip_vtk {
         let hz_reg_f64: Vec<f64> = hexz
             .cell_regions()
@@ -82,7 +83,7 @@ fn export_viz_hexz_outputs(
             .collect();
         let hz_geom = hexz.export_vtk_geometry();
         let mut hz_writer = PvdSeriesWriter::new(out_dir.join("hexz"), "core")
-            .map_err(|e| format!("PvdSeriesWriter(hexz): {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("PvdSeriesWriter(hexz): {e}")))?;
         write_vtk_mesh(
             &mut hz_writer,
             0.0,
@@ -140,7 +141,7 @@ fn export_viz_hexz_outputs(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("hexz phi0 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("hexz phi0 SVG heatmap: {e}")))?;
     write_polygon_heatmap_svg(
         &out_dir.join("hexz_midplane_phi2.svg"),
         hz_base.points_2d(),
@@ -158,7 +159,7 @@ fn export_viz_hexz_outputs(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("hexz phi2 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("hexz phi2 SVG heatmap: {e}")))?;
     Ok(())
 }
 
@@ -168,11 +169,11 @@ fn export_viz_rz_outputs(
     (nr, nz): (usize, usize),
     (rz_p0h, rz_p2, rz_p0): (&[f64], &[f64], &[f64]),
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if !prec.skip_vtk {
         let rz_geom = rz.export_vtk_geometry();
         let mut rz_writer = PvdSeriesWriter::new(out_dir.join("rz"), "rz")
-            .map_err(|e| format!("PvdSeriesWriter(rz): {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("PvdSeriesWriter(rz): {e}")))?;
         write_vtk_mesh(
             &mut rz_writer,
             0.0,
@@ -209,7 +210,7 @@ fn export_viz_rz_outputs(
         "φ_{0}(r, z_{mid}) [a.u.]",
         &radial_series,
     )
-    .map_err(|e| format!("SVG chart: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("SVG chart: {e}")))?;
     if !prec.skip_vtk {
         write_line_chart_png(
             &out_dir.join("radial_flux.png"),
@@ -218,7 +219,7 @@ fn export_viz_rz_outputs(
             "φ_{0}(r, z_{mid}) [a.u.]",
             &radial_series,
         )
-        .map_err(|e| format!("PNG chart: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("PNG chart: {e}")))?;
     }
 
     let dr_cm = 50.0 / usize_to_f64(nr);
@@ -241,7 +242,7 @@ fn export_viz_rz_outputs(
             show_cell_edges: false,
         },
     )
-    .map_err(|e| format!("rz phi0 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("rz phi0 SVG heatmap: {e}")))?;
     write_rz_heatmap_svg(
         &out_dir.join("rz_phi2_heatmap.svg"),
         rz.r_edges(),
@@ -257,7 +258,7 @@ fn export_viz_rz_outputs(
             show_cell_edges: false,
         },
     )
-    .map_err(|e| format!("rz phi2 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("rz phi2 SVG heatmap: {e}")))?;
     Ok(())
 }
 
@@ -277,9 +278,10 @@ pub(crate) fn run_viz_demo_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
+) -> CliResult<()> {
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("create viz out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("create viz out_dir: {e}")))?;
     let mut solve_dur = Duration::ZERO;
     let (tri_k, hex_nz, nr, nz) = (
         prec.viz_hex_subdiv,
@@ -303,14 +305,14 @@ pub(crate) fn run_viz_demo_with_config(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("Hex2D init: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("Hex2D init: {e:?}")))?;
     let hexz = HexZMesh::new(
         hex2d,
         uniform_edges(100.0, hex_nz),
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("HexZ init: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("HexZ init: {e:?}")))?;
     let (hz_p0h, hz_p2, hz_p0) = solve_sp3_fixed_source(&hexz, inner_tol, backend)?;
     solve_dur += t0.elapsed();
     export_viz_hexz_outputs(out_dir, &hexz, &hz_p0h, &hz_p2, &hz_p0, prec)?;
@@ -329,13 +331,13 @@ pub(crate) fn run_viz_demo_with_config(
         }
     }
     let rz = RzMesh::new(r_edges, z_edges, rz_regs, BoundaryCond::Vacuum)
-        .map_err(|e| format!("RZ init: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("RZ init: {e:?}")))?;
     let (rz_p0h, rz_p2, rz_p0) = solve_sp3_fixed_source(&rz, inner_tol, backend)?;
     solve_dur += t1.elapsed();
     export_viz_rz_outputs(out_dir, &rz, (nr, nz), (&rz_p0h, &rz_p2, &rz_p0), prec)?;
 
     let mut csv = TelemetryWriter::create(out_dir.join("timeseries.csv"))
-        .map_err(|e| format!("TelemetryWriter create: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("TelemetryWriter create: {e}")))?;
     csv.write_row(&TelemetryRow {
         t_s: 0.0,
         k_eff: 1.0,
@@ -348,7 +350,7 @@ pub(crate) fn run_viz_demo_with_config(
         z_cr_cm: None,
     })
     .and_then(|()| csv.flush())
-    .map_err(|e| format!("TelemetryWriter write: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("TelemetryWriter write: {e}")))?;
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
         "viz_demo",
@@ -360,10 +362,7 @@ pub(crate) fn run_viz_demo_with_config(
     Ok(())
 }
 
-pub(crate) fn run_viz_demo_with_scale(
-    out_dir: &Path,
-    scale: DemoScale,
-) -> Result<(), String> {
+pub(crate) fn run_viz_demo_with_scale(out_dir: &Path, scale: DemoScale) -> CliResult<()> {
     let prec = match scale {
         DemoScale::Fast => SimPrecision::fast(),
         DemoScale::Fine => SimPrecision::standard(),
@@ -377,7 +376,7 @@ pub(crate) fn run_viz_demo_with_scale(
 ///
 /// # Errors
 /// Returns a descriptive error string if mesh construction, transport solving, or file export fails.
-pub fn run_viz_demo(out_dir: &Path) -> Result<(), String> {
+pub fn run_viz_demo(out_dir: &Path) -> CliResult<()> {
     run_viz_demo_with_scale(out_dir, DemoScale::Fine)
 }
 
@@ -492,7 +491,7 @@ fn export_eigen_midplane_heatmaps(
     nz: usize,
     fields: &EigenCellFields,
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let phi0_g0 = &fields.phi0_g0;
     let adj0_g0 = &fields.adj0_g0;
     let power_density = &fields.power_density;
@@ -531,7 +530,7 @@ fn export_eigen_midplane_heatmaps(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("eigen phi0_g0 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("eigen phi0_g0 SVG heatmap: {e}")))?;
     write_polygon_heatmap_svg(
         &out_dir.join("hexz_midplane_adj0_g0.svg"),
         eig_base.points_2d(),
@@ -549,7 +548,7 @@ fn export_eigen_midplane_heatmaps(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("eigen adj0_g0 SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("eigen adj0_g0 SVG heatmap: {e}")))?;
     write_polygon_heatmap_svg(
         &out_dir.join("hexz_midplane_power.svg"),
         eig_base.points_2d(),
@@ -567,7 +566,7 @@ fn export_eigen_midplane_heatmaps(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("eigen power SVG heatmap: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("eigen power SVG heatmap: {e}")))?;
     Ok(())
 }
 
@@ -577,12 +576,12 @@ fn export_eigen_demo_outputs(
     z_edges: &[f64],
     fields: &EigenCellFields,
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n2d = mesh.base_2d().num_cells();
     let nz = z_edges.len() - 1;
     if !prec.skip_vtk {
         let mut hz_writer = PvdSeriesWriter::new(out_dir.join("hexz"), "eigen")
-            .map_err(|e| format!("PvdSeriesWriter error: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("PvdSeriesWriter error: {e}")))?;
         write_vtk_mesh(
             &mut hz_writer,
             0.0,
@@ -627,7 +626,7 @@ fn export_eigen_demo_outputs(
         "<φ_{0,1}> [n/(cm^{2}·s)]",
         &axial_pts,
     )
-    .map_err(|e| format!("SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("SVG error: {e}")))?;
     if !prec.skip_vtk {
         write_line_chart_png(
             &out_dir.join("axial_flux.png"),
@@ -636,7 +635,7 @@ fn export_eigen_demo_outputs(
             "<φ_{0,1}> [n/(cm^{2}·s)]",
             &axial_pts,
         )
-        .map_err(|e| format!("PNG error: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("PNG error: {e}")))?;
     }
 
     export_eigen_midplane_heatmaps(out_dir, mesh, nz, fields, prec)
@@ -658,10 +657,14 @@ pub(crate) fn run_solve_eigen_demo_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64, f64)> {
     backend.begin_stage();
-    std::fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create output dir {}: {e}", out_dir.display()))?;
+    std::fs::create_dir_all(out_dir).map_err(|e| {
+        CliError::Runtime(format!(
+            "failed to create output dir {}: {e}",
+            out_dir.display()
+        ))
+    })?;
     let (tri_k, nz) = (prec.eigen_hex_subdiv, prec.eigen_hex_nz);
     let t0 = Instant::now();
 
@@ -678,10 +681,10 @@ pub(crate) fn run_solve_eigen_demo_with_config(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("Hex2dMesh error: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("Hex2dMesh error: {e:?}")))?;
     let z_edges = uniform_edges(120.0, nz);
     let mesh = HexZMesh::new(base_2d, z_edges, None, BoundaryCond::Vacuum)
-        .map_err(|e| format!("HexZMesh error: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("HexZMesh error: {e:?}")))?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
 
     let solver = FvmNeutronicsSolver::new(
@@ -692,7 +695,7 @@ pub(crate) fn run_solve_eigen_demo_with_config(
         },
     );
     let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("MeshSparsityPattern error: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("MeshSparsityPattern error: {e:?}")))?;
     let op = MultiGroupOperator::assemble_with_pattern(
         solver.mode,
         &mesh,
@@ -700,7 +703,7 @@ pub(crate) fn run_solve_eigen_demo_with_config(
         solver.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("assemble_with_pattern error: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("assemble_with_pattern error: {e:?}")))?;
     let tol = prec.eigen_tol;
     let cmfd_cfg = CmfdConfig {
         spatial_block: mesh.base_2d().cells_per_hex(),
@@ -724,9 +727,10 @@ pub(crate) fn run_solve_eigen_demo_with_config(
 
     let total_power_w = 3.0e9_f64;
     let norm_flux = normalize_power(&op, &fwd.flux, total_power_w)
-        .map_err(|e| format!("normalize_power error: {e:?}"))?;
-    let kin = compute_kinetics_params(&op, &fwd.flux, &adj.flux)
-        .map_err(|e| format!("compute_kinetics_params error: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("normalize_power error: {e:?}")))?;
+    let kin = compute_kinetics_params(&op, &fwd.flux, &adj.flux).map_err(|e| {
+        CliError::Runtime(format!("compute_kinetics_params error: {e:?}"))
+    })?;
     let solve_dur = t0.elapsed();
 
     let fields = collect_eigen_cell_fields(&op, &norm_flux.0, &adj.flux.0);
@@ -743,7 +747,7 @@ pub(crate) fn run_solve_eigen_demo_with_config(
             total_power_w,
         },
     )
-    .map_err(|e| format!("kinetics.csv write error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("kinetics.csv write error: {e}")))?;
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
         "eigen_demo",
@@ -805,7 +809,7 @@ fn collect_eigen_cell_fields(
 pub(crate) fn run_solve_eigen_demo_with_scale(
     out_dir: &Path,
     scale: DemoScale,
-) -> Result<(f64, f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64, f64)> {
     let mut prec = match scale {
         DemoScale::Fast => SimPrecision::fast(),
         DemoScale::Fine => SimPrecision::standard(),
@@ -824,6 +828,6 @@ pub(crate) fn run_solve_eigen_demo_with_scale(
 /// # Errors
 /// Returns a descriptive error string if mesh construction, eigensolve, kinetics evaluation, or
 /// output export fails.
-pub fn run_solve_eigen_demo(out_dir: &Path) -> Result<(f64, f64, f64, f64), String> {
+pub fn run_solve_eigen_demo(out_dir: &Path) -> CliResult<(f64, f64, f64, f64)> {
     run_solve_eigen_demo_with_scale(out_dir, DemoScale::Fine)
 }

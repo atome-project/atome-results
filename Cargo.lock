@@ -28,6 +28,7 @@ name = "astrid-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
 ]
 
 [[package]]
@@ -50,6 +51,9 @@ dependencies = [
  "atome-astro-rt",
  "atome-mc-cuda",
  "atome-mc-kernel",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -67,6 +71,9 @@ dependencies = [
  "atome-mc-cuda",
  "atome-mc-kernel",
  "sha2",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -78,6 +85,9 @@ dependencies = [
  "atome-astro-rt",
  "atome-mc-cuda",
  "atome-mc-kernel",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -90,6 +100,8 @@ dependencies = [
  "hdf5-metno",
  "sha2",
  "thiserror",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -291,6 +303,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-study-cli"
+version = "0.2.0"
+dependencies = [
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "atome-th"
 version = "0.2.0"
 dependencies = [
@@ -333,6 +354,7 @@ name = "beavrs-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -591,6 +613,7 @@ name = "ebr2-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -731,6 +754,7 @@ name = "galaxy-nbody-model"
 version = "0.2.0"
 dependencies = [
  "atome-astro",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -880,6 +904,7 @@ name = "kerr-bh-model"
 version = "0.2.0"
 dependencies = [
  "atome-astro",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -965,6 +990,7 @@ version = "0.2.0"
 dependencies = [
  "atome-continuous-mc",
  "atome-mc-kernel",
+ "atome-study-cli",
  "sha2",
 ]
 
@@ -999,6 +1025,7 @@ name = "msre-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -1130,6 +1157,7 @@ name = "phenix-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -1354,6 +1382,7 @@ name = "schwarzschild-bh-model"
 version = "0.2.0"
 dependencies = [
  "atome-astro",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -1462,6 +1491,7 @@ name = "stars-model"
 version = "0.2.0"
 dependencies = [
  "atome-astro",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]
@@ -1471,6 +1501,7 @@ name = "superphenix-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
 ]
 
 [[package]]
@@ -1667,6 +1698,7 @@ name = "vera-model"
 version = "0.2.0"
 dependencies = [
  "atome-sdk",
+ "atome-study-cli",
  "serde",
  "serde_json",
 ]

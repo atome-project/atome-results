@@ -48,6 +48,7 @@ use crate::demos::transient::{
     build_transient_fixture_scaled, calibrate_b10_for_dollars, jeff8_lambdas,
     solve_coupled_steady_with_backend, volume_uniform_th_power,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
 // - timing constants section                                                         - //
@@ -218,7 +219,7 @@ fn grid_row(st: &TransientState, n_r: usize, n_z: usize) -> [f64; 7] {
 }
 
 /// Calibrates the rod absorber density of `ROD_DOLLARS` on the nominal data and fixture.
-fn calibrate_nominal_rod(leg: &PhenixLegPrec<'_>) -> Result<f64, String> {
+fn calibrate_nominal_rod(leg: &PhenixLegPrec<'_>) -> CliResult<f64> {
     let (bundle, zais) =
         build_transient_bundle_scaled("M8C-TRANSIENT", TransientScales::NOMINAL)?;
     // Statistics-grade TH (production pin and channel tolerances, not the tighter verification
@@ -229,9 +230,7 @@ fn calibrate_nominal_rod(leg: &PhenixLegPrec<'_>) -> Result<f64, String> {
     bc.mdot_core = KgPerS::new(MDOT0_KG_S);
     bc.z_cr[0] = ROD_STROKE_CM;
     let p_ref = volume_uniform_th_power(&mesh, &mapper, P_TH_W)?;
-    let th_ref = th_model
-        .solve_steady(&p_ref, &bc)
-        .map_err(|e| format!("m8c transient th_ref: {e:?}"))?;
+    let th_ref = th_model.solve_steady(&p_ref, &bc)?;
     let (b10, _) = calibrate_b10_for_dollars(
         &mesh,
         &mapper,
@@ -249,7 +248,7 @@ fn calibrate_nominal_rod(leg: &PhenixLegPrec<'_>) -> Result<f64, String> {
     clippy::too_many_lines,
     reason = "one replica: perturbed data and fixture, coupled steady state, then the time loop on the output grid"
 )]
-fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
+fn run_replica(sh: &Shared<'_>, m: &[f64]) -> CliResult<ReplicaOut> {
     let leg = &sh.leg;
     let (n_r, n_z) = (leg.n_r, leg.n_z);
     let (bundle, zais) = build_transient_bundle_scaled(
@@ -309,8 +308,7 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
         th0,
         cold_dens,
         true,
-    )
-    .map_err(|e| format!("m8c transient state: {e:?}"))?;
+    )?;
     let mut cfg = build_phenix_transient_cfg(W_PAD, t_fuel_0, t_in_0, t_out_0, leg);
     // Longer steps are allowed after the fast part (the loop below caps them per phase).
     cfg.dt_max_s = cfg.dt_max_s.max(SLOW_DT_CAP_S);
@@ -376,7 +374,10 @@ fn run_replica(sh: &Shared<'_>, m: &[f64]) -> Result<ReplicaOut, String> {
                     break 'grid;
                 }
                 Err(e) => {
-                    return Err(format!("m8c transient step at t={:.3}s: {e:?}", st.t_s));
+                    return Err(CliError::Runtime(format!(
+                        "m8c transient step at t={:.3}s: {e:?}",
+                        st.t_s
+                    )));
                 }
             };
             dt_next = stats.dt_next;
@@ -444,7 +445,7 @@ impl BatchSolver for TransientBatch<'_> {
         first: usize,
         inputs: &[Vec<f64>],
     ) -> Result<Vec<Vec<f64>>, UqError> {
-        let outs: Vec<Result<ReplicaOut, String>> = inputs
+        let outs: Vec<CliResult<ReplicaOut>> = inputs
             .par_iter()
             .map(|m| run_replica(&self.shared, m))
             .collect();
@@ -471,7 +472,7 @@ impl BatchSolver for TransientBatch<'_> {
                 // fan charts cover the replicas that solved.
                 Err(e) => {
                     println!("[m8c_bench] transient replica {slot} FAILED: {e}");
-                    failed.push((slot, e));
+                    failed.push((slot, e.to_string()));
                     rows.push(vec![f64::NAN; OUTPUTS.len()]);
                 }
             }
@@ -531,7 +532,7 @@ fn leg_prec(prec: &SimPrecision) -> PhenixLegPrec<'_> {
 ///
 /// # Errors
 /// Returns an error if steady-state calibration fails.
-pub(super) fn calibrate_nominal_rod_for_prec(prec: &SimPrecision) -> Result<f64, String> {
+pub(super) fn calibrate_nominal_rod_for_prec(prec: &SimPrecision) -> CliResult<f64> {
     let leg = leg_prec(prec);
     calibrate_nominal_rod(&leg)
 }
@@ -548,7 +549,7 @@ pub(super) fn run_transient_bepu(
     scenario: Scenario,
     replicas: usize,
     seed: u64,
-) -> Result<TransientBepuResult, String> {
+) -> CliResult<TransientBepuResult> {
     run_transient_bepu_with_rod(out_dir, prec, scenario, replicas, seed, None)
 }
 
@@ -564,10 +565,9 @@ pub(super) fn run_transient_bepu_with_rod(
     replicas: usize,
     seed: u64,
     b10_nominal_opt: Option<f64>,
-) -> Result<TransientBepuResult, String> {
+) -> CliResult<TransientBepuResult> {
     let t0 = Instant::now();
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     let leg = leg_prec(prec);
     let t_end = if leg.fast { 20.0 } else { T_END_S };
     let b10_nominal = match b10_nominal_opt {
@@ -576,7 +576,7 @@ pub(super) fn run_transient_bepu_with_rod(
     };
     let design = Design::new(seed, replicas, scenario.params(), Scheme::Random);
     let names = design.names();
-    let inputs = design.multipliers().map_err(|e| e.to_string())?;
+    let inputs = design.multipliers()?;
     let mesh = (leg.n_r, leg.n_z);
     let mut solver = TransientBatch {
         shared: Shared {
@@ -589,31 +589,30 @@ pub(super) fn run_transient_bepu_with_rod(
         series: Mutex::new(Vec::new()),
         failed: Mutex::new(Vec::new()),
     };
-    let mut run = run_ensemble(&names, inputs, &mut solver).map_err(|e| e.to_string())?;
+    let mut run = run_ensemble(&names, inputs, &mut solver)?;
     let n_failed = run.summarize_finite();
     let failed = solver
         .failed
         .into_inner()
-        .map_err(|_| "failure store poisoned".to_owned())?;
+        .map_err(|_| CliError::Runtime("failure store poisoned".to_owned()))?;
     let series: Vec<Vec<f64>> = solver
         .series
         .into_inner()
-        .map_err(|_| "series store poisoned".to_owned())?
+        .map_err(|_| CliError::Runtime("series store poisoned".to_owned()))?
         .into_iter()
         .flatten()
         .collect();
     if series.is_empty() {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "transient {}: every replica failed (first: {})",
             scenario.as_str(),
             failed.first().map_or("?", |(_, e)| e.as_str())
-        ));
+        )));
     }
     fs::write(
         out_dir.join("failed.csv"),
         crate::bepu::steady::failed_csv(&failed),
-    )
-    .map_err(|e| format!("write failed.csv: {e}"))?;
+    )?;
     let fan_window_s = write_transient_outputs(out_dir, scenario, seed, &run, &series)?;
     let wall_s = t0.elapsed().as_secs_f64();
     let summary = |name: &str| run.summary(name);
@@ -658,9 +657,10 @@ fn write_transient_outputs(
     seed: u64,
     run: &EnsembleRun,
     series: &[Vec<f64>],
-) -> Result<f64, String> {
-    let w = |name: &str, text: String| {
-        fs::write(out_dir.join(name), text).map_err(|e| format!("write {name}: {e}"))
+) -> CliResult<f64> {
+    let w = |name: &str, text: String| -> CliResult<()> {
+        fs::write(out_dir.join(name), text)?;
+        Ok(())
     };
     w("replicas.csv", run.replicas_csv(seed))?;
     w("summary.csv", run.summary_csv(seed))?;
@@ -668,11 +668,13 @@ fn write_transient_outputs(
     let n_q = SERIES.len();
     let n_t = series.iter().map(|s| s.len() / n_q).min().unwrap_or(0);
     if n_t == 0 {
-        return Err("a replica recorded no time point".to_owned());
+        return Err(CliError::Runtime(
+            "a replica recorded no time point".to_owned(),
+        ));
     }
     let time: Vec<f64> = (0..n_t).map(|i| usize_to_f64(i) * GRID_DT_S).collect();
     SERIES.par_iter().enumerate().try_for_each(
-        |(q, &(key, label))| -> Result<(), String> {
+        |(q, &(key, label))| -> CliResult<()> {
             let per_replica: Vec<Vec<f64>> = series
                 .iter()
                 .map(|s| (0..n_t).map(|t| s[t * n_q + q]).collect())
@@ -692,23 +694,17 @@ fn write_transient_outputs(
                 );
             }
             let fan_csv_name = format!("fan_{key}.csv");
-            let mut csv_w = BufWriter::new(
-                fs::File::create(out_dir.join(&fan_csv_name))
-                    .map_err(|e| format!("create {fan_csv_name}: {e}"))?,
-            );
-            writeln!(csv_w, "time_s,mean,lower,upper")
-                .map_err(|e| format!("write {fan_csv_name}: {e}"))?;
+            let mut csv_w =
+                BufWriter::new(fs::File::create(out_dir.join(&fan_csv_name))?);
+            writeln!(csv_w, "time_s,mean,lower,upper")?;
             for i in 0..n_t {
                 writeln!(
                     csv_w,
                     "{:.3},{:.8e},{:.8e},{:.8e}",
                     time[i], fan.mean[i], lo[i], hi[i]
-                )
-                .map_err(|e| format!("write {fan_csv_name}: {e}"))?;
+                )?;
             }
-            csv_w
-                .flush()
-                .map_err(|e| format!("flush {fan_csv_name}: {e}"))?;
+            csv_w.flush()?;
             crate::bepu::figures::write_fan_svg(
                 &out_dir.join(format!("fan_{key}.svg")),
                 &crate::bepu::figures::Fan {
@@ -738,8 +734,7 @@ fn write_transient_outputs(
             compress_flux_trajectory_atg(&flat, &[n_r, n_q, n_t], 1.0e-6, Some(23))
         {
             drop(flat);
-            fs::write(out_dir.join("transient_trajectory.atgtt"), comp.to_bytes())
-                .map_err(|e| format!("write transient_trajectory.atgtt: {e}"))?;
+            fs::write(out_dir.join("transient_trajectory.atgtt"), comp.to_bytes())?;
             w(
                 "transient_trajectory_atg_manifest.csv",
                 comp.format_manifest_csv(),

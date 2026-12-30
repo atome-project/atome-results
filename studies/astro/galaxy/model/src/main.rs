@@ -11,13 +11,18 @@ use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+use std::process::ExitCode;
+
+use atome_study_cli::{
+    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
+};
 
 // - main section                                                                     - //
 
 fn write_visual_csvs(
     out_dir: &Path,
     cfg: &galaxy_nbody_model::GalaxyStudyConfig,
-) -> Result<(), String> {
+) -> StudyResult<()> {
     let (parity, spiral, merger, curve) = galaxy_nbody_model::run_visual_summary(cfg)?;
     let mut cons = String::from(
         "scenario,solver,n_particles,steps,e0,ef,rel_energy_drift,virial_ratio,\
@@ -45,22 +50,23 @@ fn write_visual_csvs(
     }
     let cons_path = out_dir.join("conservation_summary.csv");
     fs::write(&cons_path, cons)
-        .map_err(|e| format!("write '{}': {e}", cons_path.display()))?;
+        .map_err(|e| StudyError::io(format!("write '{}'", cons_path.display()), e))?;
 
     let mut rc = String::from("r_mid,v_circ_mean,particle_count\n");
     for bin in &curve {
         let _ = writeln!(rc, "{:.3},{:.5},{}", bin.r_mid, bin.v_circ_mean, bin.count);
     }
     let rc_path = out_dir.join("rotation_curve.csv");
-    fs::write(&rc_path, rc).map_err(|e| format!("write '{}': {e}", rc_path.display()))?;
+    fs::write(&rc_path, rc)
+        .map_err(|e| StudyError::io(format!("write '{}'", rc_path.display()), e))?;
     Ok(())
 }
 
-fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
+fn write_oracle_csvs(out_dir: &Path) -> StudyResult<()> {
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+        .map_err(|e| StudyError::io(format!("mkdir '{}'", out_dir.display()), e))?;
     let rep = atome_astro::oracles::galaxy::run_galaxy_oracles()
-        .map_err(|e| format!("galaxy oracles: {e}"))?;
+        .map_err(|e| StudyError::Runtime(format!("galaxy oracles: {e}")))?;
     let mut sod_csv = String::from(
         "m_side,tiles_x_r,n_particles,steps,t_end,l1_rho,l2_rho,\
          l1_pressure,l2_pressure,l1_vel,passed\n",
@@ -83,7 +89,7 @@ fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
         );
     }
     fs::write(out_dir.join("oracle_sod_convergence.csv"), sod_csv)
-        .map_err(|e| format!("write oracle_sod_convergence.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_sod_convergence.csv", e))?;
 
     let mut sed_csv = String::from(
         "n_side,n_particles,r1_meas,r1_exact,r2_meas,r2_exact,exponent,\
@@ -108,7 +114,7 @@ fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
         );
     }
     fs::write(out_dir.join("oracle_sedov_convergence.csv"), sed_csv)
-        .map_err(|e| format!("write oracle_sedov_convergence.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_sedov_convergence.csv", e))?;
 
     let mut g_csv =
         String::from("solver,theta,n_particles,p50,p90,p95,p99,max_err,rms_err\n");
@@ -128,7 +134,7 @@ fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
         );
     }
     fs::write(out_dir.join("oracle_gravity_cdf.csv"), g_csv)
-        .map_err(|e| format!("write oracle_gravity_cdf.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_gravity_cdf.csv", e))?;
 
     let mut d_csv = String::from(
         "tau_mid_v,inclination_deg,tau_analytic_v,tau_grid_v,\
@@ -150,39 +156,75 @@ fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
         );
     }
     fs::write(out_dir.join("oracle_dust_pascucci.csv"), d_csv)
-        .map_err(|e| format!("write oracle_dust_pascucci.csv: {e}"))?;
+        .map_err(|e| StudyError::io("write oracle_dust_pascucci.csv", e))?;
     Ok(())
 }
 
-fn main() -> Result<(), String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+fn print_help() {
+    println!(
+        "Usage: galaxy-nbody-model [--emit-csvs <dir> | --emit-oracles <dir>] \
+         [--log-level <lvl>] [--log-format text|json] [--quiet|-q] [--log-no-time]"
+    );
+}
+
+fn run(args: &[String]) -> StudyResult<()> {
+    enum Mode<'a> {
+        Verify,
+        Csvs(&'a str),
+        Oracles(&'a str),
+    }
+
+    let mode = match args {
+        [] => Mode::Verify,
+        [flag, out_dir] if flag == "--emit-csvs" => Mode::Csvs(out_dir),
+        [flag, out_dir] if flag == "--emit-oracles" => Mode::Oracles(out_dir),
+        [flag] if flag == "--emit-csvs" || flag == "--emit-oracles" => {
+            return Err(StudyError::Usage(format!("{flag} requires a directory")));
+        }
+        [flag, ..] => {
+            return Err(StudyError::Usage(format!("unknown argument '{flag}'")));
+        }
+    };
+
     let cfg_path = galaxy_nbody_model::default_config_path();
     let cfg = galaxy_nbody_model::load_config(&cfg_path)?;
-    if let (Some(flag), Some(out_dir)) = (args.first(), args.get(1))
-        && flag == "--emit-csvs"
-    {
-        write_visual_csvs(Path::new(out_dir), &cfg)?;
-        println!("Wrote galaxy conservation and rotation-curve CSVs to {out_dir}");
-        return Ok(());
+    match mode {
+        Mode::Csvs(out_dir) => {
+            write_visual_csvs(Path::new(out_dir), &cfg)?;
+            println!("Wrote galaxy conservation and rotation-curve CSVs to {out_dir}");
+        }
+        Mode::Oracles(out_dir) => {
+            write_oracle_csvs(Path::new(out_dir))?;
+            println!("Wrote galaxy quantitative oracle CSVs to {out_dir}");
+        }
+        Mode::Verify => {
+            let s = galaxy_nbody_model::run_galaxy_verification(&cfg)?;
+            println!(
+                "Verified {} (parity dE/E={:+.3e} energy_bits=0x{:016x} | \
+                 spiral virial={:.3} v_peak={:.3} | merger virial={:.3} | preview={} px)",
+                s.study_id,
+                s.parity.rel_energy_drift,
+                s.parity.energy_bits,
+                s.spiral.virial_ratio,
+                s.peak_v_circ,
+                s.merger.virial_ratio,
+                s.preview_pixels
+            );
+        }
     }
-    if let (Some(flag), Some(out_dir)) = (args.first(), args.get(1))
-        && flag == "--emit-oracles"
-    {
-        write_oracle_csvs(Path::new(out_dir))?;
-        println!("Wrote galaxy quantitative oracle CSVs to {out_dir}");
-        return Ok(());
-    }
-    let s = galaxy_nbody_model::run_galaxy_verification(&cfg)?;
-    println!(
-        "Verified {} (parity dE/E={:+.3e} energy_bits=0x{:016x} | \
-         spiral virial={:.3} v_peak={:.3} | merger virial={:.3} | preview={} px)",
-        s.study_id,
-        s.parity.rel_energy_drift,
-        s.parity.energy_bits,
-        s.spiral.virial_ratio,
-        s.peak_v_circ,
-        s.merger.virial_ratio,
-        s.preview_pixels
-    );
     Ok(())
+}
+
+fn main() -> ExitCode {
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => return finish_study_result("galaxy-nbody-model", Err(err)),
+    };
+    init_logging(&log_cfg);
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print_help();
+        return ExitCode::SUCCESS;
+    }
+    finish_study_result("galaxy-nbody-model", run(&args))
 }

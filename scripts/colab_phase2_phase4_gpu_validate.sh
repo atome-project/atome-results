@@ -92,6 +92,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 RESULTS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PARENT_ROOT="$(cd "${RESULTS_ROOT}/.." && pwd)"
 

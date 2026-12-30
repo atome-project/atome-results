@@ -36,11 +36,12 @@ use atome_th::{
 use crate::benchmarks::nem_cmfd::build_ecco33_xs;
 use crate::benchmarks::spx_core::solve_spx_oracle_snapshot;
 use crate::detect_host_hardware;
+use crate::error::{CliError, CliResult};
 
 // - functions section                                                                - //
 
 /// Extracts group 0 from a 33-group `MacroXsField` to form a consistent 1-group oracle test field.
-fn build_1g_from_33g(xs33: &MacroXsField) -> Result<MacroXsField, String> {
+fn build_1g_from_33g(xs33: &MacroXsField) -> CliResult<MacroXsField> {
     let ns = xs33.n_states();
     let ng33 = xs33.n_groups;
     let mut sig_t = Vec::with_capacity(ns);
@@ -76,7 +77,7 @@ fn build_1g_from_33g(xs33: &MacroXsField) -> Result<MacroXsField, String> {
             values: if has_diag { vec![diag_s0] } else { Vec::new() },
         }));
     }
-    MacroXsField::from_state_arrays(
+    Ok(MacroXsField::from_state_arrays(
         xs33.cell_to_state().to_vec(),
         1,
         1,
@@ -97,29 +98,30 @@ fn build_1g_from_33g(xs33: &MacroXsField) -> Result<MacroXsField, String> {
             inv_vel,
             sig_s0,
         },
-    )
-    .map_err(|e| format!("oracle 1g xs: {e}"))
+    )?)
 }
 
 /// Inverts each 2x2 diagonal block of `bsr` in `f64` and narrows range-checked entries to `f32`.
 /// Returned layout is `[cell * 4 + entry]` in row-major block order.
-fn diag_inv_f32_from_bsr(bsr: &atome_data::Bsr2x2MatrixF64) -> Result<Vec<f32>, String> {
-    let nc =
-        usize::try_from(bsr.n_cells).map_err(|_| "n_cells conversion".to_string())?;
+fn diag_inv_f32_from_bsr(bsr: &atome_data::Bsr2x2MatrixF64) -> CliResult<Vec<f32>> {
+    let nc = usize::try_from(bsr.n_cells)
+        .map_err(|_| CliError::Runtime("n_cells conversion".to_owned()))?;
     let f32_lim = f64::from(f32::MAX);
     let mut out = Vec::with_capacity(nc * 4);
     for i in 0..nc {
         let b = bsr
             .diag_block(i)
-            .ok_or_else(|| format!("missing diag block {i}"))?;
+            .ok_or_else(|| CliError::Runtime(format!("missing diag block {i}")))?;
         let det = b[0] * b[3] - b[1] * b[2];
         if !det.is_finite() || det.abs() < 1.0e-30 {
-            return Err(format!("singular diag block {i}"));
+            return Err(CliError::Runtime(format!("singular diag block {i}")));
         }
         let inv = [b[3] / det, -b[1] / det, -b[2] / det, b[0] / det];
         for v in inv {
             if !v.is_finite() || v.abs() > f32_lim {
-                return Err(format!("diag inverse overflow at cell {i}"));
+                return Err(CliError::Runtime(format!(
+                    "diag inverse overflow at cell {i}"
+                )));
             }
             #[allow(
                 clippy::as_conversions,
@@ -140,12 +142,9 @@ fn pack_spmv_case(
     mesh: &dyn GeometryEngine,
     xs: &MacroXsField,
     group: usize,
-) -> Result<SpmvCaseJson, String> {
-    let (bsr, _) = assemble_within_group_sp3(mesh, xs, group)
-        .map_err(|e| format!("oracle sp3 {name}: {e:?}"))?;
-    let cu = bsr
-        .to_cusparse_i32()
-        .map_err(|e| format!("oracle cusparse {name}: {e:?}"))?;
+) -> CliResult<SpmvCaseJson> {
+    let (bsr, _) = assemble_within_group_sp3(mesh, xs, group)?;
+    let cu = bsr.to_cusparse_i32()?;
     let diag_inv_f32 = diag_inv_f32_from_bsr(&bsr)?;
     let ndof = mesh.num_cells() * 2;
     let x: Vec<f64> = (0..ndof)
@@ -153,8 +152,7 @@ fn pack_spmv_case(
         .collect();
     let mut y_matvec_cpu = vec![0.0_f64; ndof];
     sp3_matvec(&bsr, &x, &mut y_matvec_cpu);
-    let pre = Block2x2Precond::build(&bsr, PrecondKind::BlockJacobi)
-        .map_err(|e| format!("oracle precond {name}: {e:?}"))?;
+    let pre = Block2x2Precond::build(&bsr, PrecondKind::BlockJacobi)?;
     let mut z_jacobi_precond_cpu = vec![0.0_f64; ndof];
     pre.apply(&x, &mut z_jacobi_precond_cpu);
     Ok(SpmvCaseJson {
@@ -173,7 +171,7 @@ fn pack_spmv_case(
 }
 
 /// Builds the 1-group and 33-group `ECCO-33` `Tri(1)` `HexZMesh` `SpMV` oracle suite.
-fn build_spmv_suite(fast: bool) -> Result<SpmvOracleSuiteJson, String> {
+fn build_spmv_suite(fast: bool) -> CliResult<SpmvOracleSuiteJson> {
     let coords = hex_ring_coords(1);
     let regs_2d: Vec<usize> = coords
         .iter()
@@ -186,12 +184,10 @@ fn build_spmv_suite(fast: bool) -> Result<SpmvOracleSuiteJson, String> {
         HexSubdivision::Tri(1),
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("oracle hex2d: {e:?}"))?;
+    )?;
     let nz = if fast { 2 } else { 4 };
     let z_edges: Vec<f64> = (0..=nz).map(|iz| usize_to_f64(iz) * 25.0).collect();
-    let mesh33 = HexZMesh::new(base, z_edges, None, BoundaryCond::Vacuum)
-        .map_err(|e| format!("oracle hexz33: {e:?}"))?;
+    let mesh33 = HexZMesh::new(base, z_edges, None, BoundaryCond::Vacuum)?;
     let xs33 = build_ecco33_xs(mesh33.cell_regions())?;
     let xs1 = build_1g_from_33g(&xs33)?;
 
@@ -206,7 +202,7 @@ fn build_spmv_suite(fast: bool) -> Result<SpmvOracleSuiteJson, String> {
 }
 
 /// Runs the steady-state `SPX-919` reference snapshot and hashes its little-endian pin powers (`[W]`).
-fn build_spx_suite(fast: bool) -> Result<FullCoreOracleSuiteJson, String> {
+fn build_spx_suite(fast: bool) -> CliResult<FullCoreOracleSuiteJson> {
     let snap = solve_spx_oracle_snapshot(fast)?;
     let mut pin_bytes = Vec::with_capacity(snap.pin_powers_w.len() * 8);
     for &p in &snap.pin_powers_w {
@@ -240,10 +236,7 @@ fn build_spx_suite(fast: bool) -> Result<FullCoreOracleSuiteJson, String> {
 
 /// Builds an atom-conserving cyclic `CSR` Bateman matrix for `n_nuc` nuclides perturbed by `zone_id`.
 /// Each column sums to zero (`-rate` on diagonal, `0.72 * rate` to `(j+1)`, `0.28 * rate` to `(j+3)`).
-pub(crate) fn closed_chain_csr(
-    n_nuc: usize,
-    zone_id: usize,
-) -> Result<CsrMatrixF64, String> {
+pub(crate) fn closed_chain_csr(n_nuc: usize, zone_id: usize) -> CliResult<CsrMatrixF64> {
     let zf = 1.0 + 0.03 * usize_to_f64(zone_id);
     let rate_of =
         |j: usize| 1.0e-6 * zf * 10.0_f64.powi(i32::try_from(j % 7).unwrap_or(0));
@@ -263,14 +256,14 @@ pub(crate) fn closed_chain_csr(
         ];
         entries.sort_by_key(|&(c, _)| c);
         for (c, v) in entries {
-            let cu = usize_to_u32(c).map_err(|e| format!("cram col: {e:?}"))?;
+            let cu = usize_to_u32(c)?;
             indices.push(cu);
             values.push(v);
         }
-        let ptr = usize_to_u32(indices.len()).map_err(|e| format!("cram ptr: {e:?}"))?;
+        let ptr = usize_to_u32(indices.len())?;
         indptr.push(ptr);
     }
-    let nu = usize_to_u32(n_nuc).map_err(|e| format!("cram n: {e:?}"))?;
+    let nu = usize_to_u32(n_nuc)?;
     Ok(CsrMatrixF64 {
         n_rows: nu,
         n_cols: nu,
@@ -281,7 +274,7 @@ pub(crate) fn closed_chain_csr(
 }
 
 /// Builds the 64-zone, 16-nuclide `CRAM-16` `IPF` oracle suite with column-balance and atom-conservation gates.
-fn build_cram16_suite() -> Result<Cram16OracleSuiteJson, String> {
+fn build_cram16_suite() -> CliResult<Cram16OracleSuiteJson> {
     let (n_zones, n_nuc) = (64_usize, 16_usize);
     let dt_s = 30.0 * 86_400.0;
     let cfg = CramConfig {
@@ -296,24 +289,23 @@ fn build_cram16_suite() -> Result<Cram16OracleSuiteJson, String> {
             let csr = closed_chain_csr(n_nuc, zone_id)?;
             let bal = check_closed_chain_column_balance(&csr);
             if bal > 1.0e-13 {
-                return Err(format!("oracle cram zone {zone_id} unbalanced: {bal:.3e}"));
+                return Err(CliError::GateFailed(format!(
+                    "oracle cram zone {zone_id} unbalanced: {bal:.3e}"
+                )));
             }
             let n_init: Vec<f64> = (0..n_nuc)
                 .map(|i| 1.0e-3 * (1.0 + 0.1 * usize_to_f64((i + zone_id) % 5)))
                 .collect();
-            let (n_final, _) = cram_expm_vec(&csr, dt_s, &n_init, cfg)
-                .map_err(|e| format!("cram step: {e:?}"))?;
+            let (n_final, _) = cram_expm_vec(&csr, dt_s, &n_init, cfg)?;
             let sum0: f64 = n_init.iter().sum();
             let sum1: f64 = n_final.iter().sum();
             let atom_err = (sum1 - sum0).abs() / sum0.max(1.0e-30);
             if atom_err > 1.0e-13 {
-                return Err(format!(
+                return Err(CliError::GateFailed(format!(
                     "oracle cram zone {zone_id} atom conservation failed: {atom_err:.3e}"
-                ));
+                )));
             }
-            let cu = csr
-                .to_cusparse_i32()
-                .map_err(|e| format!("cram cusparse: {e:?}"))?;
+            let cu = csr.to_cusparse_i32()?;
             Ok(CramZoneOracleJson {
                 zone_id,
                 n_rows: cu.n_rows,
@@ -327,7 +319,7 @@ fn build_cram16_suite() -> Result<Cram16OracleSuiteJson, String> {
                 closed_chain_atom_err: atom_err,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let max_err = zones
         .iter()
         .map(|z| z.closed_chain_atom_err)
@@ -415,17 +407,15 @@ fn layer_pin_aggregates(
 }
 
 /// Solves the 271-pin, 546-subchannel `SPX` assembly steady state and packs the subchannel oracle suite.
-fn build_subchannel_slot_suite() -> Result<SubchannelOracleSuiteJson, String> {
+fn build_subchannel_slot_suite() -> CliResult<SubchannelOracleSuiteJson> {
     let nz = 10_usize;
-    let graph =
-        SubchannelGraph::hex_271_pin().map_err(|e| format!("oracle m8a graph: {e:?}"))?;
+    let graph = SubchannelGraph::hex_271_pin()?;
     let spec = SubchannelAssemblySpec {
         graph,
         dz_m: vec![0.10_f64; nz],
         k_orif_inlet: 16.5,
         boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(20, 8))
-            .map_err(|e| format!("oracle m8a pin mesh: {e:?}"))?,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(20, 8))?,
         fuel: MoxFuelSpec::oxide_sfr_inner(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -443,13 +433,12 @@ fn build_subchannel_slot_suite() -> Result<SubchannelOracleSuiteJson, String> {
         668.15,
         2.0e5,
         &SubchannelConfig::default(),
-    )
-    .map_err(|e| format!("oracle m8a 546-subchannel solve: {e:?}"))?;
+    )?;
     if sol.energy_balance_rel_err >= 1.0e-12 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "oracle m8a energy balance err {:.3e} >= 1e-12",
             sol.energy_balance_rel_err
-        ));
+        )));
     }
 
     let graph_csr_sha256 = hash_subchannel_csr_sha256(&spec.graph);
@@ -527,8 +516,8 @@ fn build_subchannel_slot_suite() -> Result<SubchannelOracleSuiteJson, String> {
 /// Generates deterministic CPU-oracle parity fixtures into `out_dir`, sealing all suites with SHA-256.
 ///
 /// # Errors
-/// Returns `Err(String)` if any reference solve, conservation gate, or JSON/SHA-256 export fails.
-pub fn run_dump_oracle(out_dir: &Path, fast: bool) -> Result<(), String> {
+/// Returns [`CliError`] if any reference solve, conservation gate, or JSON/SHA-256 export fails.
+pub fn run_dump_oracle(out_dir: &Path, fast: bool) -> CliResult<()> {
     let hw = detect_host_hardware();
     let row = hw.to_metadata_row("dump_oracle", std::time::Duration::from_secs(0));
     let ((full_core, spmv), (cram16, subchannel_slot)) = rayon::join(
@@ -546,28 +535,22 @@ pub fn run_dump_oracle(out_dir: &Path, fast: bool) -> Result<(), String> {
         cram16: cram16?,
         subchannel_slot: subchannel_slot?,
     };
-    write_cpu_oracle_dir(out_dir, &artifacts)
-        .map(|_| ())
-        .map_err(|e: atome_io::IoError| format!("dump-oracle write: {e:?}"))
+    write_cpu_oracle_dir(out_dir, &artifacts)?;
+    Ok(())
 }
 
 /// CLI entrypoint for `atome-cli dump-oracle <out_dir> [--fast]`.
 pub(crate) fn dispatch_dump_oracle(args: &[String]) -> ExitCode {
-    let Some(dir) = args.get(2) else {
-        eprintln!("usage: atome-cli dump-oracle <out_dir> [--fast]");
-        return ExitCode::from(2);
-    };
-    let fast = args.iter().skip(3).any(|a| a == "--fast");
-    match run_dump_oracle(Path::new(dir), fast) {
-        Ok(()) => {
-            println!("dump-oracle exported golden CPU parity fixtures to {dir}");
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("dump-oracle error: {e}");
-            ExitCode::from(1)
-        }
-    }
+    let res = (|| -> CliResult<()> {
+        let dir = args.get(2).ok_or_else(|| {
+            CliError::Usage("usage: atome-cli dump-oracle <out_dir> [--fast]".to_owned())
+        })?;
+        let fast = args.iter().skip(3).any(|a| a == "--fast");
+        run_dump_oracle(Path::new(dir), fast)?;
+        println!("dump-oracle exported golden CPU parity fixtures to {dir}");
+        Ok(())
+    })();
+    crate::finish_cli_result("dump-oracle", res)
 }
 
 // ------------------------------------------------------------------------------------ //

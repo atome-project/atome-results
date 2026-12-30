@@ -40,6 +40,7 @@ use rayon::prelude::*;
 
 use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::{SpxBepuOut, SpxBepuSetup};
+use crate::error::{CliError, CliResult};
 use crate::precision::SimPrecision;
 
 // - output constants section                                                         - //
@@ -63,20 +64,21 @@ pub(crate) const OUTPUTS: [&str; 7] = [
 ///
 /// # Errors
 /// Returns an explanatory error string if `raw` is empty or cannot be parsed as `u64`.
-pub(crate) fn parse_seed_u64(raw: &str) -> Result<u64, String> {
+pub(crate) fn parse_seed_u64(raw: &str) -> CliResult<u64> {
     let cleaned: String = raw.trim().chars().filter(|&c| c != '_').collect();
     if cleaned.is_empty() {
-        return Err("empty seed value".to_owned());
+        return Err(CliError::Usage("empty seed value".to_owned()));
     }
     if let Some(hex) = cleaned
         .strip_prefix("0x")
         .or_else(|| cleaned.strip_prefix("0X"))
     {
-        u64::from_str_radix(hex, 16).map_err(|e| format!("invalid hex seed '{raw}': {e}"))
+        u64::from_str_radix(hex, 16)
+            .map_err(|e| CliError::Usage(format!("invalid hex seed '{raw}': {e}")))
     } else {
         cleaned
             .parse::<u64>()
-            .map_err(|e| format!("invalid decimal seed '{raw}': {e}"))
+            .map_err(|e| CliError::Usage(format!("invalid decimal seed '{raw}': {e}")))
     }
 }
 
@@ -470,7 +472,7 @@ fn apply_edits_to_nuclides(
 pub(crate) fn perturbed_bundle(
     base: &NuclearDataBundle,
     edits: &[NdEdit],
-) -> Result<NuclearDataBundle, String> {
+) -> CliResult<NuclearDataBundle> {
     let g = base.manifest().num_groups;
     let rows = RxRows::of(base);
     let mut scratch = NdScratch::new(g);
@@ -488,8 +490,7 @@ pub(crate) fn perturbed_bundle(
     } else {
         None
     };
-    base.with_nuclides_and_regions(nuclides, region_nuclides)
-        .map_err(|e| format!("perturbed bundle: {e:?}"))
+    Ok(base.with_nuclides_and_regions(nuclides, region_nuclides)?)
 }
 
 // - enumerations section                                                             - //
@@ -509,7 +510,7 @@ pub(crate) fn nd_model(
     bundle: &NuclearDataBundle,
     replicas: usize,
     seed: u64,
-) -> Result<NdModel, String> {
+) -> CliResult<NdModel> {
     let g = bundle.manifest().num_groups;
     if bundle.covariances().is_empty() {
         let present: Vec<(String, u32, u32)> = SYNTHETIC_ND
@@ -525,8 +526,7 @@ pub(crate) fn nd_model(
         let names: Vec<String> = (0..n)
             .map(|i| format!("{}_{}_g{}", c.zai, c.reactions[i / g], i % g))
             .collect();
-        let factor = CovarianceFactor::from_relative_covariance(&names, &c.rel_cov)
-            .map_err(|e| format!("covariance of ZAI {}: {e}", c.zai))?;
+        let factor = CovarianceFactor::from_relative_covariance(&names, &c.rel_cov)?;
         let params = (0..n)
             .map(|i| Parameter::new(&names[i], c.rel_cov[i * n + i].max(0.0).sqrt()))
             .collect();
@@ -535,7 +535,7 @@ pub(crate) fn nd_model(
         let design =
             Design::new(seed ^ u64::from(c.zai), replicas, params, Scheme::Random)
                 .with_correlation(factor);
-        let mult = design.multipliers().map_err(|e| e.to_string())?;
+        let mult = design.multipliers()?;
         per.push((c.clone(), mult));
     }
     Ok(NdModel::Covariance(per))
@@ -754,20 +754,18 @@ impl BatchSolver for SteadyBatch<'_> {
                     (offset..end).map(|i| first + i).collect();
                 let edits_slice = &self.edits[first + offset..first + end];
                 let closures_slice = &self.closures[first + offset..first + end];
-                let chunk_out: Vec<(usize, f64, Result<SpxBepuOut, String>)> =
-                    slice_indices
-                        .par_iter()
-                        .zip(edits_slice.par_iter())
-                        .zip(closures_slice.par_iter())
-                        .map(|((&r, ed), &cl)| {
-                            let t = Instant::now();
-                            let mut cpu = ComputeBackend::Cpu;
-                            let res = perturbed_bundle(&setup.bundle, ed).and_then(|b| {
-                                setup.solve_replica_quiet(&b, cl, &mut cpu)
-                            });
-                            (r, t.elapsed().as_secs_f64(), res)
-                        })
-                        .collect();
+                let chunk_out: Vec<(usize, f64, CliResult<SpxBepuOut>)> = slice_indices
+                    .par_iter()
+                    .zip(edits_slice.par_iter())
+                    .zip(closures_slice.par_iter())
+                    .map(|((&r, ed), &cl)| {
+                        let t = Instant::now();
+                        let mut cpu = ComputeBackend::Cpu;
+                        let res = perturbed_bundle(&setup.bundle, ed)
+                            .and_then(|b| setup.solve_replica_quiet(&b, cl, &mut cpu));
+                        (r, t.elapsed().as_secs_f64(), res)
+                    })
+                    .collect();
                 for (r, dt_s, solved) in chunk_out {
                     self.edits[r] = Vec::new();
                     match solved {
@@ -780,7 +778,7 @@ impl BatchSolver for SteadyBatch<'_> {
                         }
                         Err(e) => {
                             println!("[m8c_bench] steady replica {r} FAILED: {e}");
-                            self.failed.push((r, e));
+                            self.failed.push((r, e.to_string()));
                             rows.push(vec![f64::NAN; OUTPUTS.len()]);
                         }
                     }
@@ -807,15 +805,16 @@ impl BatchSolver for SteadyBatch<'_> {
                 let res =
                     cur_bundle.and_then(|b| setup.solve_replica(&b, closure, backend));
                 let next_b = prep_handle.map(|h| {
-                    h.join()
-                        .unwrap_or_else(|_| Err("bundle prep worker panicked".to_owned()))
+                    h.join().unwrap_or_else(|_| {
+                        Err(CliError::Runtime("bundle prep worker panicked".to_owned()))
+                    })
                 });
                 (res, next_b)
             });
             if let Some(nb) = next_bundle {
                 cur_bundle = nb;
             } else {
-                cur_bundle = Err("no remaining replicas".to_owned());
+                cur_bundle = Err(CliError::Runtime("no remaining replicas".to_owned()));
             }
             // A replica beyond a model limit (e.g. the fuel conductivity domain past melting)
             // is recorded, not fatal: the statistics cover the replicas that solved.
@@ -824,7 +823,7 @@ impl BatchSolver for SteadyBatch<'_> {
                 Err(e) => {
                     self.edits[r] = Vec::new();
                     println!("[m8c_bench] steady replica {r} FAILED: {e}");
-                    self.failed.push((r, e));
+                    self.failed.push((r, e.to_string()));
                     rows.push(vec![f64::NAN; OUTPUTS.len()]);
                     continue;
                 }
@@ -880,10 +879,9 @@ pub(super) fn run_steady_bepu(
     replicas: usize,
     seed: u64,
     backend: &mut ComputeBackend,
-) -> Result<SteadyBepuResult, String> {
+) -> CliResult<SteadyBepuResult> {
     let t0 = Instant::now();
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     // The setup solves the nominal coupled state (cold start); every replica starts from it.
     let t = Instant::now();
     let setup = SpxBepuSetup::new(prec, bundle_dir, backend)?;
@@ -920,7 +918,7 @@ pub(super) fn run_steady_bepu(
     let n_cl = cl_params.len();
     params.extend(cl_params.iter().cloned());
     let design = Design::new(seed, replicas, params, Scheme::Random);
-    let sampled = design.multipliers().map_err(|e| e.to_string())?;
+    let sampled = design.multipliers()?;
     let phi_g = setup.core_group_flux();
     let (mut names, mut inputs, edits) =
         nd_inputs(&setup.bundle, &model, g, &phi_g, &sampled);
@@ -948,7 +946,7 @@ pub(super) fn run_steady_bepu(
         closures,
         failed: Vec::new(),
     };
-    let mut run = run_ensemble(&names, inputs, &mut solver).map_err(|e| e.to_string())?;
+    let mut run = run_ensemble(&names, inputs, &mut solver)?;
     let failed = run.summarize_finite();
     write_bepu_inputs_spec_csv(out_dir, &model, replicas, seed)?;
     write_steady_outputs(out_dir, seed, &run, &nominal, &solver.failed)?;
@@ -991,7 +989,7 @@ pub(super) fn write_bepu_inputs_spec_csv(
     model: &NdModel,
     replicas: usize,
     seed: u64,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut csv = String::with_capacity(192 + 32 * 96);
     csv.push_str(
         "parameter,category,zai,mt,n_groups,distribution,sampling_scheme,rel_std_min,rel_std_max,correlation_source,replicas,seed\n",
@@ -1041,8 +1039,8 @@ pub(super) fn write_bepu_inputs_spec_csv(
             p.name, p.rel_std, p.rel_std
         );
     }
-    fs::write(out_dir.join("inputs.csv"), csv)
-        .map_err(|e| format!("write inputs.csv: {e}"))
+    fs::write(out_dir.join("inputs.csv"), csv)?;
+    Ok(())
 }
 
 /// Writes `replicas.csv`, `summary.csv`, `failed.csv`, `nominal.csv`, and steady-state empirical
@@ -1053,9 +1051,10 @@ pub(super) fn write_steady_outputs(
     run: &EnsembleRun,
     nominal: &SpxBepuOut,
     failed: &[(usize, String)],
-) -> Result<(), String> {
-    let w = |name: &str, text: String| {
-        fs::write(out_dir.join(name), text).map_err(|e| format!("write {name}: {e}"))
+) -> CliResult<()> {
+    let w = |name: &str, text: String| -> CliResult<()> {
+        fs::write(out_dir.join(name), text)?;
+        Ok(())
     };
     w("replicas.csv", run.replicas_csv(seed))?;
     w("summary.csv", run.summary_csv(seed))?;

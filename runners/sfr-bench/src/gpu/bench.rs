@@ -47,6 +47,7 @@ use crate::benchmarks::spx_core::{
     build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, build_spx_oracle_conf1_op,
     load_spx_core_map,
 };
+use crate::error::{CliError, CliResult};
 use crate::gpu::oracle::closed_chain_csr;
 use crate::precision::{
     PrecisionTier, SimPrecision, clamp_gpu_shells, parse_precision_flag, subdiv_label,
@@ -93,25 +94,21 @@ pub(crate) struct GpuBenchResult {
 
 // - oracle verify helpers section                                                    - //
 /// Consumes the path argument following `flag` and advances `idx` by two.
-fn next_path_arg(
-    args: &[String],
-    idx: &mut usize,
-    flag: &str,
-) -> Result<PathBuf, String> {
+fn next_path_arg(args: &[String], idx: &mut usize, flag: &str) -> CliResult<PathBuf> {
     let Some(val) = args.get(*idx + 1) else {
-        return Err(format!("{flag} requires a path argument"));
+        return Err(CliError::Usage(format!("{flag} requires a path argument")));
     };
     *idx += 2;
     Ok(PathBuf::from(val))
 }
 
 /// Parses CLI arguments for `atome-cli cuda-verify-oracle`.
-fn parse_oracle_verify_args(args: &[String]) -> Result<OracleVerifyOpts, String> {
+fn parse_oracle_verify_args(args: &[String]) -> CliResult<OracleVerifyOpts> {
     let Some(dir) = args.get(2) else {
-        return Err(
+        return Err(CliError::Usage(
             "usage: atome-cli cuda-verify-oracle <oracle_dir> [--ptx-cache <dir>] [--bundle <dir>] [--out <dir>]"
                 .to_owned(),
-        );
+        ));
     };
     let mut opts = OracleVerifyOpts {
         oracle: PathBuf::from(dir),
@@ -128,7 +125,9 @@ fn parse_oracle_verify_args(args: &[String]) -> Result<OracleVerifyOpts, String>
             "--bundle" => opts.bundle = Some(next_path_arg(args, &mut i, "--bundle")?),
             "--out" => opts.out = Some(next_path_arg(args, &mut i, "--out")?),
             other => {
-                return Err(format!("cuda-verify-oracle: unknown flag '{other}'"));
+                return Err(CliError::Usage(format!(
+                    "cuda-verify-oracle: unknown flag '{other}'"
+                )));
             }
         }
     }
@@ -136,12 +135,12 @@ fn parse_oracle_verify_args(args: &[String]) -> Result<OracleVerifyOpts, String>
 }
 
 /// Parses CLI arguments for `atome-cli gpu-kernels-bench`.
-fn parse_m8b_bench_args(args: &[String]) -> Result<M8bBenchOpts, String> {
+fn parse_m8b_bench_args(args: &[String]) -> CliResult<M8bBenchOpts> {
     let Some(dir) = args.get(2) else {
-        return Err(
+        return Err(CliError::Usage(
             "usage: atome-cli gpu-kernels-bench <out_dir> [--precision fast|standard|fine|ultra|extreme] [--bundle <dir>] [--oracle-dir <dir>] [--ptx-cache <dir>] [--device <N>] [--subdivision hex1|tri1|tri2] [--nz <N>] [--cram-zones <N>] [--pin-shells NF,NC] [--full-117k] [--fast]"
                 .to_owned(),
-        );
+        ));
     };
     let mut opts = M8bBenchOpts {
         out_dir: PathBuf::from(dir),
@@ -168,14 +167,20 @@ fn parse_m8b_bench_args(args: &[String]) -> Result<M8bBenchOpts, String> {
             }
             "--device" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--device requires a GPU ordinal".to_owned());
+                    return Err(CliError::Usage(
+                        "--device requires a GPU ordinal".to_owned(),
+                    ));
                 };
-                opts.device = val
-                    .parse::<usize>()
-                    .map_err(|_| format!("invalid --device ordinal '{val}'"))?;
+                opts.device = val.parse::<usize>().map_err(|_| {
+                    CliError::Usage(format!("invalid --device ordinal '{val}'"))
+                })?;
                 i += 2;
             }
-            other => return Err(format!("gpu-kernels-bench: unknown flag '{other}'")),
+            other => {
+                return Err(CliError::Usage(format!(
+                    "gpu-kernels-bench: unknown flag '{other}'"
+                )));
+            }
         }
     }
     Ok(opts)
@@ -187,11 +192,11 @@ pub(crate) fn ptx_cache_dir_from_opt(dir: Option<PathBuf>) -> PathBuf {
 }
 
 /// Writes the 4-suite GPU-vs-CPU oracle parity gate table (`m8b_oracle_parity.csv`).
-fn write_oracle_parity_csv(path: &Path, r: &GpuOracleParityReport) -> Result<(), String> {
+fn write_oracle_parity_csv(path: &Path, r: &GpuOracleParityReport) -> CliResult<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir parity csv: {e}"))?;
+        fs::create_dir_all(parent)?;
     }
-    let mut f = fs::File::create(path).map_err(|e| format!("create parity csv: {e}"))?;
+    let mut f = fs::File::create(path)?;
     writeln!(f, "suite,metric,value,gate,passed")
         .and_then(|()| {
             writeln!(
@@ -272,57 +277,47 @@ fn write_oracle_parity_csv(path: &Path, r: &GpuOracleParityReport) -> Result<(),
                 r.m8a_energy_bal_err,
                 r.m8a_energy_bal_err < 1.0e-12
             )
-        })
-        .map_err(|e| format!("write parity csv: {e}"))
+        })?;
+    Ok(())
 }
 
 /// CLI entry point for `atome-cli cuda-probe`: reports VRAM estimates and device metadata.
 pub(crate) fn dispatch_cuda_probe() -> ExitCode {
-    let layout = match GpuBufferLayout::single_core(33, 220_560, 2) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("cuda-probe layout error: {e:?}");
-            return ExitCode::from(1);
+    let res = (|| -> CliResult<()> {
+        let layout = GpuBufferLayout::single_core(33, 220_560, 2)?;
+        let cfg = GpuRunConfig::default();
+        let vram_est = estimate_core_vram_bytes(&layout, 7 * 220_560, &cfg).unwrap_or(0);
+        println!(
+            "atome-cuda ready: strategy={:?} batch_size={} precond_f32={} gmres_m={} est_33g_220k_vram_mib={:.1} budget_mib={:.1}",
+            GpuNeutronicsStrategy::SingleGroupReusableBsrSp3Cmfd,
+            cfg.batch_size,
+            cfg.precond_f32,
+            cfg.gmres_restart,
+            usize_to_f64(vram_est) / (1024.0 * 1024.0),
+            usize_to_f64(DEFAULT_GPU_VRAM_CAP_BYTES) / (1024.0 * 1024.0)
+        );
+        let rt = CudaRuntime::try_init(0)?;
+        println!(
+            "CUDA device 0: name='{}' arch={} nvrtc_flag='{}' driver='{}' cuda='{}' ecc={} total_vram_mib={:.1}",
+            rt.info.name,
+            rt.info.arch.sm_tag(),
+            rt.info.arch.nvrtc_arch_flag(),
+            rt.info.driver_version,
+            rt.info.cuda_version,
+            rt.info.ecc_enabled,
+            usize_to_f64(rt.info.total_vram_bytes) / (1024.0 * 1024.0)
+        );
+        if let Some(warn) = rt.info.ecc_warning() {
+            eprintln!("WARNING: {warn}");
         }
-    };
-    let cfg = GpuRunConfig::default();
-    let vram_est = estimate_core_vram_bytes(&layout, 7 * 220_560, &cfg).unwrap_or(0);
-    println!(
-        "atome-cuda ready: strategy={:?} batch_size={} precond_f32={} gmres_m={} est_33g_220k_vram_mib={:.1} budget_mib={:.1}",
-        GpuNeutronicsStrategy::SingleGroupReusableBsrSp3Cmfd,
-        cfg.batch_size,
-        cfg.precond_f32,
-        cfg.gmres_restart,
-        usize_to_f64(vram_est) / (1024.0 * 1024.0),
-        usize_to_f64(DEFAULT_GPU_VRAM_CAP_BYTES) / (1024.0 * 1024.0)
-    );
-    match CudaRuntime::try_init(0) {
-        Ok(rt) => {
-            println!(
-                "CUDA device 0: name='{}' arch={} nvrtc_flag='{}' driver='{}' cuda='{}' ecc={} total_vram_mib={:.1}",
-                rt.info.name,
-                rt.info.arch.sm_tag(),
-                rt.info.arch.nvrtc_arch_flag(),
-                rt.info.driver_version,
-                rt.info.cuda_version,
-                rt.info.ecc_enabled,
-                usize_to_f64(rt.info.total_vram_bytes) / (1024.0 * 1024.0)
-            );
-            if let Some(warn) = rt.info.ecc_warning() {
-                eprintln!("WARNING: {warn}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("cuda-probe runtime unavailable on this host: {e:?}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("cuda-probe", res)
 }
 
 /// Runs the 4-suite GPU-vs-CPU oracle parity check, printing metrics and optionally writing CSV
 /// and `run_meta.csv` under `opts.out`.
-fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> Result<bool, String> {
+fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> CliResult<bool> {
     let t_start = Instant::now();
     let mut backend = ComputeBackend::Cuda(CudaBackendCtx::init(
         0,
@@ -331,18 +326,18 @@ fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> Result<bool, String> 
     backend.begin_stage();
     let report = {
         let ComputeBackend::Cuda(ctx) = &mut backend else {
-            return Err("internal error: expected CUDA backend".to_owned());
+            return Err(CliError::Runtime(
+                "internal error: expected CUDA backend".to_owned(),
+            ));
         };
-        let loaded = read_cpu_oracle_dir(&opts.oracle)
-            .map_err(|e| format!("oracle read: {e:?}"))?;
+        let loaded = read_cpu_oracle_dir(&opts.oracle)?;
         let fast_oracle = loaded.full_core.n_axial <= 8;
         let conf1 = build_spx_oracle_conf1_op(
             &loaded.full_core.mesh_subdivision,
             fast_oracle,
             opts.bundle.as_deref(),
         )?;
-        let core_map = crate::spx_presets::superphenix_919()
-            .map_err(|e| format!("oracle core map: {e:?}"))?;
+        let core_map = crate::spx_presets::superphenix_919()?;
         let rep = verify_gpu_against_cpu_oracle(
             &ctx.rt,
             &ctx.lib,
@@ -354,8 +349,7 @@ fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> Result<bool, String> 
                 op: &conf1.op,
                 cells_per_hex: conf1.mesh.base_2d().cells_per_hex(),
             }),
-        )
-        .map_err(|e| format!("oracle gpu verify: {e:?}"))?;
+        )?;
         ctx.record_bytes(rep.bytes_moved);
         rep
     };
@@ -364,7 +358,9 @@ fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> Result<bool, String> 
     let dur = t_start.elapsed();
     let sample = {
         let ComputeBackend::Cuda(ctx) = &mut backend else {
-            return Err("internal error: expected CUDA backend".to_owned());
+            return Err(CliError::Runtime(
+                "internal error: expected CUDA backend".to_owned(),
+            ));
         };
         ctx.finish_stage_sample(Some(dk_pcm), Some(pin_rel))
     };
@@ -409,24 +405,17 @@ fn run_cuda_verify_oracle_impl(opts: &OracleVerifyOpts) -> Result<bool, String> 
 
 /// CLI entry point for `atome-cli cuda-verify-oracle`.
 pub(crate) fn dispatch_cuda_verify_oracle(args: &[String]) -> ExitCode {
-    let opts = match parse_oracle_verify_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
+    let res = (|| -> CliResult<()> {
+        let opts = parse_oracle_verify_args(args)?;
+        if run_cuda_verify_oracle_impl(&opts)? {
+            Ok(())
+        } else {
+            Err(CliError::GateFailed(
+                "cuda-verify-oracle FAILED one or more parity gates".to_owned(),
+            ))
         }
-    };
-    match run_cuda_verify_oracle_impl(&opts) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => {
-            eprintln!("cuda-verify-oracle FAILED one or more parity gates");
-            ExitCode::from(1)
-        }
-        Err(err) => {
-            eprintln!("cuda-verify-oracle error: {err}");
-            ExitCode::from(1)
-        }
-    }
+    })();
+    crate::finish_cli_result("cuda-verify-oracle", res)
 }
 
 /// Benchmarks batched shared-CSR `CRAM-16` depletion across `n_zones` synthetic 16-nuclide zones
@@ -435,22 +424,19 @@ fn run_gpu_cram_bench(
     rt: &CudaRuntime,
     lib: &GpuKernelLibrary,
     n_zones: usize,
-) -> Result<(usize, usize, f64, usize), String> {
+) -> CliResult<(usize, usize, f64, usize)> {
     let n_zones = n_zones.max(1);
     let n_nuc = 16_usize;
     let dt_s = 30.0 * 86_400.0;
-    let chunk_zones =
-        cram_chunk_zones(n_nuc, n_zones).map_err(|e| format!("cram chunk: {e:?}"))?;
+    let chunk_zones = cram_chunk_zones(n_nuc, n_zones)?;
     let ws_bytes = chunk_zones * n_nuc * n_nuc * 32;
     if ws_bytes > MAX_CRAM_WORKSPACE_BYTES {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "CRAM workspace {ws_bytes} > {MAX_CRAM_WORKSPACE_BYTES}"
-        ));
+        )));
     }
     let csr0 = closed_chain_csr(n_nuc, 0)?;
-    let cu0 = csr0
-        .to_cusparse_i32()
-        .map_err(|e| format!("cram cu0: {e:?}"))?;
+    let cu0 = csr0.to_cusparse_i32()?;
     let mut zone_val_vecs = Vec::with_capacity(n_zones);
     for z in 0..n_zones {
         let scale = 1.0 + 0.015 * usize_to_f64(z % 64);
@@ -464,23 +450,21 @@ fn run_gpu_cram_bench(
     let n_inits = vec![n_init_base.as_slice(); n_zones];
 
     let eng = GpuCram16Engine::new(rt, lib);
-    let res = eng
-        .deplete_batched_shared_csr(
-            n_nuc,
-            &cu0.row_ptr,
-            &cu0.col_idx,
-            &zone_val_refs,
-            &dts,
-            &n_inits,
-            1,
-            true,
-        )
-        .map_err(|e| format!("gpu cram 2048: {e:?}"))?;
+    let res = eng.deplete_batched_shared_csr(
+        n_nuc,
+        &cu0.row_ptr,
+        &cu0.col_idx,
+        &zone_val_refs,
+        &dts,
+        &n_inits,
+        1,
+        true,
+    )?;
     if res.max_atom_err >= 1.0e-13 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "gpu cram atom conservation error {:.3e} >= 1e-13",
             res.max_atom_err
-        ));
+        )));
     }
     Ok((
         n_zones,
@@ -527,7 +511,7 @@ fn extract_tier2b_viz(
     sa_meta: (usize, i32, i32),
     spec: &SubchannelAssemblySpec,
     out: &atome_cuda::GpuSubchannelBatchOut,
-) -> Result<GpuTier2bVizData, String> {
+) -> CliResult<GpuTier2bVizData> {
     let (sa_index, q, r) = sa_meta;
     let g = &spec.graph;
     let nz = spec.dz_m.len();
@@ -548,9 +532,9 @@ fn extract_tier2b_viz(
         }
     }
     let p_s = usize::try_from(g.pin_sub_row_ptr[best_pin])
-        .map_err(|_| "viz pin_sub row_ptr overflow".to_owned())?;
+        .map_err(|_| CliError::Runtime("viz pin_sub row_ptr overflow".to_owned()))?;
     let p_e = usize::try_from(g.pin_sub_row_ptr[best_pin + 1])
-        .map_err(|_| "viz pin_sub row_ptr overflow".to_owned())?;
+        .map_err(|_| CliError::Runtime("viz pin_sub row_ptr overflow".to_owned()))?;
     let mut t_fuel_max_z = Vec::with_capacity(nz);
     let mut t_fuel_avg_z = Vec::with_capacity(nz);
     let mut t_clad_in_z = Vec::with_capacity(nz);
@@ -568,8 +552,9 @@ fn extract_tier2b_viz(
         let t_co = out.t_clad_out_pin_k[base_p + iz];
         let mut t_na_adj = 0.0_f64;
         for k in p_s..p_e {
-            let sc = usize::try_from(g.pin_sub_col_idx[k])
-                .map_err(|_| "viz pin_sub col_idx overflow".to_owned())?;
+            let sc = usize::try_from(g.pin_sub_col_idx[k]).map_err(|_| {
+                CliError::Runtime("viz pin_sub col_idx overflow".to_owned())
+            })?;
             let w = g.pin_sub_weight[k];
             t_na_adj += w * out.t_na_sub_k[sc_off + sc * nz + iz];
         }
@@ -578,9 +563,9 @@ fn extract_tier2b_viz(
             || t_ci + 1.0e-9 < t_co
             || t_co + 1.0e-9 < t_na_adj
         {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "Tier 2b pin #{best_pin} (SA #{sa_index} q={q},r={r}) violated radial thermal order at iz={iz}: Tfmax={tf_max:.3} Tfavg={tf_avg:.3} Tci={t_ci:.3} Tco={t_co:.3} Tna_adj={t_na_adj:.3}"
-            ));
+            )));
         }
         t_fuel_max_z.push((z_cm, tf_max));
         t_fuel_avg_z.push((z_cm, tf_avg));
@@ -628,7 +613,7 @@ struct SpxRealM8bPowersAndFlows {
 fn compute_spx_real_m8b_powers_and_flows(
     conf1: &crate::benchmarks::spx_core::SpxCudaConf1Setup,
     flux_fwd: &FluxVec,
-) -> Result<SpxRealM8bPowersAndFlows, String> {
+) -> CliResult<SpxRealM8bPowersAndFlows> {
     let n_sa = conf1.map.assemblies.len();
     let nz_3d = conf1.mesh.nz();
     let p_th_core = if conf1.map.sector_120 {
@@ -641,22 +626,15 @@ fn compute_spx_real_m8b_powers_and_flows(
     } else {
         16_400.0_f64
     };
-    let phi_norm = normalize_power(&conf1.op, flux_fwd, p_th_core)
-        .map_err(|e| format!("m8b norm: {e:?}"))?;
-    let (qp, qd) = conf1
-        .op
-        .cell_prompt_and_decay_power(&phi_norm.0)
-        .map_err(|e| format!("m8b cell power: {e:?}"))?;
+    let phi_norm = normalize_power(&conf1.op, flux_fwd, p_th_core)?;
+    let (qp, qd) = conf1.op.cell_prompt_and_decay_power(&phi_norm.0)?;
     let q_cells: Vec<f64> = qp.iter().zip(&qd).map(|(&a, &b)| a + b).collect();
     let mapper = ThSpatialMapper::from_hex_z_mesh(
         n_sa,
         conf1.mesh.base_2d().cells_per_hex(),
         nz_3d,
-    )
-    .map_err(|e| format!("m8b th mapper: {e:?}"))?;
-    let p_nodes_w = mapper
-        .neutronics_power_to_th(&q_cells, conf1.mesh.cell_volumes())
-        .map_err(|e| format!("m8b p_nodes: {e:?}"))?;
+    )?;
+    let p_nodes_w = mapper.neutronics_power_to_th(&q_cells, conf1.mesh.cell_volumes())?;
     let sa_powers_w: Vec<f64> = (0..n_sa)
         .map(|sa| p_nodes_w[sa * nz_3d..(sa + 1) * nz_3d].iter().sum())
         .collect();
@@ -673,17 +651,14 @@ fn compute_spx_real_m8b_powers_and_flows(
         2,
         10.0,
         ThModelConfig::default(),
-    )
-    .map_err(|e| format!("m8b flow model: {e:?}"))?;
+    )?;
     let bc = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(668.15); n_sa],
         mdot_core: KgPerS::new(mdot_core),
         p_out: Pascal::new(2.0e5),
         z_cr: vec![0.0; 2],
     };
-    let steady = th_model
-        .solve_steady(&p_nodes_w, &bc)
-        .map_err(|e| format!("m8b graded flow solve: {e:?}"))?;
+    let steady = th_model.solve_steady(&p_nodes_w, &bc)?;
     let mdot_sa_kg_s = steady.mdot_ch.iter().map(|m| m.get()).collect();
     Ok(SpxRealM8bPowersAndFlows {
         p_nodes_w,
@@ -754,7 +729,7 @@ fn build_group_tier2b_inputs(
     nz_th: usize,
     zone_pred: impl Fn(AssemblyZone) -> bool,
     extract_viz: bool,
-) -> Result<Tier2bGroupInputs, String> {
+) -> CliResult<Tier2bGroupInputs> {
     let nz_3d = conf1.mesh.nz();
     let z_edges = conf1.mesh.z_edges();
     let n_match = conf1
@@ -775,9 +750,9 @@ fn build_group_tier2b_inputs(
             continue;
         }
         let p_s = usize::try_from(conf1.sa_pin_offsets[sa_idx])
-            .map_err(|_| "tier2b pin offset overflow".to_owned())?;
+            .map_err(|_| CliError::Runtime("tier2b pin offset overflow".to_owned()))?;
         let p_e = usize::try_from(conf1.sa_pin_offsets[sa_idx + 1])
-            .map_err(|_| "tier2b pin offset overflow".to_owned())?;
+            .map_err(|_| CliError::Runtime("tier2b pin offset overflow".to_owned()))?;
         let sa_ff = &conf1.pin_form_factors[p_s..p_e];
         let pin_factors = crate::pin_tilt::build_sa_pin_factors(
             &conf1.map,
@@ -848,7 +823,7 @@ fn solve_tier2b_homogeneous_group(
     spec: &SubchannelAssemblySpec,
     inputs: &Tier2bGroupInputs,
     cfg: &SubchannelConfig,
-) -> Result<Tier2bBatchMetrics, String> {
+) -> CliResult<Tier2bBatchMetrics> {
     let n_sa = inputs.sa_indices.len();
     if n_sa == 0 {
         return Ok(Tier2bBatchMetrics {
@@ -865,36 +840,26 @@ fn solve_tier2b_homogeneous_group(
     let g = &spec.graph;
     let nz = spec.dz_m.len();
     let t_in_sa = vec![668.15_f64; n_sa];
-    let out = sub
-        .solve_homogeneous_batch_steady(
-            spec,
-            &inputs.pin_power_flat,
-            &inputs.mdot_sa,
-            &t_in_sa,
-            2.0e5,
-            cfg,
-        )
-        .map_err(|e| format!("gpu tier2b batch: {e:?}"))?;
+    let out = sub.solve_homogeneous_batch_steady(
+        spec,
+        &inputs.pin_power_flat,
+        &inputs.mdot_sa,
+        &t_in_sa,
+        2.0e5,
+        cfg,
+    )?;
 
     let eos = SodiumFinkLeibowitz;
     let tk = Kelvin::new(668.15);
     let p_pa = Pascal::new(2.0e5);
-    let h_in = eos
-        .enthalpy_from_tp(tk, p_pa)
-        .map_err(|e| format!("tier2b h_in: {e:?}"))?
-        .get();
-    let rho_in = eos
-        .density(tk, p_pa)
-        .map_err(|e| format!("tier2b rho: {e:?}"))?;
-    let mu_in = eos
-        .viscosity(tk, p_pa)
-        .map_err(|e| format!("tier2b mu: {e:?}"))?;
+    let h_in = eos.enthalpy_from_tp(tk, p_pa)?.get();
+    let rho_in = eos.density(tk, p_pa)?;
+    let mu_in = eos.viscosity(tk, p_pa)?;
 
     let mut max_bal = 0.0_f64;
     for sa in 0..n_sa {
         let (_, mdot_sub) =
-            compute_subchannel_flow_split(g, inputs.mdot_sa[sa], rho_in, mu_in)
-                .map_err(|e| format!("tier2b split: {e:?}"))?;
+            compute_subchannel_flow_split(g, inputs.mdot_sa[sa], rho_in, mu_in)?;
         let adv_w: f64 = (0..g.n_sub)
             .map(|sc| {
                 let idx = (sa * g.n_sub + sc) * nz + (nz - 1);
@@ -906,9 +871,9 @@ fn solve_tier2b_homogeneous_group(
         max_bal = max_bal.max(err);
     }
     if max_bal >= 1.0e-12 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "GPU Tier 2b energy balance error {max_bal:.3e} >= 1e-12"
-        ));
+        )));
     }
     let t_fuel_max_k = out
         .t_fuel_max_pin_k
@@ -969,7 +934,7 @@ fn run_tier2b_full_core_th(
     nz_th: usize,
     pin_shells: (usize, usize),
     full_117k: bool,
-) -> Result<Tier2bBatchMetrics, String> {
+) -> CliResult<Tier2bBatchMetrics> {
     let nz_th = nz_th.max(4);
     let (nf, nc) = clamp_gpu_shells(pin_shells);
     let z_edges = conf1.mesh.z_edges();
@@ -983,8 +948,7 @@ fn run_tier2b_full_core_th(
 
     let qr_map = crate::pin_tilt::build_qr_map(&conf1.map);
 
-    let mox_graph =
-        SubchannelGraph::hex_271_pin().map_err(|e| format!("mox graph: {e:?}"))?;
+    let mox_graph = SubchannelGraph::hex_271_pin()?;
     let mox_inputs = build_group_tier2b_inputs(
         conf1,
         p_nodes_w,
@@ -1001,8 +965,7 @@ fn run_tier2b_full_core_th(
         dz_m: dz_th.clone(),
         k_orif_inlet: 16.5,
         boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))
-            .map_err(|e| format!("mox mesh: {e:?}"))?,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))?,
         fuel: MoxFuelSpec::oxide_sfr_inner(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -1016,8 +979,7 @@ fn run_tier2b_full_core_th(
         .iter()
         .any(|sa| sa.zone == AssemblyZone::RadialBlanket);
     if full_117k && has_rb {
-        let rb_graph =
-            SubchannelGraph::hex_91_pin().map_err(|e| format!("rb graph: {e:?}"))?;
+        let rb_graph = SubchannelGraph::hex_91_pin()?;
         let rb_inputs = build_group_tier2b_inputs(
             conf1,
             p_nodes_w,
@@ -1034,8 +996,7 @@ fn run_tier2b_full_core_th(
             dz_m: dz_th,
             k_orif_inlet: 260.0,
             boiling_margin_k: 10.0,
-            pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))
-                .map_err(|e| format!("rb mesh: {e:?}"))?,
+            pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))?,
             fuel: MoxFuelSpec::oxide_sfr_blanket(),
             clad: Clad316TiSpec::default(),
             gap: GapModel::default(),
@@ -1074,11 +1035,8 @@ fn write_m8b_svgs(
     out_dir: &Path,
     gpu_tag: &str,
     viz: &GpuTier2bVizData,
-) -> Result<(), String> {
-    let (pts, vpc, cv) = viz
-        .graph
-        .export_viz_polygons_cm()
-        .map_err(|e| format!("m8b viz polys: {e:?}"))?;
+) -> CliResult<()> {
+    let (pts, vpc, cv) = viz.graph.export_viz_polygons_cm()?;
     let t_min = viz
         .t_na_sub_out_k
         .iter()
@@ -1089,8 +1047,7 @@ fn write_m8b_svgs(
         .iter()
         .copied()
         .fold(f64::NEG_INFINITY, f64::max);
-    let v_range = quantile_lower_range(&viz.t_na_sub_out_k, 0.20)
-        .map_err(|e| format!("m8b subchannel range: {e}"))?;
+    let v_range = quantile_lower_range(&viz.t_na_sub_out_k, 0.20)?;
     let sub_subtitle = format!(
         "SA #{} (q={}, r={}) · T = {t_min:.1}–{t_max:.1} K · {gpu_tag}",
         viz.sa_index, viz.q, viz.r
@@ -1115,8 +1072,7 @@ fn write_m8b_svgs(
             colormap: ColorMap::Inferno,
             show_cell_edges: true,
         },
-    )
-    .map_err(|e| format!("m8b subchannel svg: {e}"))?;
+    )?;
 
     let pin_title = format!(
         "Pin #{}, SA #{} (q={}, r={}) — {gpu_tag}",
@@ -1154,8 +1110,8 @@ fn write_m8b_svgs(
                 points: &viz.t_na_adj_z,
             },
         ],
-    )
-    .map_err(|e| format!("m8b hot pin svg: {e}"))
+    )?;
+    Ok(())
 }
 
 /// Resolves an explicit or default (`../export/cpu_oracle`, `export/cpu_oracle`) oracle folder
@@ -1176,12 +1132,11 @@ fn resolve_oracle_dir_opt(oracle_dir: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// Writes key-value rows to `m8b_summary.csv`.
-fn write_m8b_summary_csv(path: &Path, items: &[(&str, String)]) -> Result<(), String> {
-    let mut f =
-        fs::File::create(path).map_err(|e| format!("create m8b_summary.csv: {e}"))?;
-    writeln!(f, "metric,value").map_err(|e| format!("write m8b_summary hdr: {e}"))?;
+fn write_m8b_summary_csv(path: &Path, items: &[(&str, String)]) -> CliResult<()> {
+    let mut f = fs::File::create(path)?;
+    writeln!(f, "metric,value")?;
     for (k, v) in items {
-        writeln!(f, "{k},{v}").map_err(|e| format!("write m8b_summary row: {e}"))?;
+        writeln!(f, "{k},{v}")?;
     }
     Ok(())
 }
@@ -1193,17 +1148,15 @@ fn run_m8b_oracle_stage(
     lib: &GpuKernelLibrary,
     out_dir: &Path,
     oracle_dir: Option<&Path>,
-) -> Result<(Option<GpuOracleParityReport>, usize), String> {
+) -> CliResult<(Option<GpuOracleParityReport>, usize)> {
     let Some(odir) = resolve_oracle_dir_opt(oracle_dir) else {
         return Ok((None, 0));
     };
-    let loaded =
-        read_cpu_oracle_dir(&odir).map_err(|e| format!("m8b oracle read: {e:?}"))?;
+    let loaded = read_cpu_oracle_dir(&odir)?;
     let fast_oracle = loaded.full_core.n_axial <= 8;
     let oracle_conf1 =
         build_spx_oracle_conf1_op(&loaded.full_core.mesh_subdivision, fast_oracle, None)?;
-    let core_map = crate::spx_presets::superphenix_919()
-        .map_err(|e| format!("m8b oracle core map: {e:?}"))?;
+    let core_map = crate::spx_presets::superphenix_919()?;
     let rep = verify_gpu_against_cpu_oracle(
         rt,
         lib,
@@ -1215,11 +1168,12 @@ fn run_m8b_oracle_stage(
             op: &oracle_conf1.op,
             cells_per_hex: oracle_conf1.mesh.base_2d().cells_per_hex(),
         }),
-    )
-    .map_err(|e| format!("m8b oracle check: {e:?}"))?;
+    )?;
     write_oracle_parity_csv(&out_dir.join("m8b_oracle_parity.csv"), &rep)?;
     if !rep.all_passed {
-        return Err("m8b CPU-oracle parity gates FAILED".to_owned());
+        return Err(CliError::GateFailed(
+            "m8b CPU-oracle parity gates FAILED".to_owned(),
+        ));
     }
     let bytes = rep.bytes_moved;
     drop(oracle_conf1);
@@ -1265,7 +1219,7 @@ fn run_spx_33g_tier2b_scale_bench(
     ctx: &mut CudaBackendCtx,
     prec: &SimPrecision,
     bundle_dir: Option<&Path>,
-) -> Result<Spx33gScaleMetrics, String> {
+) -> CliResult<Spx33gScaleMetrics> {
     let t_host = Instant::now();
     let (subdiv, subdiv_lbl, nz_segs, nz_total, block) =
         if matches!(prec.tier, PrecisionTier::Fast) {
@@ -1294,11 +1248,11 @@ fn run_spx_33g_tier2b_scale_bench(
             Some(dir),
         )?;
         if setup.n_groups != ng {
-            return Err(format!(
+            return Err(CliError::Usage(format!(
                 "33g scale bench expected 33-group bundle, got {} groups in {}",
                 setup.n_groups,
                 dir.display()
-            ));
+            )));
         }
         (setup.library_id, setup.mesh, setup.xs, setup.op)
     } else {
@@ -1319,16 +1273,14 @@ fn run_spx_33g_tier2b_scale_bench(
         let (mesh, _, regs) =
             build_spx_hex_z_mesh(&map, subdiv, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
         let xs = build_spx_ecco33_xs(&regs, lut)?;
-        let pattern = MeshSparsityPattern::build(&mesh)
-            .map_err(|e| format!("33g pattern: {e:?}"))?;
+        let pattern = MeshSparsityPattern::build(&mesh)?;
         let op = MultiGroupOperator::assemble_with_pattern(
             TransportMode::TransportSp3,
             &mesh,
             &xs,
             PrecondKind::BlockJacobi,
             &pattern,
-        )
-        .map_err(|e| format!("33g asm: {e:?}"))?;
+        )?;
         ("SYNTHETIC-ECCO33".to_owned(), mesh, xs, op)
     };
     let host_setup_s = t_host.elapsed().as_secs_f64();
@@ -1352,18 +1304,16 @@ fn run_spx_33g_tier2b_scale_bench(
 
     let t_gpu = Instant::now();
     let sp3 = GpuSp3Solver::new(&ctx.rt, &ctx.lib);
-    let (sol, bytes_moved) = sp3
-        .solve_eigen_cmfd_gpu_cached(
-            &mesh,
-            &xs,
-            &op,
-            &eigen_cfg,
-            &cmfd_cfg,
-            &tol_33,
-            None,
-            &mut ctx.sp3_cache,
-        )
-        .map_err(|e| format!("m8b 33g cmfd: {e:?}"))?;
+    let (sol, bytes_moved) = sp3.solve_eigen_cmfd_gpu_cached(
+        &mesh,
+        &xs,
+        &op,
+        &eigen_cfg,
+        &cmfd_cfg,
+        &tol_33,
+        None,
+        &mut ctx.sp3_cache,
+    )?;
     let wall_s = t_gpu.elapsed().as_secs_f64().max(1.0e-6);
     let cmfd_wall_s = u64_to_f64(sol.cmfd_wall_ns) * 1.0e-9;
     let fine_wall_s = u64_to_f64(sol.fine_wall_ns) * 1.0e-9;
@@ -1570,15 +1520,12 @@ struct M8bGpuPassOut {
 fn prepare_m8b_conf1_setup(
     prec: &SimPrecision,
     bundle_dir: Option<&Path>,
-) -> Result<
-    (
-        crate::benchmarks::spx_core::SpxCudaConf1Setup,
-        String,
-        usize,
-        f64,
-    ),
+) -> CliResult<(
+    crate::benchmarks::spx_core::SpxCudaConf1Setup,
     String,
-> {
+    usize,
+    f64,
+)> {
     let t_host = Instant::now();
     let (eff_subdiv, eff_nz) = prec.effective_m8b_grid(2);
     let mesh_label = subdiv_label(eff_subdiv);
@@ -1642,7 +1589,7 @@ fn execute_m8b_gpu_stages(
     prec: &SimPrecision,
     bundle_dir: Option<&Path>,
     oracle_dir: Option<&Path>,
-) -> Result<M8bGpuPassOut, String> {
+) -> CliResult<M8bGpuPassOut> {
     let t_orac = Instant::now();
     let (oracle_report, _) =
         run_m8b_oracle_stage(&ctx.rt, &ctx.lib, out_dir, oracle_dir)?;
@@ -1663,18 +1610,16 @@ fn execute_m8b_gpu_stages(
         spatial_block: conf1.mesh.base_2d().cells_per_hex(),
         ..CmfdConfig::default()
     };
-    let (fwd, b_fwd) = sp3
-        .solve_eigen_cmfd_gpu_cached(
-            &conf1.mesh,
-            &conf1.xs,
-            &conf1.op,
-            &eigen_cfg,
-            &cmfd_cfg,
-            &prec.eigen_tol,
-            None,
-            &mut ctx.sp3_cache,
-        )
-        .map_err(|e| format!("m8b sp3 cmfd eigen: {e:?}"))?;
+    let (fwd, b_fwd) = sp3.solve_eigen_cmfd_gpu_cached(
+        &conf1.mesh,
+        &conf1.xs,
+        &conf1.op,
+        &eigen_cfg,
+        &cmfd_cfg,
+        &prec.eigen_tol,
+        None,
+        &mut ctx.sp3_cache,
+    )?;
     let fwd_stats = ctx.sp3_cache.last_resident_stats();
     if conf1.n_groups >= 16 {
         // Release forward device BSR/CMFD buffers before allocating adjoint buffers on 33G so
@@ -1682,31 +1627,27 @@ fn execute_m8b_gpu_stages(
         ctx.sp3_cache.clear();
         ctx.rt.trim_mem_pool();
     }
-    let (adj, b_adj) = sp3
-        .solve_adjoint_cmfd_gpu_cached(
-            &conf1.mesh,
-            &conf1.xs,
-            &conf1.op,
-            &eigen_cfg,
-            &cmfd_cfg,
-            &prec.eigen_tol,
-            Some(fwd.solution.keff),
-            Some((&fwd.solution.flux, fwd.solution.keff)),
-            &mut ctx.sp3_cache,
-        )
-        .map_err(|e| format!("m8b sp3 cmfd adjoint: {e:?}"))?;
+    let (adj, b_adj) = sp3.solve_adjoint_cmfd_gpu_cached(
+        &conf1.mesh,
+        &conf1.xs,
+        &conf1.op,
+        &eigen_cfg,
+        &cmfd_cfg,
+        &prec.eigen_tol,
+        Some(fwd.solution.keff),
+        Some((&fwd.solution.flux, fwd.solution.keff)),
+        &mut ctx.sp3_cache,
+    )?;
     let adj_stats = ctx.sp3_cache.last_resident_stats();
     let t_prep = Instant::now();
     let real_pf = compute_spx_real_m8b_powers_and_flows(&conf1, &fwd.solution.flux)?;
     let prep_s = t_prep.elapsed().as_secs_f64();
     host_setup_s += prep_s;
-    let (pins_gpu, b_pins) = sp3
-        .reconstruct_pins_gpu(
-            &conf1.sa_pin_offsets,
-            &real_pf.sa_powers_w,
-            &conf1.pin_form_factors,
-        )
-        .map_err(|e| format!("m8b pin recon: {e:?}"))?;
+    let (pins_gpu, b_pins) = sp3.reconstruct_pins_gpu(
+        &conf1.sa_pin_offsets,
+        &real_pf.sa_powers_w,
+        &conf1.pin_form_factors,
+    )?;
     record_resident_kernel_stats(ctx, fwd_stats, adj_stats);
     let sp3_s = (t_sp3.elapsed().as_secs_f64() - prep_s).max(0.0);
     let b_sp3 = b_fwd.saturating_add(b_adj).saturating_add(b_pins);
@@ -1843,20 +1784,22 @@ fn print_m8b_complete_summary(
 /// Executes the full-core GPU benchmark on an active `ComputeBackend::Cuda` session.
 ///
 /// # Errors
-/// Returns an error string if `backend` is not CUDA, parity gates fail, VRAM exceeds budget, or I/O fails.
+/// Returns [`CliError`] if `backend` is not CUDA, parity gates fail, VRAM exceeds budget, or I/O fails.
 pub(crate) fn run_gpu_kernels_bench_with_backend(
     out_dir: &Path,
     prec: &SimPrecision,
     bundle_dir: Option<&Path>,
     oracle_dir: Option<&Path>,
     backend: &mut ComputeBackend,
-) -> Result<GpuBenchResult, String> {
+) -> CliResult<GpuBenchResult> {
     let t_start = Instant::now();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir m8b out: {e}"))?;
+    fs::create_dir_all(out_dir)?;
     backend.begin_stage();
     let pass = {
         let ComputeBackend::Cuda(ctx) = backend else {
-            return Err("gpu-kernels-bench requires ComputeBackend::Cuda".to_owned());
+            return Err(CliError::Runtime(
+                "gpu-kernels-bench requires ComputeBackend::Cuda".to_owned(),
+            ));
         };
         execute_m8b_gpu_stages(ctx, out_dir, prec, bundle_dir, oracle_dir)?
     };
@@ -1872,7 +1815,9 @@ pub(crate) fn run_gpu_kernels_bench_with_backend(
     let total_dur = t_start.elapsed();
     let (mut sample, (nvrtc_init_s, ptx_cache_hits, ptx_cache_misses)) = {
         let ComputeBackend::Cuda(ctx) = backend else {
-            return Err("gpu-kernels-bench requires ComputeBackend::Cuda".to_owned());
+            return Err(CliError::Runtime(
+                "gpu-kernels-bench requires ComputeBackend::Cuda".to_owned(),
+            ));
         };
         let s = ctx.finish_stage_sample_with_window(
             solver_wall_s,
@@ -1888,10 +1833,10 @@ pub(crate) fn run_gpu_kernels_bench_with_backend(
     }
     let vram_bytes = sample.peak_vram_mib * 1024.0 * 1024.0;
     if vram_bytes > usize_to_f64(DEFAULT_GPU_VRAM_CAP_BYTES) {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "peak VRAM {:.1} MiB exceeded 6 GiB single-core GPU budget",
             sample.peak_vram_mib
-        ));
+        )));
     }
 
     let times = M8bStageTimes {
@@ -1954,36 +1899,22 @@ pub(crate) fn run_gpu_kernels_bench_with_backend(
 
 /// CLI entry point for `atome-cli gpu-kernels-bench`.
 pub(crate) fn dispatch_gpu_kernels_bench(args: &[String]) -> ExitCode {
-    let opts = match parse_m8b_bench_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut backend = match CudaBackendCtx::init(
-        opts.device,
-        &ptx_cache_dir_from_opt(opts.ptx_cache_dir.clone()),
-    ) {
-        Ok(ctx) => ComputeBackend::Cuda(ctx),
-        Err(e) => {
-            eprintln!("gpu-kernels-bench error: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    match run_gpu_kernels_bench_with_backend(
-        &opts.out_dir,
-        &opts.prec,
-        opts.bundle_dir.as_deref(),
-        opts.oracle_dir.as_deref(),
-        &mut backend,
-    ) {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("gpu-kernels-bench error: {err}");
-            ExitCode::from(1)
-        }
-    }
+    let res = (|| -> CliResult<()> {
+        let opts = parse_m8b_bench_args(args)?;
+        let mut backend = ComputeBackend::Cuda(CudaBackendCtx::init(
+            opts.device,
+            &ptx_cache_dir_from_opt(opts.ptx_cache_dir.clone()),
+        )?);
+        let _ = run_gpu_kernels_bench_with_backend(
+            &opts.out_dir,
+            &opts.prec,
+            opts.bundle_dir.as_deref(),
+            opts.oracle_dir.as_deref(),
+            &mut backend,
+        )?;
+        Ok(())
+    })();
+    crate::finish_cli_result("gpu-kernels-bench", res)
 }
 
 // ------------------------------------------------------------------------------------ //

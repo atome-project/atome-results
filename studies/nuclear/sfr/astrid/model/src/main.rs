@@ -1,18 +1,35 @@
 // SPDX-License-Identifier: MIT
 
-//! ASTRID `CFV` low-void SFR study runner consuming `atome-sdk` with `features = ["sfr"]`.
+//! ASTRID `CFV` low-void SFR study runner consuming `atome-sdk` (`sfr`).
+#![forbid(unsafe_code)]
 #![allow(
     clippy::print_stdout,
     reason = "CLI model binary prints study summary table"
 )]
 
-use atome_sdk::sfr::prelude::*;
+use std::env;
+use std::process::ExitCode;
+
+use atome_study_cli::{
+    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
+};
 
 // - main section                                                                     - //
 
-fn main() -> Result<()> {
+fn print_help() {
+    println!(
+        "Usage: astrid-model [--log-level <lvl>] [--log-format text|json] \
+         [--quiet|-q] [--log-no-time]"
+    );
+}
+
+fn run(args: &[String]) -> StudyResult<()> {
+    if let Some(flag) = args.first() {
+        return Err(StudyError::Usage(format!("unknown argument '{flag}'")));
+    }
     let map_path = astrid_model::expected_core_map_path();
-    let s = astrid_model::run_astrid_study(&map_path)?;
+    let s = astrid_model::run_astrid_study(&map_path)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     println!("=== {} (CFV Low-Void SFR) ===", s.core_name);
     println!(
         "  Geometry      : {} SAs x {} axial layers = {} cells ({} TH channels)",
@@ -39,7 +56,8 @@ fn main() -> Result<()> {
         s.safety_margins.fuel_margin_k
     );
     println!(
-        "  APOLLO3 gates : nom<={:.0} pcm  void<={:.0} pcm  worth<={:.0} pcm ({:.1}%)  CR<={:.1}%  Dop<={:.0}%/{:.0}%",
+        "  APOLLO3 gates : nom<={:.0} pcm  void<={:.0} pcm  \
+         worth<={:.0} pcm ({:.1}%)  CR<={:.1}%  Dop<={:.0}%/{:.0}%",
         s.gates.nominal_keff_pcm,
         s.gates.voided_keff_pcm,
         s.gates.void_worth_abs_pcm,
@@ -49,4 +67,18 @@ fn main() -> Result<()> {
         s.gates.doppler_fertile_pct
     );
     Ok(())
+}
+
+fn main() -> ExitCode {
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => return finish_study_result("astrid-model", Err(err)),
+    };
+    init_logging(&log_cfg);
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print_help();
+        return ExitCode::SUCCESS;
+    }
+    finish_study_result("astrid-model", run(&args))
 }

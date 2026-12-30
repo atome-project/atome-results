@@ -36,6 +36,7 @@ use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 
 use super::{DemoScale, uniform_edges};
 use crate::backend::ComputeBackend;
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
 fn demo_deplete_nuclide(
@@ -101,15 +102,13 @@ fn demo_deplete_nuclide(
 }
 
 /// Builds the synthetic 2-group depletion `NuclearDataBundle` (`U238`, `Pu239`, `Pu240`).
-pub(crate) fn demo_deplete_bundle() -> Result<NuclearDataBundle, String> {
+pub(crate) fn demo_deplete_bundle() -> CliResult<NuclearDataBundle> {
     let temps = vec![300.0_f64, 1200.0_f64];
     let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| format!("{e:?}"))?;
+    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")?;
     let s0_asc = vec![10.0_f64, 10_000.0_f64];
     let ln_s0: Vec<f64> = s0_asc.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| format!("{e:?}"))?;
+    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")?;
     let u238 = demo_deplete_nuclide(
         922_380,
         238.051,
@@ -208,7 +207,7 @@ pub(crate) fn demo_deplete_bundle() -> Result<NuclearDataBundle, String> {
         None,
         vec![u238, pu239, pu240],
     )
-    .map_err(|e| format!("demo bundle: {e:?}"))
+    .map_err(|e| CliError::Runtime(format!("demo bundle: {e:?}")))
 }
 
 /// Evaluates Bondarenko-shielded macroscopic XS per zone and expands them to every cell in `mesh`.
@@ -218,7 +217,7 @@ pub(crate) fn pack_zone_macro_xs(
     chain: &[u32],
     dens: &[Vec<f64>],
     temps: &[f64],
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let mut by_reg = Vec::with_capacity(dens.len());
     let mut t = vec![0.0_f64; chain.len()];
     for (z, d_z) in dens.iter().enumerate() {
@@ -226,16 +225,19 @@ pub(crate) fn pack_zone_macro_xs(
         by_reg.push(
             provider
                 .evaluate_cell_macro_xs(z, chain, d_z, &t, None)
-                .map_err(|e| format!("XS zone {z}: {e:?}"))?,
+                .map_err(|e| CliError::Runtime(format!("XS zone {z}: {e:?}")))?,
         );
     }
     let cell_to_state: Vec<u32> = mesh
         .cell_regions()
         .iter()
-        .map(|&r| u32::try_from(r).map_err(|_| format!("region index overflow: {r}")))
-        .collect::<Result<_, _>>()?;
+        .map(|&r| {
+            u32::try_from(r)
+                .map_err(|_| CliError::Runtime(format!("region index overflow: {r}")))
+        })
+        .collect::<CliResult<_>>()?;
     MacroXsField::from_one_cell_fields(cell_to_state, &by_reg)
-        .map_err(|e| format!("depletion macro xs: {e}"))
+        .map_err(|e| CliError::Runtime(format!("depletion macro xs: {e}")))
 }
 
 // - types section                                                                    - //
@@ -277,7 +279,7 @@ fn solve_deplete_state(
     d: &[Vec<f64>],
     p_th: f64,
     last_eig: &RefCell<Option<(FluxVec, f64)>>,
-) -> Result<DepleteState, String> {
+) -> CliResult<DepleteState> {
     let xs = pack_zone_macro_xs(ctx.provider, ctx.mesh, ctx.chain, d, ctx.temps)?;
     let precond = ctx.backend.borrow().precond_for_rz();
     let op = MultiGroupOperator::assemble_with_pattern(
@@ -287,7 +289,7 @@ fn solve_deplete_state(
         precond,
         ctx.pattern,
     )
-    .map_err(|e| format!("assemble: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("assemble: {e:?}")))?;
     let (keff, flux) = {
         let borrowed = last_eig.borrow();
         let guess = borrowed.as_ref().map(|(f, k)| (f, *k));
@@ -297,7 +299,8 @@ fn solve_deplete_state(
             .solve_eigen_rz(ctx.mesh, &xs, &op, ctx.neut, ctx.tol, guess)?;
         (k, f)
     };
-    let phi = normalize_power(&op, &flux, p_th).map_err(|e| format!("power: {e:?}"))?;
+    let phi = normalize_power(&op, &flux, p_th)
+        .map_err(|e| CliError::Runtime(format!("power: {e:?}")))?;
     *last_eig.borrow_mut() = Some((flux, keff));
     let mut zf = vec![vec![0.0_f64; 2]; 2];
     let mut cell_power = Vec::with_capacity(ctx.mesh.num_cells());
@@ -357,21 +360,20 @@ fn run_deplete_burnup_cycle(
     dens: &mut [Vec<f64>],
     n_steps: usize,
     initial_dur: std::time::Duration,
-) -> Result<DepleteCycleOut, String> {
+) -> CliResult<DepleteCycleOut> {
     let p_th = 1.0e9_f64;
     let dt_s = (120.0 / usize_to_f64(n_steps)) * 86_400.0;
-    let m_hm0 = heavy_metal_mass_kg(ctx.bundle, ctx.chain, ctx.zone_vols, dens)
-        .map_err(|e| format!("{e:?}"))?;
+    let m_hm0 = heavy_metal_mass_kg(ctx.bundle, ctx.chain, ctx.zone_vols, dens)?;
     let mut solve_dur = initial_dur;
     let mut tel = TelemetryWriter::create(out_dir.join("timeseries.csv"))
-        .map_err(|e| format!("TelemetryWriter: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("TelemetryWriter: {e}")))?;
     let mut breed_file = fs::File::create(out_dir.join("breeding.csv"))
-        .map_err(|e| format!("breeding.csv create: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("breeding.csv create: {e}")))?;
     writeln!(
         breed_file,
         "t_days,bu_gwd_thm,ibg,ebg,br,br_atom,hm_mass_kg"
     )
-    .map_err(|e| format!("breeding header: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("breeding header: {e}")))?;
 
     let mut out = DepleteCycleOut {
         k_boc: 0.0,
@@ -399,7 +401,7 @@ fn run_deplete_burnup_cycle(
                 &[ctx.temps[0]; 3],
                 None,
             )
-            .map_err(|e| format!("micro0: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("micro0: {e:?}")))?;
         let micro_1 = ctx
             .provider
             .evaluate_cell_shielded_micro_xs(
@@ -409,7 +411,7 @@ fn run_deplete_burnup_cycle(
                 &[ctx.temps[1]; 3],
                 None,
             )
-            .map_err(|e| format!("micro1: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("micro1: {e:?}")))?;
         let bm = compute_breeding_metrics(
             ctx.bundle,
             ctx.chain,
@@ -420,13 +422,11 @@ fn run_deplete_burnup_cycle(
             &zf,
             &BreedingWeights::default(),
         )
-        .map_err(|e| format!("breeding: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("breeding: {e:?}")))?;
         let t_s = usize_to_f64(step) * dt_s;
         let t_days = t_s / 86_400.0;
-        let bu = specific_burnup_gwd_per_thm(p_th * t_s, m_hm0)
-            .map_err(|e| format!("{e:?}"))?;
-        let m_hm = heavy_metal_mass_kg(ctx.bundle, ctx.chain, ctx.zone_vols, dens)
-            .map_err(|e| format!("{e:?}"))?;
+        let bu = specific_burnup_gwd_per_thm(p_th * t_s, m_hm0)?;
+        let m_hm = heavy_metal_mass_kg(ctx.bundle, ctx.chain, ctx.zone_vols, dens)?;
         solve_dur += t_step_cmp.elapsed();
         if step == 0 {
             out.k_boc = keff;
@@ -455,13 +455,13 @@ fn run_deplete_burnup_cycle(
             min_boil_margin_k: None,
             z_cr_cm: None,
         })
-        .map_err(|e| format!("TelemetryRow: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("TelemetryRow: {e}")))?;
         writeln!(
             breed_file,
             "{t_days:.6},{bu:.6},{:.8},{:.8},{:.8},{:.8},{m_hm:.6}",
             bm.ibg, bm.ebg, bm.br, bm.br_atom
         )
-        .map_err(|e| format!("breeding row: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("breeding row: {e}")))?;
 
         if step < n_steps {
             let t_burn_step = Instant::now();
@@ -479,11 +479,13 @@ fn run_deplete_burnup_cycle(
                         poison_worth_pcm: None,
                         power_w: Some(p_th),
                     }),
-                    Err(msg) => Err(atome_depletion::DepletionError::NonConverged(msg)),
+                    Err(err) => Err(atome_depletion::DepletionError::NonConverged(
+                        err.to_string(),
+                    )),
                 };
             let stats = stepper
                 .step_with_boc_eval(ctx.temps, dens, dt_s, Some(boc_eval), &mut cb)
-                .map_err(|e| format!("burnup step {step}: {e:?}"))?;
+                .map_err(|e| CliError::Runtime(format!("burnup step {step}: {e:?}")))?;
             solve_dur += t_burn_step.elapsed();
             if stats.clamp_warning {
                 eprintln!(
@@ -520,7 +522,7 @@ fn export_deplete_charts(
     out: &DepleteCycleOut,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
+) -> CliResult<()> {
     write_line_chart_svg(
         &out_dir.join("burnup_keff.svg"),
         "MOX + Blanket SFR Depletion k_{eff}(t)",
@@ -528,7 +530,7 @@ fn export_deplete_charts(
         "k_{eff}",
         &out.keff_pts,
     )
-    .map_err(|e| format!("SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("SVG error: {e}")))?;
     write_multi_line_chart_svg(
         &out_dir.join("burnup_breeding.svg"),
         "Cycle Breeding Gain & Ratio Evolution",
@@ -552,7 +554,7 @@ fn export_deplete_charts(
             },
         ],
     )
-    .map_err(|e| format!("breeding SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("breeding SVG error: {e}")))?;
     if !prec.skip_vtk {
         write_line_chart_png(
             &out_dir.join("burnup_keff.png"),
@@ -561,7 +563,7 @@ fn export_deplete_charts(
             "k_{eff}",
             &out.keff_pts,
         )
-        .map_err(|e| format!("PNG error: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("PNG error: {e}")))?;
     }
 
     let scheme = if prec.deplete_leqi { "LE/QI" } else { "CE/LI" };
@@ -597,7 +599,7 @@ fn export_deplete_charts(
                 show_cell_edges: show_edges,
             },
         )
-        .map_err(|e| format!("BOC heatmap SVG error: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("BOC heatmap SVG error: {e}")))?;
     }
     if let Some(ref p_eoc) = out.eoc_power {
         write_rz_heatmap_svg_range(
@@ -616,7 +618,7 @@ fn export_deplete_charts(
                 show_cell_edges: show_edges,
             },
         )
-        .map_err(|e| format!("EOC heatmap SVG error: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("EOC heatmap SVG error: {e}")))?;
     }
     if let (Some(p_boc), Some(p_eoc)) = (out.boc_power.as_ref(), out.eoc_power.as_ref()) {
         let delta_p: Vec<f64> = p_eoc.iter().zip(p_boc).map(|(&e, &b)| e - b).collect();
@@ -635,7 +637,7 @@ fn export_deplete_charts(
                 show_cell_edges: show_edges,
             },
         )
-        .map_err(|e| format!("Delta power heatmap SVG error: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("Delta power heatmap SVG error: {e}")))?;
     }
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -660,9 +662,10 @@ pub(crate) fn run_deplete_demo_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("create out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("create out_dir: {e}")))?;
     let (nr, nz, n_steps) = (prec.deplete_nr, prec.deplete_nz, prec.deplete_steps);
     let t_setup = Instant::now();
     let bundle = demo_deplete_bundle()?;
@@ -679,7 +682,7 @@ pub(crate) fn run_deplete_demo_with_config(
         }
     }
     let mesh = RzMesh::new(r_edges, z_edges, regs, BoundaryCond::Vacuum)
-        .map_err(|e| format!("RzMesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("RzMesh: {e:?}")))?;
 
     let mut zone_vols = [0.0_f64; 2];
     for (&r, &v) in mesh.cell_regions().iter().zip(mesh.cell_volumes()) {
@@ -695,7 +698,7 @@ pub(crate) fn run_deplete_demo_with_config(
         vec![0, 1],
         BatemanOptions::default(),
     )
-    .map_err(|e| format!("BatemanBuilder: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("BatemanBuilder: {e:?}")))?;
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -719,10 +722,10 @@ pub(crate) fn run_deplete_demo_with_config(
         ..BurnupConfig::default()
     };
     let mut stepper = BurnupStepper::new(&builder, zone_vols.to_vec(), cfg)
-        .map_err(|e| format!("BurnupStepper: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("BurnupStepper: {e:?}")))?;
 
     let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("MeshSparsityPattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("MeshSparsityPattern: {e:?}")))?;
     if backend.is_cuda() {
         let _ = backend.verify_gpu_cram16_batch(256, 8)?;
     }
@@ -757,7 +760,7 @@ pub(crate) fn run_deplete_demo_with_config(
 pub(crate) fn run_deplete_demo_with_scale(
     out_dir: &Path,
     scale: DemoScale,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     let mut prec = match scale {
         DemoScale::Fast => SimPrecision::fast(),
         DemoScale::Fine => SimPrecision::standard(),
@@ -781,6 +784,6 @@ pub(crate) fn run_deplete_demo_with_scale(
 ///
 /// # Errors
 /// Returns an error if mesh creation, coupled neutronics-depletion stepping, or output file writing fails.
-pub fn run_deplete_demo(out_dir: &Path) -> Result<(f64, f64, f64), String> {
+pub fn run_deplete_demo(out_dir: &Path) -> CliResult<(f64, f64, f64)> {
     run_deplete_demo_with_scale(out_dir, DemoScale::Fine)
 }

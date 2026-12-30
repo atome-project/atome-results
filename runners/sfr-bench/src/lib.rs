@@ -166,7 +166,7 @@ fn strip_non_report_artifacts(dir: &Path) -> CliResult<()> {
 pub fn run_report_assets_with_config(
     out_dir: &Path,
     prec_in: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut prec = prec_in.clone();
     prec.skip_vtk = true;
     let m0_dir = out_dir.join("m0_m1");
@@ -199,7 +199,7 @@ pub fn run_report_assets_with_config(
     for d in [
         &viz_dir, &eig_dir, &dep_dir, &th_dir, &trans_dir, &kgh_dir, &m7a_dir, &m7b_dir,
     ] {
-        strip_non_report_artifacts(d).map_err(|e| e.to_string())?;
+        strip_non_report_artifacts(d)?;
     }
     Ok(())
 }
@@ -210,7 +210,7 @@ pub fn run_report_assets_with_config(
 ///
 /// # Errors
 /// Returns an error if any demo/benchmark run fails or if stripping non-report artifacts fails.
-pub fn run_report_assets(out_dir: &Path) -> Result<(), String> {
+pub fn run_report_assets(out_dir: &Path) -> CliResult<()> {
     run_report_assets_with_config(out_dir, &SimPrecision::standard())
 }
 
@@ -244,14 +244,10 @@ fn parse_demo_prec(args: &[String]) -> CliResult<SimPrecision> {
     let mut oracle_mode = OracleKind::default();
     let mut i = 3_usize;
     while i < args.len() {
-        let matched_prec = precision::parse_precision_flag(args, &mut i, &mut prec)
-            .map_err(CliError::Usage)?;
-        if matched_prec {
+        if precision::parse_precision_flag(args, &mut i, &mut prec)? {
             continue;
         }
-        let matched_oracle = oracle::parse_oracle_flag(args, &mut i, &mut oracle_mode)
-            .map_err(CliError::Usage)?;
-        if !matched_oracle {
+        if !oracle::parse_oracle_flag(args, &mut i, &mut oracle_mode)? {
             return Err(CliError::Usage(format!("unknown flag '{}'", args[i])));
         }
     }
@@ -353,7 +349,7 @@ fn dispatch_nem_cmfd_command(args: &[String]) -> CliResult<()> {
 
 /// Converts a [`CliResult`] from a top-level command into a process [`ExitCode`], logging
 /// runtime errors via `tracing` and printing usage errors to `stderr`.
-fn finish_cli_result(cmd: &str, res: CliResult<()>) -> ExitCode {
+pub(crate) fn finish_cli_result(cmd: &str, res: CliResult<()>) -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err @ CliError::Usage(_)) => {
@@ -374,9 +370,9 @@ pub fn run() -> ExitCode {
     let (log_cfg, stripped) =
         match logging::parse_global_log_args(raw_args.get(1..).unwrap_or(&[])) {
             Ok(parsed) => parsed,
-            Err(msg) => {
-                eprintln!("logging flag error: {msg}");
-                return ExitCode::from(2);
+            Err(err) => {
+                eprintln!("{err}");
+                return err.exit_code();
             }
         };
     logging::init_logging(&log_cfg);
@@ -398,6 +394,24 @@ pub fn run() -> ExitCode {
 
     let cmd = args[1].as_str();
     match cmd {
+        "-h" | "--help" | "help" => {
+            println!(
+                "usage: atome-sfr-bench [--log-level <trace|debug|info|warn|error|off>] \
+                 [--log-format <text|json>] [--quiet|-q] [--log-no-time] <command> [args...]\n\
+                 commands: verify-contracts | inspect-bundle | verify-2g-kinf | viz-demo | \
+                 solve-eigen-demo | deplete-demo | th-demo | transient-demo | kgh-bench | \
+                 report-assets | profile | emit-core-map | emit-openmc-core | spx-bench | \
+                 spx-ce-bench | accuracy-pass | deplete-3d-bench | transient-3d-bench | \
+                 oecd-sfr-bench | phenix-crw-bench | spx-scorecard | nem-cmfd-bench | \
+                 subchannel-bench | pin-cutout-bench | pin-cutout-replot | uq-ensemble | \
+                 bepu-bench | bepu-hero | bepu-multiseed-report | atg-bench | bepu-replot | \
+                 dump-oracle | lattice-burnup-study | c5g7-bench | thermal-depletion-study | \
+                 emit-openmc-pwr | spx-het-sph | oracle-dashboard | multilib-glls-study | \
+                 cuda-probe | cuda-verify-oracle | gpu-kernels-bench | profile-gpu | \
+                 report-assets-gpu"
+            );
+            ExitCode::SUCCESS
+        }
         "verify-contracts" => verify::contracts::dispatch_verify_contracts(&args),
         "inspect-bundle" | "verify-2g-kinf" => {
             let res = args

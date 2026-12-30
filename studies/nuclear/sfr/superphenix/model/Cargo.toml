@@ -18,6 +18,7 @@ description = "Superphenix 919-SA SFR core study model consuming atome-sdk (sfr)
 # runtime
 [dependencies]
 atome-sdk = { version = "0.2.0", features = ["sfr"] }
+atome-study-cli = { version = "0.2.0", path = "../../../../../runners/study-cli" }
 
 
 # - lints section                                                                      - #

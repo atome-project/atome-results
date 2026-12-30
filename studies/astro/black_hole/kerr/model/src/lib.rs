@@ -19,6 +19,7 @@ use atome_astro::kerr::{
 };
 use atome_astro::ppm::{ToneMapMode, encode_ppm_p6_with_mode, sha256_hex};
 use atome_astro::render::compare_frames_ulp;
+use atome_study_cli::{StudyError, StudyResult};
 use serde::Deserialize;
 
 // - constants section                                                                - //
@@ -126,10 +127,11 @@ pub fn default_config_path() -> PathBuf {
 /// # Errors
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
-pub fn load_config(path: &Path) -> Result<KerrStudyConfig, String> {
+pub fn load_config(path: &Path) -> StudyResult<KerrStudyConfig> {
     let raw = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse '{}': {e}", path.display()))
+        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
 }
 
 /// Evaluates equatorial Bardeen shadow edges and invariant drift for `(mass, spin)`.
@@ -137,8 +139,9 @@ pub fn load_config(path: &Path) -> Result<KerrStudyConfig, String> {
 /// # Errors
 ///
 /// Returns an error if `mass` or `spin` fall outside the valid Kerr domain.
-pub fn evaluate_bardeen_shadow(mass: f64, spin: f64) -> Result<KerrShadowRow, String> {
-    let metric = KerrMetric::new(mass, spin).map_err(|e| e.to_string())?;
+pub fn evaluate_bardeen_shadow(mass: f64, spin: f64) -> StudyResult<KerrShadowRow> {
+    let metric =
+        KerrMetric::new(mass, spin).map_err(|e| StudyError::Runtime(e.to_string()))?;
     let alpha_left_m = find_kerr_shadow_edge(&metric, -1.0, 0.0) / mass;
     let alpha_right_m = find_kerr_shadow_edge(&metric, 1.0, 0.0) / mass;
     let (_, max_abs_h, max_abs_dly) =
@@ -160,16 +163,17 @@ pub fn evaluate_bardeen_shadow(mass: f64, spin: f64) -> Result<KerrShadowRow, St
 ///
 /// Returns an error on invalid config, shadow mismatch, excessive Hamiltonian
 /// drift, or non-zero ULP parity difference.
-pub fn run_kerr_verification(cfg: &KerrStudyConfig) -> Result<KerrStudySummary, String> {
+pub fn run_kerr_verification(cfg: &KerrStudyConfig) -> StudyResult<KerrStudySummary> {
     let shadow = evaluate_bardeen_shadow(cfg.mass, cfg.spin)?;
     if shadow.max_abs_h >= 1.0e-3 || shadow.max_abs_dly >= 1.0e-3 {
-        return Err(format!(
+        return Err(StudyError::GateFailed(format!(
             "Kerr invariant drift too large: |H|={:.3e} |dLy|={:.3e}",
             shadow.max_abs_h, shadow.max_abs_dly
-        ));
+        )));
     }
 
-    let metric = KerrMetric::new(cfg.mass, cfg.spin).map_err(|e| e.to_string())?;
+    let metric = KerrMetric::new(cfg.mass, cfg.spin)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let base_medium = KerrDiskCorona::from_metric(&metric);
     let medium = KerrDiskCorona {
         r_outer: cfg.r_outer,
@@ -194,15 +198,17 @@ pub fn run_kerr_verification(cfg: &KerrStudyConfig) -> Result<KerrStudySummary, 
         ..KerrRenderConfig::default()
     };
 
-    let cpu = render_kerr_frame_cpu(&render_cfg, &medium).map_err(|e| e.to_string())?;
+    let cpu = render_kerr_frame_cpu(&render_cfg, &medium)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let gpu = render_kerr_frame_cuda_emulated(&render_cfg, &medium)
-        .map_err(|e| e.to_string())?;
-    let report = compare_frames_ulp(&cpu, &gpu).map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let report =
+        compare_frames_ulp(&cpu, &gpu).map_err(|e| StudyError::Runtime(e.to_string()))?;
     if report.max_ulp_diff != 0 || report.mismatched_channels != 0 {
-        return Err(format!(
+        return Err(StudyError::GateFailed(format!(
             "Kerr parity violation: max_ulp={} mismatched={}",
             report.max_ulp_diff, report.mismatched_channels
-        ));
+        )));
     }
 
     let ppm = encode_ppm_p6_with_mode(&cpu, 0.0, ToneMapMode::LuptonAsinh);
@@ -224,7 +230,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extremal_kerr_matches_bardeen_shadow_and_zero_ulp_parity() -> Result<(), String> {
+    fn extremal_kerr_matches_bardeen_shadow_and_zero_ulp_parity() -> StudyResult<()> {
         let cfg = load_config(&default_config_path())?;
         let summary = run_kerr_verification(&cfg)?;
         assert!((-2.20..=-2.00).contains(&summary.shadow.alpha_left_m));
@@ -235,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_spin_recovers_symmetric_schwarzschild_shadow() -> Result<(), String> {
+    fn zero_spin_recovers_symmetric_schwarzschild_shadow() -> StudyResult<()> {
         let row = evaluate_bardeen_shadow(1.0, 0.0)?;
         assert!((row.r_plus_m - 2.0).abs() < 1.0e-9);
         assert!((row.r_isco_m - 6.0).abs() < 1.0e-9);

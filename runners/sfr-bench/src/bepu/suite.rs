@@ -35,6 +35,7 @@ use crate::benchmarks::spx_core::{
 use crate::bepu::ensemble::{
     CpuBatchedPoints, CpuPoints, PointBackend, PointJob, PointProblem, PointState, UqKind,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
 // - region lut constants section                                                     - //
@@ -153,7 +154,7 @@ impl SpxCoreProblem {
     ///
     /// # Errors
     /// Returns an error if the core map, the mesh, its pattern or the tables cannot be built.
-    fn new(tier: PrecisionTier, params: Vec<SpxParam>) -> Result<Self, String> {
+    fn new(tier: PrecisionTier, params: Vec<SpxParam>) -> CliResult<Self> {
         let (subdiv, nz_segs, block) = spx33_grid(tier);
         let map = load_spx_core_map()?.map;
         let (mesh, ax_kinds, _) = build_spx_hex_z_mesh(
@@ -164,8 +165,7 @@ impl SpxCoreProblem {
             SPX33_LUT,
             (0.0, 0.0, 0.0),
         )?;
-        let pattern = MeshSparsityPattern::build(&mesh)
-            .map_err(|e| format!("spx33 pattern: {e:?}"))?;
+        let pattern = MeshSparsityPattern::build(&mesh)?;
         let base = (0..SPX33_REGIONS)
             .map(|r| build_spx_ecco33_region_data(r, SPX33_LUT))
             .collect::<Result<Vec<_>, _>>()?;
@@ -198,7 +198,7 @@ impl SpxCoreProblem {
     ///
     /// # Errors
     /// Returns an error if the region construction fails.
-    fn regions_at(&self, insertion: f64) -> Result<Vec<usize>, String> {
+    fn regions_at(&self, insertion: f64) -> CliResult<Vec<usize>> {
         let x = insertion.clamp(0.0, 1.0);
         spx_regions_3d(
             &self.map,
@@ -214,7 +214,7 @@ impl SpxCoreProblem {
     /// # Errors
     /// Returns an error if the region construction fails.
     #[cfg(feature = "cuda")]
-    fn assemble_xs(&self, mult: &[f64], insertion: f64) -> Result<MacroXsField, String> {
+    fn assemble_xs(&self, mult: &[f64], insertion: f64) -> CliResult<MacroXsField> {
         let regs = self.regions_at(insertion)?;
         let tables = spx_perturbed_tables(&self.base, &self.params, mult);
         Ok(pack_ecco33_from_table(&regs, &tables, SPX33_DEFAULT_REGION))
@@ -242,7 +242,7 @@ impl PointProblem for SpxCoreProblem {
         &self,
         mult: &[f64],
         insertion: f64,
-    ) -> Result<(MacroXsField, MultiGroupOperator), String> {
+    ) -> CliResult<(MacroXsField, MultiGroupOperator)> {
         let regs = self.regions_at(insertion)?;
         let tables = spx_perturbed_tables(&self.base, &self.params, mult);
         let xs = pack_ecco33_from_table(&regs, &tables, SPX33_DEFAULT_REGION);
@@ -253,8 +253,7 @@ impl PointProblem for SpxCoreProblem {
                 &xs,
                 PrecondKind::BlockJacobi,
                 &self.pattern,
-            )
-            .map_err(|e| format!("spx33 compact assemble: {e:?}"))?
+            )?
         } else {
             MultiGroupOperator::assemble_with_pattern(
                 TransportMode::TransportSp3,
@@ -262,8 +261,7 @@ impl PointProblem for SpxCoreProblem {
                 &xs,
                 PrecondKind::BlockJacobi,
                 &self.pattern,
-            )
-            .map_err(|e| format!("spx33 assemble: {e:?}"))?
+            )?
         };
         #[cfg(not(feature = "cuda"))]
         let op = MultiGroupOperator::assemble_with_pattern(
@@ -272,12 +270,11 @@ impl PointProblem for SpxCoreProblem {
             &xs,
             PrecondKind::BlockJacobi,
             &self.pattern,
-        )
-        .map_err(|e| format!("spx33 assemble: {e:?}"))?;
+        )?;
         Ok((xs, op))
     }
 
-    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> Result<f64, String> {
+    fn peaking(&self, op: &MultiGroupOperator, flux: &FluxVec) -> CliResult<f64> {
         fission_peaking(&self.mesh, op, flux)
     }
 
@@ -327,10 +324,8 @@ fn fission_peaking(
     mesh: &dyn GeometryEngine,
     op: &MultiGroupOperator,
     flux: &FluxVec,
-) -> Result<f64, String> {
-    let rate = op
-        .cell_fission_source_rate(&flux.0)
-        .map_err(|e| format!("fission rate: {e:?}"))?;
+) -> CliResult<f64> {
+    let rate = op.cell_fission_source_rate(&flux.0)?;
     let (mut num, mut den, mut peak) = (0.0_f64, 0.0_f64, 0.0_f64);
     for (r, v) in rate.iter().zip(mesh.cell_volumes()) {
         if *r > 0.0 {
@@ -419,7 +414,7 @@ fn solve_points_with_optional_warm_seed<S: PointBackend>(
     jobs: &[PointJob<'_>],
     warm: bool,
     sequential: bool,
-) -> Result<Vec<PointState>, String> {
+) -> CliResult<Vec<PointState>> {
     if !warm || jobs.len() <= 1 {
         return solver.solve_many(problem, prec, jobs);
     }
@@ -484,7 +479,7 @@ fn solve_two_passes(
     backend: &mut ComputeBackend,
     lanes: usize,
     warm_start_from_first: bool,
-) -> Result<TwoPasses, String> {
+) -> CliResult<TwoPasses> {
     let warm = warm_start_from_first
         && jobs.len() > 1
         && std::env::var("ATOME_SCURVE_COLD").map_or(true, |v| v.trim() != "1");
@@ -504,7 +499,7 @@ fn solve_two_passes(
         )?;
         let independent_s = t.elapsed().as_secs_f64();
         let ComputeBackend::Cuda(ctx) = backend else {
-            return Err("CUDA backend expected".to_owned());
+            return Err(CliError::Runtime("CUDA backend expected".to_owned()));
         };
         // Free the session of the independent pass before the lanes allocate theirs.
         ctx.sp3_cache.clear();
@@ -679,7 +674,7 @@ fn solve_scurve_batched_gpu_shared_base(
     ones: &[f64],
     warm: bool,
     sb_mode: ScurveSharedBaseMode,
-) -> Result<(Vec<PointState>, usize, usize), String> {
+) -> CliResult<(Vec<PointState>, usize, usize)> {
     use atome_neutronics::{
         BatchedStageTimings, solve_eigenvalue_cmfd_resident_batched_shared_base,
     };
@@ -690,14 +685,13 @@ fn solve_scurve_batched_gpu_shared_base(
     let xs_all: Vec<MacroXsField> = insertions
         .par_iter()
         .map(|&x| problem.assemble_xs(ones, x))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let base_op = MultiGroupOperator::assemble_steady_compact_with_pattern(
         problem.mesh(),
         &xs_all[0],
         PrecondKind::BlockJacobi,
         problem.pattern(),
-    )
-    .map_err(|e| format!("spx33 base compact assemble: {e:?}"))?;
+    )?;
     let base_asm_s = t_asm.elapsed().as_secs_f64();
 
     let (rt, lib) = (&ctx.rt, &ctx.lib);
@@ -754,14 +748,13 @@ fn solve_scurve_batched_gpu_shared_base(
                     problem.pattern(),
                 )
             },
-        )
-        .map_err(|e| format!("scurve shared-base batch: {e:?}"))?;
+        )?;
         let batch_s = t_b.elapsed().as_secs_f64();
         let t_pk = Instant::now();
         let out: Vec<PointState> = sols
             .into_par_iter()
             .map(|res| {
-                let sol = res.map_err(|e| format!("scurve lane: {e:?}"))?;
+                let sol = res?;
                 let peak = fission_peaking(problem.mesh(), &base_op, &sol.solution.flux)?;
                 Ok(PointState {
                     k: sol.solution.keff,
@@ -770,7 +763,7 @@ fn solve_scurve_batched_gpu_shared_base(
                     peak,
                 })
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<CliResult<Vec<_>>>()?;
         let peak_s = t_pk.elapsed().as_secs_f64();
         let csv = format!(
             "phase,lanes,wall_s,tables_s,backend_setup_s,init_s,coarse_s,fine_s\n\
@@ -779,7 +772,7 @@ fn solve_scurve_batched_gpu_shared_base(
              peaking,{n},{peak_s:.4},0,0,0,0,0\n",
             tm.tables_s, tm.backend_setup_s, tm.init_s, tm.coarse_s, tm.fine_s
         );
-        let _ = fs::write(out_dir.join("scurve_stage_timings.csv"), csv);
+        fs::write(out_dir.join("scurve_stage_timings.csv"), csv)?;
         println!(
             "[m8c_bench] S-curve stages: base_asm={base_asm_s:.3}s batch_single={batch_s:.3}s (tables={:.3} setup={:.3} init={:.3} coarse={:.3} fine={:.3}) peaking={peak_s:.3}s",
             tm.tables_s, tm.backend_setup_s, tm.init_s, tm.coarse_s, tm.fine_s
@@ -828,12 +821,11 @@ fn solve_scurve_batched_gpu_shared_base(
                     problem.pattern(),
                 )
             },
-        )
-        .map_err(|e| format!("scurve 4-anchor batch: {e:?}"))?;
+        )?;
     let b1_wall_s = t_b1.elapsed().as_secs_f64();
     let mut b1_pts = Vec::with_capacity(4);
     for res in b1_sols {
-        let sol = res.map_err(|e| format!("scurve anchor lane: {e:?}"))?;
+        let sol = res?;
         b1_pts.push(sol);
     }
     let anchor_pairs: [(&FluxVec, f64); 4] = [
@@ -894,8 +886,7 @@ fn solve_scurve_batched_gpu_shared_base(
                     problem.pattern(),
                 )
             },
-        )
-        .map_err(|e| format!("scurve warm batch 2: {e:?}"))?;
+        )?;
     let b2_wall_s = t_b2.elapsed().as_secs_f64();
     drop(interp_guesses);
 
@@ -906,12 +897,14 @@ fn solve_scurve_batched_gpu_shared_base(
         ordered_sols[a_idx] = Some(sol);
     }
     for (&t_idx, res) in tail_idxs.iter().zip(b2_sols) {
-        ordered_sols[t_idx] = Some(res.map_err(|e| format!("scurve tail lane: {e:?}"))?);
+        ordered_sols[t_idx] = Some(res?);
     }
     let finalized: Vec<PointState> = ordered_sols
         .into_par_iter()
         .map(|slot| {
-            let sol = slot.ok_or_else(|| "missing scurve solution slot".to_owned())?;
+            let sol = slot.ok_or_else(|| {
+                CliError::Runtime("missing scurve solution slot".to_owned())
+            })?;
             let peak = fission_peaking(problem.mesh(), &base_op, &sol.solution.flux)?;
             Ok(PointState {
                 k: sol.solution.keff,
@@ -920,7 +913,7 @@ fn solve_scurve_batched_gpu_shared_base(
                 peak,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let peak_s = t_pk.elapsed().as_secs_f64();
 
     let csv = format!(
@@ -941,7 +934,7 @@ fn solve_scurve_batched_gpu_shared_base(
         b2_tm.coarse_s,
         b2_tm.fine_s
     );
-    let _ = fs::write(out_dir.join("scurve_stage_timings.csv"), csv);
+    fs::write(out_dir.join("scurve_stage_timings.csv"), csv)?;
     println!(
         "[m8c_bench] S-curve stages: base_asm={base_asm_s:.3}s \
          b1_4anchor={b1_wall_s:.3}s (tables={:.3} setup={:.3} init={:.3} coarse={:.3} fine={:.3}) \
@@ -977,7 +970,7 @@ fn run_scurve_shared_base_cuda(
     jobs: &[PointJob<'_>],
     backend: &mut ComputeBackend,
     lanes: usize,
-) -> Result<TwoPasses, String> {
+) -> CliResult<TwoPasses> {
     let n = insertions.len();
     let warm =
         n > 1 && std::env::var("ATOME_SCURVE_COLD").map_or(true, |v| v.trim() != "1");
@@ -995,7 +988,7 @@ fn run_scurve_shared_base_cuda(
     )?;
     let independent_s = t_ind.elapsed().as_secs_f64();
     let ComputeBackend::Cuda(ctx) = backend else {
-        return Err("CUDA backend expected".to_owned());
+        return Err(CliError::Runtime("CUDA backend expected".to_owned()));
     };
     ctx.sp3_cache.clear();
     let force_two_batch =
@@ -1056,9 +1049,8 @@ fn run_scurve_stage(
     n_points: usize,
     backend: &mut ComputeBackend,
     lanes: usize,
-) -> Result<ScurveResult, String> {
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+) -> CliResult<ScurveResult> {
+    fs::create_dir_all(out_dir)?;
     let n = n_points.max(2);
     let ones = vec![1.0_f64; problem.n_params()];
     let insertions: Vec<f64> = (0..n)
@@ -1140,7 +1132,7 @@ fn run_scurve_stage(
 }
 
 /// Writes `scurve.csv`, `scurve_summary.csv`, and `scurve.svg` into `out_dir`.
-fn write_scurve_outputs(out_dir: &Path, res: &ScurveResult) -> Result<(), String> {
+fn write_scurve_outputs(out_dir: &Path, res: &ScurveResult) -> CliResult<()> {
     let k_out = res.points.first().map_or(1.0, |p| p.k_batched);
     let mut csv = String::from(
         "insertion,k_independent,k_batched,dk,rho_pcm,inserted_worth_pcm,peaking,cycles_independent,cycles_batched\n",
@@ -1160,8 +1152,7 @@ fn write_scurve_outputs(out_dir: &Path, res: &ScurveResult) -> Result<(), String
             p.cycles_batched
         );
     }
-    fs::write(out_dir.join("scurve.csv"), csv)
-        .map_err(|e| format!("write scurve.csv: {e}"))?;
+    fs::write(out_dir.join("scurve.csv"), csv)?;
     let summary = format!(
         "mesh,cells,groups,points,lanes,batches,independent_s,batched_s,speedup,max_dk,max_dflux,worth_pcm,lanes_vram_gib\n{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3e},{:.3e},{:.2},{:.2}\n",
         res.mesh_label,
@@ -1178,8 +1169,7 @@ fn write_scurve_outputs(out_dir: &Path, res: &ScurveResult) -> Result<(), String
         res.worth_pcm,
         res.lanes_vram_gib
     );
-    fs::write(out_dir.join("scurve_summary.csv"), summary)
-        .map_err(|e| format!("write scurve_summary.csv: {e}"))?;
+    fs::write(out_dir.join("scurve_summary.csv"), summary)?;
     let pts: Vec<(f64, f64)> = res
         .points
         .iter()
@@ -1310,11 +1300,10 @@ impl BepuSummary {
 pub(crate) fn run_bepu_bench_with_backend(
     opts: &BepuOpts,
     backend: &mut ComputeBackend,
-) -> Result<BepuSummary, String> {
+) -> CliResult<BepuSummary> {
     let t0 = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(&opts.out_dir)
-        .map_err(|e| format!("create {}: {e}", opts.out_dir.display()))?;
+    fs::create_dir_all(&opts.out_dir)?;
     let mut summary = BepuSummary::default();
     if opts.runs("scurve") {
         let t = Instant::now();
@@ -1383,7 +1372,7 @@ pub(crate) fn run_bepu_bench_with_backend(
 
 /// Writes `m8c_summary.csv` (merging with existing stages if present): one row per stage in
 /// canonical order (`scurve`, `steady`, `transient_crw`, `transient_ulof`).
-fn write_m8c_summary(out_dir: &Path, s: &BepuSummary) -> Result<(), String> {
+fn write_m8c_summary(out_dir: &Path, s: &BepuSummary) -> CliResult<()> {
     use std::collections::BTreeMap;
 
     const HDR: &str =
@@ -1392,8 +1381,7 @@ fn write_m8c_summary(out_dir: &Path, s: &BepuSummary) -> Result<(), String> {
     let path = out_dir.join("m8c_summary.csv");
     let mut by_stage: BTreeMap<String, String> = BTreeMap::new();
     if path.is_file() {
-        let prev = fs::read_to_string(&path)
-            .map_err(|e| format!("read m8c_summary.csv: {e}"))?;
+        let prev = fs::read_to_string(&path)?;
         for line in prev.lines().skip(1) {
             let trimmed = line.trim();
             if trimmed.is_empty() {
@@ -1457,7 +1445,8 @@ fn write_m8c_summary(out_dir: &Path, s: &BepuSummary) -> Result<(), String> {
         csv.push_str(&row);
         csv.push('\n');
     }
-    fs::write(&path, csv).map_err(|e| format!("write m8c_summary.csv: {e}"))
+    fs::write(&path, csv)?;
+    Ok(())
 }
 
 // - cli usage constants section                                                      - //
@@ -1466,15 +1455,17 @@ const M8C_USAGE: &str = "usage: atome-cli bepu-bench <out_dir> [--precision fast
 
 // - cli dispatch section                                                             - //
 /// Returns the argument value following `flag` at index `i`, or an error with [`M8C_USAGE`].
-fn m8c_value<'a>(args: &'a [String], i: usize, flag: &str) -> Result<&'a str, String> {
+fn m8c_value<'a>(args: &'a [String], i: usize, flag: &str) -> CliResult<&'a str> {
     args.get(i + 1)
         .map(String::as_str)
-        .ok_or_else(|| format!("{flag} needs a value\n{M8C_USAGE}"))
+        .ok_or_else(|| CliError::Usage(format!("{flag} needs a value\n{M8C_USAGE}")))
 }
 
 /// Parses command-line options for `atome-cli bepu-bench`.
-fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
-    let out = args.get(2).ok_or_else(|| M8C_USAGE.to_owned())?;
+fn parse_m8c_args(args: &[String]) -> CliResult<BepuOpts> {
+    let out = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(M8C_USAGE.to_owned()))?;
     let mut prec = SimPrecision::standard();
     let mut i = 3;
     let mut rest = Vec::with_capacity(args.len().saturating_sub(3));
@@ -1492,7 +1483,7 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
         let flag = args[j].as_str();
         let parse_usize = |v: &str| {
             v.parse::<usize>()
-                .map_err(|e| format!("{flag} {v}: {e}\n{M8C_USAGE}"))
+                .map_err(|e| CliError::Usage(format!("{flag} {v}: {e}\n{M8C_USAGE}")))
         };
         match flag {
             "--stages" => {
@@ -1513,8 +1504,7 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
             }
             "--seed" => {
                 let v = m8c_value(args, j, flag)?;
-                o.seed = crate::bepu::steady::parse_seed_u64(v)
-                    .map_err(|e| format!("--seed {e}\n{M8C_USAGE}"))?;
+                o.seed = crate::bepu::steady::parse_seed_u64(v)?;
             }
             "--covariance" => {
                 o.covariance = Some(PathBuf::from(m8c_value(args, j, flag)?));
@@ -1524,7 +1514,9 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
             }
             "--backend" => m8c_value(args, j, flag)?.clone_into(&mut o.backend),
             other => {
-                return Err(format!("unknown bepu-bench option '{other}'\n{M8C_USAGE}"));
+                return Err(CliError::Usage(format!(
+                    "unknown bepu-bench option '{other}'\n{M8C_USAGE}"
+                )));
             }
         }
         // Every option above takes one value: skip it.
@@ -1532,7 +1524,7 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
     }
     for s in &o.stages {
         if !matches!(s.as_str(), "scurve" | "steady" | "transient") {
-            return Err(format!("unknown stage '{s}'\n{M8C_USAGE}"));
+            return Err(CliError::Usage(format!("unknown stage '{s}'\n{M8C_USAGE}")));
         }
     }
     Ok(o)
@@ -1540,55 +1532,40 @@ fn parse_m8c_args(args: &[String]) -> Result<BepuOpts, String> {
 
 /// `atome-cli bepu-bench <out_dir> [options]` (see [`M8C_USAGE`]).
 pub(crate) fn dispatch_bepu_bench(args: &[String]) -> ExitCode {
-    let opts = match parse_m8c_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let backend = match opts.backend.as_str() {
-        "cpu" => Ok(ComputeBackend::Cpu),
-        #[cfg(feature = "cuda")]
-        "gpu" => crate::backend::CudaBackendCtx::init(
-            0,
-            &crate::gpu::bench::ptx_cache_dir_from_opt(
-                std::env::var_os("ATOME_PTX_CACHE_DIR").map(PathBuf::from),
-            ),
-        )
-        .map(ComputeBackend::Cuda),
-        other => Err(format!(
-            "backend '{other}' is not available in this build (cpu{})",
-            if cfg!(feature = "cuda") {
-                ", gpu"
-            } else {
-                "; rebuild with --features cuda for gpu"
+    let res: CliResult<()> = (|| {
+        let opts = parse_m8c_args(args)?;
+        let mut backend = match opts.backend.as_str() {
+            "cpu" => ComputeBackend::Cpu,
+            #[cfg(feature = "cuda")]
+            "gpu" => crate::backend::CudaBackendCtx::init(
+                0,
+                &crate::gpu::bench::ptx_cache_dir_from_opt(
+                    std::env::var_os("ATOME_PTX_CACHE_DIR").map(PathBuf::from),
+                ),
+            )
+            .map(ComputeBackend::Cuda)?,
+            other => {
+                return Err(CliError::Usage(format!(
+                    "backend '{other}' is not available in this build (cpu{})",
+                    if cfg!(feature = "cuda") {
+                        ", gpu"
+                    } else {
+                        "; rebuild with --features cuda for gpu"
+                    }
+                )));
             }
-        )),
-    };
-    let mut backend = match backend {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("bepu-bench error: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_bepu_bench_with_backend(&opts, &mut backend) {
-        Ok(s) => {
-            let (scale, metric) = s.suite_metric();
-            println!(
-                "bepu-bench COMPLETE [{} | {}]: {scale} | {metric} | total={:.2}s",
-                opts.backend,
-                opts.prec.tier.as_str(),
-                s.wall_s
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("bepu-bench error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        };
+        let s = run_bepu_bench_with_backend(&opts, &mut backend)?;
+        let (scale, metric) = s.suite_metric();
+        println!(
+            "bepu-bench COMPLETE [{} | {}]: {scale} | {metric} | total={:.2}s",
+            opts.backend,
+            opts.prec.tier.as_str(),
+            s.wall_s
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("bepu-bench", res)
 }
 
 // ------------------------------------------------------------------------------------ //

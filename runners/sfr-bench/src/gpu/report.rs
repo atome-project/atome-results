@@ -22,6 +22,7 @@ use crate::bepu::suite::{BepuOpts, run_bepu_bench_with_backend};
 use crate::demos::transient::{
     run_kgh_bench_with_config, run_transient_demo_with_config,
 };
+use crate::error::{CliError, CliResult};
 use crate::gpu::bench::run_gpu_kernels_bench_with_backend;
 use crate::gpu::oracle::run_dump_oracle;
 use crate::precision::{
@@ -50,7 +51,7 @@ impl ReportGpuPhase {
     // functions
 
     /// Parses a `--phase` token (`all`, `m0-m6`, `m7-m8a`, `m8b`, `m8c`, `m9`).
-    fn parse(s: &str) -> Result<Self, String> {
+    fn parse(s: &str) -> CliResult<Self> {
         match s {
             "all" => Ok(Self::All),
             "m0-m6" => Ok(Self::M0M6),
@@ -58,9 +59,9 @@ impl ReportGpuPhase {
             "m8b" => Ok(Self::M8b),
             "m8c" => Ok(Self::M8c),
             "m9" => Ok(Self::M9),
-            other => Err(format!(
+            other => Err(CliError::Usage(format!(
                 "invalid --phase '{other}' (expected all|m0-m6|m7-m8a|m8b|m8c|m9)"
-            )),
+            ))),
         }
     }
 }
@@ -100,9 +101,9 @@ struct SuiteRow {
 // - functions section                                                                - //
 
 /// Consumes the path argument following `flag` and advances `idx` by two.
-fn next_path(args: &[String], idx: &mut usize, flag: &str) -> Result<PathBuf, String> {
+fn next_path(args: &[String], idx: &mut usize, flag: &str) -> CliResult<PathBuf> {
     let Some(val) = args.get(*idx + 1) else {
-        return Err(format!("{flag} requires a path argument"));
+        return Err(CliError::Usage(format!("{flag} requires a path argument")));
     };
     *idx += 2;
     Ok(PathBuf::from(val))
@@ -110,12 +111,12 @@ fn next_path(args: &[String], idx: &mut usize, flag: &str) -> Result<PathBuf, St
 
 /// Parses command-line flags for `atome-cli report-assets-gpu`, defaulting to `Ultra` precision
 /// with VTK skipped and full 117k-pin Tier 2b TH enabled.
-fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
+fn parse_report_gpu_args(args: &[String]) -> CliResult<ReportGpuOpts> {
     let Some(dir) = args.get(2) else {
-        return Err(
+        return Err(CliError::Usage(
             "usage: atome-cli report-assets-gpu <out_dir> [--precision fast|standard|fine|ultra|extreme] [--phase all|m0-m6|m7-m8a|m8b|m8c|m9] [--bundle <dir>] [--oracle-dir <dir>] [--ptx-cache <dir>] [--device <N>] [--m8c-stages scurve,steady,transient|none] [--m8c-replicas N]"
                 .to_owned(),
-        );
+        ));
     };
     let mut prec = SimPrecision::from_tier(PrecisionTier::Ultra);
     prec.skip_vtk = true;
@@ -139,7 +140,9 @@ fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
         match args[i].as_str() {
             "--phase" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--phase requires all|m0-m6|m7-m8a|m8b|m8c|m9".to_owned());
+                    return Err(CliError::Usage(
+                        "--phase requires all|m0-m6|m7-m8a|m8b|m8c|m9".to_owned(),
+                    ));
                 };
                 opts.phase = ReportGpuPhase::parse(val)?;
                 i += 2;
@@ -153,17 +156,21 @@ fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
             }
             "--device" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--device requires a GPU ordinal".to_owned());
+                    return Err(CliError::Usage(
+                        "--device requires a GPU ordinal".to_owned(),
+                    ));
                 };
                 opts.device = val
                     .parse::<usize>()
-                    .map_err(|_| format!("invalid --device '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --device '{val}'")))?;
                 i += 2;
             }
             "--m8c-stages" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--m8c-stages requires a comma-separated list (or none)"
-                        .to_owned());
+                    return Err(CliError::Usage(
+                        "--m8c-stages requires a comma-separated list (or none)"
+                            .to_owned(),
+                    ));
                 };
                 opts.m8c_stages = Some(
                     val.split(',')
@@ -175,17 +182,23 @@ fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
             }
             "--m8c-replicas" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--m8c-replicas requires a count".to_owned());
+                    return Err(CliError::Usage(
+                        "--m8c-replicas requires a count".to_owned(),
+                    ));
                 };
                 opts.m8c_replicas = Some(
                     val.parse::<usize>()
-                        .map_err(|_| format!("invalid --m8c-replicas '{val}'"))?
+                        .map_err(|_| {
+                            CliError::Usage(format!("invalid --m8c-replicas '{val}'"))
+                        })?
                         .max(2),
                 );
                 i += 2;
             }
             other => {
-                return Err(format!("report-assets-gpu: unknown flag '{other}'"));
+                return Err(CliError::Usage(format!(
+                    "report-assets-gpu: unknown flag '{other}'"
+                )));
             }
         }
     }
@@ -195,7 +208,7 @@ fn parse_report_gpu_args(args: &[String]) -> Result<ReportGpuOpts, String> {
 
 /// Locates a CPU oracle directory containing `manifest.json`, generating it via
 /// `run_dump_oracle` when absent.
-fn ensure_oracle_dir(oracle_opt: Option<&Path>) -> Result<PathBuf, String> {
+fn ensure_oracle_dir(oracle_opt: Option<&Path>) -> CliResult<PathBuf> {
     if let Some(p) = oracle_opt {
         if !p.join("manifest.json").exists() {
             run_dump_oracle(p, false)?;
@@ -256,7 +269,7 @@ fn run_m0_to_m6_stages(
     backend: &mut ComputeBackend,
     tag: &str,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let prec = &opts.prec;
 
     let t = Instant::now();
@@ -264,8 +277,7 @@ fn run_m0_to_m6_stages(
         &out.join("m0_m1"),
         opts.bundle_dir.as_deref(),
         backend,
-    )
-    .map_err(|e| format!("m0_m1: {e}"))?;
+    )?;
     push_stage_row(
         rows,
         backend,
@@ -284,8 +296,7 @@ fn run_m0_to_m6_stages(
     );
 
     let t = Instant::now();
-    run_viz_demo_with_config(&out.join("viz_demo"), prec, backend)
-        .map_err(|e| format!("viz_demo: {e}"))?;
+    run_viz_demo_with_config(&out.join("viz_demo"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -302,8 +313,7 @@ fn run_m0_to_m6_stages(
 
     let t = Instant::now();
     let (k_eig, k_adj, beta_eff, _) =
-        run_solve_eigen_demo_with_config(&out.join("eigen_demo"), prec, backend)
-            .map_err(|e| format!("eigen_demo: {e}"))?;
+        run_solve_eigen_demo_with_config(&out.join("eigen_demo"), prec, backend)?;
     let adj_pcm = (k_adj - k_eig).abs() * 1.0e5;
     let beta_pcm = beta_eff * 1.0e5;
     push_stage_row(
@@ -319,8 +329,7 @@ fn run_m0_to_m6_stages(
 
     let t = Instant::now();
     let (k_boc, k_eoc, br_boc) =
-        run_deplete_demo_with_config(&out.join("deplete_demo"), prec, backend)
-            .map_err(|e| format!("deplete_demo: {e}"))?;
+        run_deplete_demo_with_config(&out.join("deplete_demo"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -345,11 +354,10 @@ fn run_m5_m6_stages(
     backend: &mut ComputeBackend,
     tag: &str,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let t = Instant::now();
     let (k_th, aa_iters, bal_err) =
-        run_th_demo_with_config(&out.join("th_demo"), prec, backend)
-            .map_err(|e| format!("th_demo: {e}"))?;
+        run_th_demo_with_config(&out.join("th_demo"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -371,8 +379,7 @@ fn run_m5_m6_stages(
 
     let t = Instant::now();
     let (peak_err_pct, energy_err_pct, null_pcqm) =
-        run_transient_demo_with_config(&out.join("transient_demo"), prec, backend)
-            .map_err(|e| format!("transient_demo: {e}"))?;
+        run_transient_demo_with_config(&out.join("transient_demo"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -391,8 +398,7 @@ fn run_m5_m6_stages(
 
     let t = Instant::now();
     let (k_kgh, g_kgh, h_kgh) =
-        run_kgh_bench_with_config(&out.join("kgh_bench"), prec, backend)
-            .map_err(|e| format!("kgh_bench: {e}"))?;
+        run_kgh_bench_with_config(&out.join("kgh_bench"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -416,15 +422,14 @@ fn run_m7_to_m8a_stages(
     backend: &mut ComputeBackend,
     tag: &str,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let prec = &opts.prec;
 
     let t = Instant::now();
     let mut spx_opts = SpxBenchOpts::from_precision(prec.clone());
     spx_opts.bundle_dir.clone_from(&opts.bundle_dir);
     let card =
-        run_spx_scorecard_with_backend(&out.join("m7a_scorecard"), &spx_opts, backend)
-            .map_err(|e| format!("m7a_scorecard: {e}"))?;
+        run_spx_scorecard_with_backend(&out.join("m7a_scorecard"), &spx_opts, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -447,8 +452,7 @@ fn run_m7_to_m8a_stages(
     );
 
     let t = Instant::now();
-    let m7b = run_nem_cmfd_bench_with_config(&out.join("m7b_bench"), prec, backend)
-        .map_err(|e| format!("m7b_bench: {e}"))?;
+    let m7b = run_nem_cmfd_bench_with_config(&out.join("m7b_bench"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -467,8 +471,7 @@ fn run_m7_to_m8a_stages(
     );
 
     let t = Instant::now();
-    let m8a = run_subchannel_bench_with_config(&out.join("m8a_bench"), prec, backend)
-        .map_err(|e| format!("m8a_bench: {e}"))?;
+    let m8a = run_subchannel_bench_with_config(&out.join("m8a_bench"), prec, backend)?;
     push_stage_row(
         rows,
         backend,
@@ -495,15 +498,14 @@ fn run_m8b_stage(
     oracle_dir: &Path,
     backend: &mut ComputeBackend,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let m8b = run_gpu_kernels_bench_with_backend(
         out,
         &opts.prec,
         opts.bundle_dir.as_deref(),
         Some(oracle_dir),
         backend,
-    )
-    .map_err(|e| format!("m8b_bench: {e}"))?;
+    )?;
     let m8b_metric = format!(
         "k={:.6} adj={:.2e}pcm bal={:.1e} CRAM={} recon={}",
         m8b.keff_fwd,
@@ -541,12 +543,11 @@ fn run_m9_stage(
     backend: &mut ComputeBackend,
     tag: &str,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let t = Instant::now();
     let mut m9_opts = PinCutoutOpts::from_precision(opts.prec.clone());
     m9_opts.bundle_dir.clone_from(&opts.bundle_dir);
-    let m9 = run_pin_cutout_bench_with_backend(&m9_opts, &out.join("m9_bench"), backend)
-        .map_err(|e| format!("m9_bench: {e}"))?;
+    let m9 = run_pin_cutout_bench_with_backend(&m9_opts, &out.join("m9_bench"), backend)?;
     let total_pins: usize = m9.clusters.iter().map(|c| c.explicit_cutout_pins).sum();
     let k_str = m9.clusters.first().map_or_else(
         || "N/A".to_owned(),
@@ -583,7 +584,7 @@ fn run_m8c_stage(
     backend: &mut ComputeBackend,
     tag: &str,
     rows: &mut Vec<SuiteRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let prec = &opts.prec;
     let t = Instant::now();
     let mut m8c_opts = BepuOpts::new(&out.join("m8c_bench"), prec);
@@ -598,8 +599,7 @@ fn run_m8c_stage(
         return Ok(());
     }
     let stage_id = m8c_stage_label(opts.m8c_stages.as_deref());
-    let m8c = run_bepu_bench_with_backend(&m8c_opts, backend)
-        .map_err(|e| format!("m8c_bench: {e}"))?;
+    let m8c = run_bepu_bench_with_backend(&m8c_opts, backend)?;
     let (m8c_scale, m8c_metric) = m8c.suite_metric();
     let stage_wall_s = if stage_id == "m8c_scurve" {
         m8c.scurve
@@ -662,7 +662,7 @@ fn write_suite_csv(
     path: &Path,
     rows: &[SuiteRow],
     replace_existing: bool,
-) -> Result<(), String> {
+) -> CliResult<()> {
     use std::collections::BTreeMap;
 
     const HDR: &str = "stage,milestone,status,mesh_or_scale,primary_metric,wall_time_s,peak_vram_mib,kernel_mem_bw_gbps,energy_j,backend";
@@ -686,8 +686,7 @@ fn write_suite_csv(
     ];
     let mut by_stage: BTreeMap<String, String> = BTreeMap::new();
     if !replace_existing && path.is_file() {
-        let prev =
-            fs::read_to_string(path).map_err(|e| format!("read m0_m8_suite.csv: {e}"))?;
+        let prev = fs::read_to_string(path)?;
         for line in prev.lines().skip(1) {
             let trimmed = line.trim();
             if let Some((stage, _)) = trimmed.split_once(',')
@@ -700,25 +699,24 @@ fn write_suite_csv(
     for r in rows {
         by_stage.insert(r.stage.to_owned(), format_suite_row(r));
     }
-    let mut f =
-        fs::File::create(path).map_err(|e| format!("create m0_m8_suite.csv: {e}"))?;
-    writeln!(f, "{HDR}").map_err(|e| format!("hdr m0_m8_suite.csv: {e}"))?;
+    let mut f = fs::File::create(path)?;
+    writeln!(f, "{HDR}")?;
     for key in ORDER {
         if let Some(line) = by_stage.remove(key) {
-            writeln!(f, "{line}").map_err(|e| format!("row m0_m8_suite.csv: {e}"))?;
+            writeln!(f, "{line}")?;
         }
     }
     for line in by_stage.into_values() {
-        writeln!(f, "{line}").map_err(|e| format!("row m0_m8_suite.csv: {e}"))?;
+        writeln!(f, "{line}")?;
     }
     Ok(())
 }
 
 /// Executes the requested GPU report phase, appends `preserved_sub_csvs,true` to
 /// `precision_config.csv`, merges `m0_m8_suite.csv`, and prunes non-report artifacts.
-fn run_report_assets_gpu_impl(opts: &ReportGpuOpts) -> Result<(), String> {
+fn run_report_assets_gpu_impl(opts: &ReportGpuOpts) -> CliResult<()> {
     let t_total = Instant::now();
-    fs::create_dir_all(&opts.out_dir).map_err(|e| format!("mkdir out_dir: {e}"))?;
+    fs::create_dir_all(&opts.out_dir)?;
     let ptx_cache = opts
         .ptx_cache_dir
         .clone()
@@ -757,12 +755,8 @@ fn run_report_assets_gpu_impl(opts: &ReportGpuOpts) -> Result<(), String> {
 
     let prec_csv = opts.out_dir.join("precision_config.csv");
     write_precision_config_csv(&prec_csv, &opts.prec)?;
-    let mut prec_file = fs::OpenOptions::new()
-        .append(true)
-        .open(&prec_csv)
-        .map_err(|e| format!("append precision_config.csv: {e}"))?;
-    writeln!(prec_file, "preserved_sub_csvs,true")
-        .map_err(|e| format!("write preserved_sub_csvs: {e}"))?;
+    let mut prec_file = fs::OpenOptions::new().append(true).open(&prec_csv)?;
+    writeln!(prec_file, "preserved_sub_csvs,true")?;
     let replace = matches!(opts.phase, ReportGpuPhase::All | ReportGpuPhase::M0M6);
     write_suite_csv(&opts.out_dir.join("m0_m8_suite.csv"), &rows, replace)?;
     prune_gpu_report_dir(&opts.out_dir)?;
@@ -830,28 +824,28 @@ fn should_keep_gpu_report_rel(rel: &str) -> bool {
 
 /// Recursively removes non-kept files and empty subdirectories under `cur`, returning `true`
 /// if at least one file inside `cur` was retained.
-fn prune_gpu_dir_walk(root: &Path, cur: &Path) -> Result<bool, String> {
+fn prune_gpu_dir_walk(root: &Path, cur: &Path) -> CliResult<bool> {
     let mut keep_any = false;
-    for entry in fs::read_dir(cur).map_err(|e| format!("read {}: {e}", cur.display()))? {
-        let entry = entry.map_err(|e| format!("dir entry: {e}"))?;
+    for entry in fs::read_dir(cur)? {
+        let entry = entry?;
         let p = entry.path();
         if p.is_dir() {
             if prune_gpu_dir_walk(root, &p)? {
                 keep_any = true;
             } else {
-                fs::remove_dir(&p).map_err(|e| format!("rmdir {}: {e}", p.display()))?;
+                fs::remove_dir(&p)?;
             }
             continue;
         }
         let rel = p
             .strip_prefix(root)
-            .map_err(|e| format!("strip prefix {}: {e}", p.display()))?
+            .map_err(|e| CliError::Runtime(format!("strip prefix {}: {e}", p.display())))?
             .to_string_lossy()
             .replace('\\', "/");
         if should_keep_gpu_report_rel(&rel) {
             keep_any = true;
         } else {
-            fs::remove_file(&p).map_err(|e| format!("remove {}: {e}", p.display()))?;
+            fs::remove_file(&p)?;
         }
     }
     Ok(keep_any)
@@ -860,7 +854,7 @@ fn prune_gpu_dir_walk(root: &Path, cur: &Path) -> Result<bool, String> {
 /// Removes duplicate intermediate SVGs, `.vtu`/`.pvd` snapshots, and unreferenced raw time-series
 /// CSVs from a GPU report slot directory while keeping every file referenced by the Superphénix
 /// monograph, hardware benchmark report, visual guide, and BEPU UQ outputs.
-pub(crate) fn prune_gpu_report_dir(out_dir: &Path) -> Result<(), String> {
+pub(crate) fn prune_gpu_report_dir(out_dir: &Path) -> CliResult<()> {
     if !out_dir.exists() {
         return Ok(());
     }
@@ -870,20 +864,11 @@ pub(crate) fn prune_gpu_report_dir(out_dir: &Path) -> Result<(), String> {
 
 /// CLI entry point for `atome-cli report-assets-gpu`.
 pub(crate) fn dispatch_report_assets_gpu(args: &[String]) -> ExitCode {
-    let opts = match parse_report_gpu_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_report_assets_gpu_impl(&opts) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("report-assets-gpu error: {err}");
-            ExitCode::from(1)
-        }
-    }
+    let res = (|| -> CliResult<()> {
+        let opts = parse_report_gpu_args(args)?;
+        run_report_assets_gpu_impl(&opts)
+    })();
+    crate::finish_cli_result("report-assets-gpu", res)
 }
 
 // ------------------------------------------------------------------------------------ //

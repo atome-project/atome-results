@@ -53,15 +53,15 @@ impl OracleKind {
     /// ```
     ///
     /// # Errors
-    /// Returns an error string if `raw` does not match a supported oracle mode.
-    pub fn parse(raw: &str) -> Result<Self, String> {
+    /// Returns [`CliError::Usage`] if `raw` does not match a supported oracle mode.
+    pub fn parse(raw: &str) -> CliResult<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "openmc" => Ok(Self::OpenMc),
             "atome-mc" | "atomemc" => Ok(Self::AtomeMc),
             "dual" | "dual-shadow" => Ok(Self::DualShadow),
-            other => Err(format!(
+            other => Err(CliError::Usage(format!(
                 "invalid --oracle '{other}' (expected openmc | atome-mc | dual)"
-            )),
+            ))),
         }
     }
 
@@ -232,18 +232,18 @@ pub struct DualOracleDashboard {
 /// ```
 ///
 /// # Errors
-/// Returns an error string if `--oracle` is missing its argument or has an invalid value.
+/// Returns [`CliError::Usage`] if `--oracle` is missing its argument or has an invalid value.
 pub fn parse_oracle_flag(
     args: &[String],
     idx: &mut usize,
     out: &mut OracleKind,
-) -> Result<bool, String> {
+) -> CliResult<bool> {
     if args.get(*idx).map(String::as_str) != Some("--oracle") {
         return Ok(false);
     }
     let val = args
         .get(*idx + 1)
-        .ok_or_else(|| "missing value after --oracle".to_owned())?;
+        .ok_or_else(|| CliError::Usage("missing value after --oracle".to_owned()))?;
     *out = OracleKind::parse(val)?;
     *idx += 2;
     Ok(true)
@@ -548,64 +548,49 @@ pub fn run_oracle_dashboard(
 
 /// Dispatches `atome-cli oracle-dashboard <out_dir> [--oracle openmc|atome-mc|dual] [--input <csv>]`.
 pub(crate) fn dispatch_oracle_dashboard(args: &[String]) -> ExitCode {
-    let Some(dir) = args.get(2) else {
-        eprintln!(
-            "usage: atome-cli oracle-dashboard <out_dir> [--oracle openmc|atome-mc|dual] [--input <csv>]"
-        );
-        return ExitCode::from(2);
-    };
-    let mut oracle_mode = OracleKind::DualShadow;
-    let mut input_csv: Option<std::path::PathBuf> = None;
-    let mut i = 3_usize;
-    while i < args.len() {
-        match parse_oracle_flag(args, &mut i, &mut oracle_mode) {
-            Ok(true) => continue,
-            Ok(false) => {}
-            Err(msg) => {
-                eprintln!("usage error: {msg}");
-                return ExitCode::from(2);
+    let res = (|| -> CliResult<()> {
+        let dir = args.get(2).ok_or_else(|| {
+            CliError::Usage(
+                "usage: atome-cli oracle-dashboard <out_dir> [--oracle openmc|atome-mc|dual] [--input <csv>]"
+                    .to_owned(),
+            )
+        })?;
+        let mut oracle_mode = OracleKind::DualShadow;
+        let mut input_csv: Option<std::path::PathBuf> = None;
+        let mut i = 3_usize;
+        while i < args.len() {
+            if parse_oracle_flag(args, &mut i, &mut oracle_mode)? {
+                continue;
+            }
+            if args[i] == "--input" {
+                let p = args.get(i + 1).ok_or_else(|| {
+                    CliError::Usage("missing path after --input".to_owned())
+                })?;
+                input_csv = Some(std::path::PathBuf::from(p));
+                i += 2;
+            } else {
+                return Err(CliError::Usage(format!("unknown flag '{}'", args[i])));
             }
         }
-        if args[i] == "--input" {
-            let Some(p) = args.get(i + 1) else {
-                eprintln!("usage error: missing path after --input");
-                return ExitCode::from(2);
-            };
-            input_csv = Some(std::path::PathBuf::from(p));
-            i += 2;
-        } else {
-            eprintln!("usage error: unknown flag '{}'", args[i]);
-            return ExitCode::from(2);
-        }
-    }
-
-    match run_oracle_dashboard(Path::new(dir), oracle_mode, input_csv.as_deref()) {
-        Ok(dash) => {
-            let promoted = dash
-                .domain_statuses
-                .iter()
-                .filter(|s| s.recommended_for_promotion)
-                .count();
-            println!(
-                "oracle-dashboard ok: mode={} rows={} domains={} promoted={}/{} all_promotable={} -> {dir}",
-                dash.oracle_mode.as_str(),
-                dash.rows.len(),
-                dash.domain_statuses.len(),
-                promoted,
-                dash.domain_statuses.len(),
-                dash.all_domains_promotable,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err @ CliError::Usage(_)) => {
-            eprintln!("{err}");
-            err.exit_code()
-        }
-        Err(err) => {
-            tracing::error!(cmd = "oracle-dashboard", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+        let dash =
+            run_oracle_dashboard(Path::new(dir), oracle_mode, input_csv.as_deref())?;
+        let promoted = dash
+            .domain_statuses
+            .iter()
+            .filter(|s| s.recommended_for_promotion)
+            .count();
+        println!(
+            "oracle-dashboard ok: mode={} rows={} domains={} promoted={}/{} all_promotable={} -> {dir}",
+            dash.oracle_mode.as_str(),
+            dash.rows.len(),
+            dash.domain_statuses.len(),
+            promoted,
+            dash.domain_statuses.len(),
+            dash.all_domains_promotable,
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("oracle-dashboard", res)
 }
 
 // ------------------------------------------------------------------------------------ //

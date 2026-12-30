@@ -20,6 +20,7 @@ use atome_astro::galaxy::ic::{
 use atome_astro::galaxy::integrator::{initialize_accel, simulate_steps};
 use atome_astro::galaxy::render::{GalaxyCamera, render_galaxy_hdr};
 use atome_astro::galaxy::types::{RotationBin, SimParams, SolverKind};
+use atome_study_cli::{StudyError, StudyResult};
 use serde::Deserialize;
 
 // - constants section                                                                - //
@@ -121,10 +122,11 @@ pub fn default_config_path() -> PathBuf {
 /// # Errors
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
-pub fn load_config(path: &Path) -> Result<GalaxyStudyConfig, String> {
+pub fn load_config(path: &Path) -> StudyResult<GalaxyStudyConfig> {
     let raw = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse '{}': {e}", path.display()))
+        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
 }
 
 fn run_scenario(
@@ -132,10 +134,13 @@ fn run_scenario(
     params: &SimParams,
     solver: SolverKind,
     steps: u32,
-) -> Result<ScenarioMetrics, String> {
-    initialize_accel(state, params, solver).map_err(|e| e.to_string())?;
-    let c0 = compute_conservation(state).map_err(|e| e.to_string())?;
-    let cf = simulate_steps(state, params, solver, steps).map_err(|e| e.to_string())?;
+) -> StudyResult<ScenarioMetrics> {
+    initialize_accel(state, params, solver)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let c0 =
+        compute_conservation(state).map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let cf = simulate_steps(state, params, solver, steps)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let rel = (cf.total_energy - c0.total_energy) / c0.total_energy.abs().max(1.0e-30);
     let dpx = cf.momentum[0] - c0.momentum[0];
     let dpy = cf.momentum[1] - c0.momentum[1];
@@ -164,7 +169,7 @@ pub fn run_spiral_with_curve(
     cfg: &GalaxyStudyConfig,
     n_particles: usize,
     steps: u32,
-) -> Result<(ScenarioMetrics, Vec<RotationBin>), String> {
+) -> StudyResult<(ScenarioMetrics, Vec<RotationBin>)> {
     let params = SimParams {
         g_const: 1.0,
         softening: cfg.softening,
@@ -176,7 +181,7 @@ pub fn run_spiral_with_curve(
         n_particles,
         seed: cfg.seed,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let metrics = run_scenario(&mut state, &params, SolverKind::Tree, steps)?;
     let curve = compute_rotation_curve(&state, cfg.r_max_curve, cfg.n_bins_curve);
     Ok((metrics, curve))
@@ -190,7 +195,7 @@ pub fn run_spiral_with_curve(
 /// rendering fails.
 pub fn run_galaxy_verification(
     cfg: &GalaxyStudyConfig,
-) -> Result<GalaxyStudySummary, String> {
+) -> StudyResult<GalaxyStudySummary> {
     let params = SimParams {
         g_const: 1.0,
         softening: cfg.softening,
@@ -199,7 +204,7 @@ pub fn run_galaxy_verification(
     };
 
     let mut parity_state = generate_parity_cluster(cfg.parity_particles, cfg.seed)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let parity = run_scenario(
         &mut parity_state,
         &params,
@@ -207,10 +212,10 @@ pub fn run_galaxy_verification(
         cfg.parity_steps,
     )?;
     if parity.rel_energy_drift.abs() > 1.0e-3 || parity.momentum_drift > 1.0e-11 {
-        return Err(format!(
+        return Err(StudyError::GateFailed(format!(
             "parity cluster conservation failed: dE/E={:.3e} |dP|={:.3e}",
             parity.rel_energy_drift, parity.momentum_drift
-        ));
+        )));
     }
 
     let mut spiral_state = generate_galaxy(&GalaxyIcConfig {
@@ -218,7 +223,7 @@ pub fn run_galaxy_verification(
         n_particles: cfg.n_particles_verify,
         seed: cfg.seed,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let spiral = run_scenario(
         &mut spiral_state,
         &params,
@@ -233,7 +238,7 @@ pub fn run_galaxy_verification(
         n_particles: cfg.n_particles_verify,
         seed: cfg.seed,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let merger = run_scenario(
         &mut merger_state,
         &params,
@@ -247,7 +252,8 @@ pub fn run_galaxy_verification(
         show_background: false,
         ..GalaxyCamera::default()
     };
-    let preview = render_galaxy_hdr(&spiral_state, &cam).map_err(|e| e.to_string())?;
+    let preview = render_galaxy_hdr(&spiral_state, &cam)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
 
     Ok(GalaxyStudySummary {
         study_id: cfg.study_id.clone(),
@@ -266,15 +272,12 @@ pub fn run_galaxy_verification(
 /// Returns an error if any scenario fails to evolve cleanly.
 pub fn run_visual_summary(
     cfg: &GalaxyStudyConfig,
-) -> Result<
-    (
-        ScenarioMetrics,
-        ScenarioMetrics,
-        ScenarioMetrics,
-        Vec<RotationBin>,
-    ),
-    String,
-> {
+) -> StudyResult<(
+    ScenarioMetrics,
+    ScenarioMetrics,
+    ScenarioMetrics,
+    Vec<RotationBin>,
+)> {
     let params = SimParams {
         g_const: 1.0,
         softening: cfg.softening,
@@ -282,7 +285,7 @@ pub fn run_visual_summary(
         theta: cfg.theta,
     };
     let mut parity_state = generate_parity_cluster(cfg.parity_particles, cfg.seed)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let parity = run_scenario(
         &mut parity_state,
         &params,
@@ -296,7 +299,7 @@ pub fn run_visual_summary(
         n_particles: cfg.n_particles_visual,
         seed: cfg.seed,
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| StudyError::Runtime(e.to_string()))?;
     let merger = run_scenario(
         &mut merger_state,
         &params,
@@ -313,7 +316,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_galaxy_study_conserves_energy_and_renders_preview() -> Result<(), String> {
+    fn default_galaxy_study_conserves_energy_and_renders_preview() -> StudyResult<()> {
         let cfg = load_config(&default_config_path())?;
         let s = run_galaxy_verification(&cfg)?;
         assert!(s.parity.rel_energy_drift.abs() < 1.0e-3);

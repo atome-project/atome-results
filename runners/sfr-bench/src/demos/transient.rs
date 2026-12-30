@@ -42,6 +42,7 @@ use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 use atome_viz::vtk::{CellFieldView, PvdSeriesWriter};
 
 use crate::backend::ComputeBackend;
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 use crate::{
     DemoScale, ThScaleSpec, build_th_cell_state, build_th_demo_channels_with_spec,
@@ -280,7 +281,7 @@ fn build_m6_nuclides(scales: TransientScales) -> Vec<NuclideData> {
 /// Builds the nominal synthetic 2-group transient `NuclearDataBundle` and its ordered `ZAI` list.
 pub(crate) fn build_transient_bundle(
     lib_id: &str,
-) -> Result<(NuclearDataBundle, Vec<u32>), String> {
+) -> CliResult<(NuclearDataBundle, Vec<u32>)> {
     build_transient_bundle_scaled(lib_id, TransientScales::NOMINAL)
 }
 
@@ -291,15 +292,15 @@ pub(crate) fn build_transient_bundle(
 pub(crate) fn build_transient_bundle_scaled(
     lib_id: &str,
     scales: TransientScales,
-) -> Result<(NuclearDataBundle, Vec<u32>), String> {
+) -> CliResult<(NuclearDataBundle, Vec<u32>)> {
     let temps = vec![600.0_f64, 1500.0];
     let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
     let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| format!("m6 sqrt_t: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m6 sqrt_t: {e:?}")))?;
     let s0_grid = vec![10.0_f64, 1000.0];
     let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
     let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| format!("m6 ln_s0: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m6 ln_s0: {e:?}")))?;
 
     let rx_names = vec![
         "total".to_string(),
@@ -365,7 +366,7 @@ pub(crate) fn build_transient_bundle_scaled(
         None,
         nuclides,
     )
-    .map_err(|e| format!("m6 bundle: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("m6 bundle: {e:?}")))?;
     Ok((bundle, zais))
 }
 
@@ -491,16 +492,13 @@ pub(crate) fn build_transient_fixture_with_shells(
     n_z: usize,
     pin_shells: (usize, usize),
     th_cfg: ThModelConfig,
-) -> Result<
-    (
-        RzMesh,
-        MultiChannelThModel,
-        CoreBoundaryInputs,
-        Vec<f64>,
-        ThSpatialMapper,
-    ),
-    String,
-> {
+) -> CliResult<(
+    RzMesh,
+    MultiChannelThModel,
+    CoreBoundaryInputs,
+    Vec<f64>,
+    ThSpatialMapper,
+)> {
     build_transient_fixture_scaled(n_r, n_z, pin_shells, th_cfg, None)
 }
 
@@ -515,16 +513,13 @@ pub(crate) fn build_transient_fixture_scaled(
     pin_shells: (usize, usize),
     th_cfg: ThModelConfig,
     scales: Option<atome_th::ClosureScales>,
-) -> Result<
-    (
-        RzMesh,
-        MultiChannelThModel,
-        CoreBoundaryInputs,
-        Vec<f64>,
-        ThSpatialMapper,
-    ),
-    String,
-> {
+) -> CliResult<(
+    RzMesh,
+    MultiChannelThModel,
+    CoreBoundaryInputs,
+    Vec<f64>,
+    ThSpatialMapper,
+)> {
     let r_edges = uniform_edges(88.0, n_r);
     let z_edges = uniform_edges(100.0, n_z);
     let dz_m: Vec<f64> = z_edges.windows(2).map(|w| (w[1] - w[0]) * 1.0e-2).collect();
@@ -574,17 +569,17 @@ pub(crate) fn build_transient_fixture_scaled(
                 1.0,
             )
         }
-        .map_err(|e| format!("transient ch {ir}: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("transient ch {ir}: {e:?}")))?;
         let spec = match scales {
-            Some(s) => spec
-                .with_closure_scales(s)
-                .map_err(|e| format!("transient ch {ir} closures: {e:?}"))?,
+            Some(s) => spec.with_closure_scales(s).map_err(|e| {
+                CliError::Runtime(format!("transient ch {ir} closures: {e:?}"))
+            })?,
             None => spec,
         };
         ch_specs.push(spec);
     }
     let mesh = RzMesh::new(r_edges, z_edges, regions, BoundaryCond::DirichletZero)
-        .map_err(|e| format!("transient RzMesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("transient RzMesh: {e:?}")))?;
     // BEPU replicas (closure multipliers given) compute temperatures past the solidus instead of
     // stopping on the melt alarm; the nominal fixtures keep the alarm.
     let mut th_cfg = th_cfg;
@@ -592,7 +587,7 @@ pub(crate) fn build_transient_fixture_scaled(
         th_cfg.pin_cfg.check_melt = false;
     }
     let th_model = MultiChannelThModel::try_new(ch_specs, Vec::new(), th_cfg)
-        .map_err(|e| format!("transient TH model: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("transient TH model: {e:?}")))?;
     let bc = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(668.15); n_r],
         mdot_core: KgPerS::new(1_400.0),
@@ -608,7 +603,7 @@ pub(crate) fn build_transient_fixture_scaled(
         }
     }
     let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
-        .map_err(|e| format!("transient mapper: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("transient mapper: {e:?}")))?;
     Ok((mesh, th_model, bc, cold_dens, mapper))
 }
 
@@ -617,13 +612,13 @@ pub(crate) fn volume_uniform_th_power(
     mesh: &RzMesh,
     mapper: &ThSpatialMapper,
     p_th_w: f64,
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let vols = mesh.cell_volumes();
     let v_tot: f64 = vols.iter().sum();
     let q_uniform = vec![p_th_w / v_tot.max(1.0e-12); vols.len()];
     mapper
         .neutronics_power_to_th(&q_uniform, vols)
-        .map_err(|e| format!("uniform th power: {e:?}"))
+        .map_err(|e| CliError::Runtime(format!("uniform th power: {e:?}")))
 }
 
 /// Solves the coupled Anderson-Picard steady state (forward, adjoint, and `TH`) using `backend`.
@@ -642,7 +637,7 @@ pub(crate) fn solve_coupled_steady_with_backend(
     p_th_w: f64,
     tol: &EigenTol,
     backend: &mut ComputeBackend,
-) -> Result<(MultiGroupOperator, FluxVec, FluxVec, f64, ThField), String> {
+) -> CliResult<(MultiGroupOperator, FluxVec, FluxVec, f64, ThField)> {
     let precond = backend.precond_for_rz();
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
@@ -655,7 +650,7 @@ pub(crate) fn solve_coupled_steady_with_backend(
     let p_guess = volume_uniform_th_power(mesh, mapper, p_th_w)?;
     let th_init = th_model
         .solve_steady(&p_guess, bc)
-        .map_err(|e| format!("init TH steady: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("init TH steady: {e:?}")))?;
     let t_eff_init: Vec<f64> = th_init.t_eff.iter().map(|v| v.get()).collect();
     let t_na_init: Vec<f64> = th_init.t_na.iter().map(|v| v.get()).collect();
     let aa = AndersonPicardCoupler::new(AndersonPicardConfig {
@@ -692,7 +687,7 @@ pub(crate) fn solve_coupled_steady_with_backend(
             let (keff, flux, _) = backend_cell
                 .borrow_mut()
                 .solve_eigen_rz_op(&op, &neut, &steady_tol, guess)
-                .map_err(atome_th::ThError::NonConverged)?;
+                .map_err(|e| atome_th::ThError::NonConverged(e.to_string()))?;
             let phi = normalize_power(&op, &flux, p_th_w)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
             last_eig = Some((flux, keff));
@@ -706,23 +701,25 @@ pub(crate) fn solve_coupled_steady_with_backend(
             coupler_th = th_next.clone();
             Ok((keff, q_cells, th_next))
         })
-        .map_err(|e| format!("coupled steady: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("coupled steady: {e:?}")))?;
     if !coupled.converged {
-        return Err("coupled steady solver did not converge".to_string());
+        return Err(CliError::Runtime(
+            "coupled steady solver did not converge".to_string(),
+        ));
     }
     let backend_ref = backend_cell.into_inner();
     let xs = xs_prov
         .evaluate_macro_xs(mesh, &coupled.th, cold_dens, &bc.z_cr)
-        .map_err(|e| format!("final xs: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("final xs: {e:?}")))?;
     let op0 =
         MultiGroupOperator::assemble(neut.mode, mesh, &xs, backend_ref.precond_for_rz())
-            .map_err(|e| format!("final op: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("final op: {e:?}")))?;
     let (k_fwd, flux_fwd, _) =
         backend_ref.solve_eigen_rz_op(&op0, &neut, &steady_tol, None)?;
     let (_, adj_flux, _) =
         backend_ref.solve_adjoint_rz_op(&op0, &neut, Some(k_fwd), &steady_tol)?;
-    let phi0 =
-        normalize_power(&op0, &flux_fwd, p_th_w).map_err(|e| format!("norm: {e:?}"))?;
+    let phi0 = normalize_power(&op0, &flux_fwd, p_th_w)
+        .map_err(|e| CliError::Runtime(format!("norm: {e:?}")))?;
     Ok((op0, phi0, adj_flux, k_fwd, coupled.th))
 }
 
@@ -740,7 +737,7 @@ fn solve_coupled_steady(
     xs_prov: &dyn CrossSectionProvider,
     p_th_w: f64,
     tol: &EigenTol,
-) -> Result<(MultiGroupOperator, FluxVec, FluxVec, f64, ThField), String> {
+) -> CliResult<(MultiGroupOperator, FluxVec, FluxVec, f64, ThField)> {
     let mut cpu = ComputeBackend::Cpu;
     solve_coupled_steady_with_backend(
         mesh, th_model, bc, cold_dens, mapper, xs_prov, p_th_w, tol, &mut cpu,
@@ -757,11 +754,11 @@ pub(crate) fn calibrate_b10_for_dollars(
     bundle: &NuclearDataBundle,
     zais: &[u32],
     target_dollars: f64,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol = EigenTol::production();
-    let eval_dollars = |b10_d: f64| -> Result<f64, String> {
+    let eval_dollars = |b10_d: f64| -> CliResult<f64> {
         let xp = TransientXsProv {
             provider: BondarenkoXsProvider::new(bundle),
             mapper: mapper.clone(),
@@ -772,27 +769,27 @@ pub(crate) fn calibrate_b10_for_dollars(
         };
         let xs_in = xp
             .evaluate_macro_xs(mesh, th_ref, cold_dens, &[1.0])
-            .map_err(|e| format!("xs_in: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("xs_in: {e:?}")))?;
         let op_in = neut
             .assemble_system(mesh, &xs_in)
-            .map_err(|e| format!("op_in: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("op_in: {e:?}")))?;
         let fwd_in = neut
             .solve_eigenvalue(&op_in, &tol)
-            .map_err(|e| format!("fwd_in: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("fwd_in: {e:?}")))?;
         let adj_in = neut
             .solve_adjoint(&op_in, Some(fwd_in.keff), &tol)
-            .map_err(|e| format!("adj_in: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("adj_in: {e:?}")))?;
         let kin = compute_kinetics_params(&op_in, &fwd_in.flux, &adj_in.flux)
-            .map_err(|e| format!("kinetics: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("kinetics: {e:?}")))?;
         let xs_out = xp
             .evaluate_macro_xs(mesh, th_ref, cold_dens, &[0.0])
-            .map_err(|e| format!("xs_out: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("xs_out: {e:?}")))?;
         let op_out = neut
             .assemble_system(mesh, &xs_out)
-            .map_err(|e| format!("op_out: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("op_out: {e:?}")))?;
         let fwd_out = neut
             .solve_eigenvalue(&op_out, &tol)
-            .map_err(|e| format!("fwd_out: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("fwd_out: {e:?}")))?;
         let rho = 1.0 - fwd_in.keff / fwd_out.keff;
         Ok(rho / kin.beta_eff)
     };
@@ -852,7 +849,7 @@ fn run_null_transient_gate(
     pin_shells: (usize, usize),
     bundle: &NuclearDataBundle,
     zais: &[u32],
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let (mut mesh, th_model, mut bc, cold_dens, mapper) =
         build_transient_fixture_with_shells(
             n_r,
@@ -892,7 +889,7 @@ fn run_null_transient_gate(
         cold_dens,
         true,
     )
-    .map_err(|e| format!("null from_steady: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("null from_steady: {e:?}")))?;
     let mut cfg = TransientConfig::verification();
     cfg.cell_to_th_node = Some(rz_cell_to_th_map(n_r, n_z));
     let solver = FvmTransientSolver::new(cfg);
@@ -903,17 +900,17 @@ fn run_null_transient_gate(
     let mut s_p = state0.clone();
     let mut s_b = state0;
     let (res_p, res_b) = rayon::join(
-        || -> Result<f64, String> {
+        || -> CliResult<f64> {
             let mut max_p = 0.0_f64;
             for _ in 0..100 {
                 solver
                     .step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut s_p, 0.05)
-                    .map_err(|e| format!("null pcqm: {e:?}"))?;
+                    .map_err(|e| CliError::Runtime(format!("null pcqm: {e:?}")))?;
                 max_p = max_p.max((s_p.p_amp - 1.0).abs());
             }
             Ok(max_p)
         },
-        || -> Result<f64, String> {
+        || -> CliResult<f64> {
             let mut max_b = 0.0_f64;
             for _ in 0..100 {
                 solver
@@ -927,7 +924,7 @@ fn run_null_transient_gate(
                         0.05,
                         2,
                     )
-                    .map_err(|e| format!("null bdf2: {e:?}"))?;
+                    .map_err(|e| CliError::Runtime(format!("null bdf2: {e:?}")))?;
                 max_b = max_b.max((s_b.power_w / s_b.power_w_0 - 1.0).abs());
             }
             Ok(max_b)
@@ -935,9 +932,9 @@ fn run_null_transient_gate(
     );
     let (max_p, max_b) = (res_p?, res_b?);
     if max_p >= 1.0e-10 || max_b >= 1.0e-10 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "null transient drift exceeded 1e-10 (pcqm={max_p:.3e}, bdf2={max_b:.3e})"
-        ));
+        )));
     }
     Ok((max_p, max_b))
 }
@@ -977,18 +974,18 @@ fn export_rz_vtu_snap(
     xs_prov: &dyn CrossSectionProvider,
     st: &TransientState,
     z_cr: &[f64],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let xs = xs_prov
         .evaluate_macro_xs(mesh, &st.th_field, &st.n_dens, z_cr)
-        .map_err(|e| format!("snap xs: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("snap xs: {e:?}")))?;
     let op = neut
         .assemble_system(mesh, &xs)
-        .map_err(|e| format!("snap op: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("snap op: {e:?}")))?;
     let (q_p, _) = op
         .cell_prompt_and_decay_power(&st.flux.0)
-        .map_err(|e| format!("snap power: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("snap power: {e:?}")))?;
     let q_tot_w_cm3: Vec<f64> = q_p
         .iter()
         .zip(st.decay_power_src.iter())
@@ -997,7 +994,7 @@ fn export_rz_vtu_snap(
         .collect();
     let (t_eff_rz, t_na_rz, _) = mapper
         .th_to_neutronics_cells(&st.th_field)
-        .map_err(|e| format!("snap map: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("snap map: {e:?}")))?;
     write_vtk_mesh(
         pvd,
         st.t_s,
@@ -1044,9 +1041,9 @@ fn run_bdf2_ejection_leg(
     t_ramp: f64,
     t_end: f64,
     bdf_steps: usize,
-) -> Result<Bdf2LegResult, String> {
+) -> CliResult<Bdf2LegResult> {
     let mut bdf_writer = TelemetryWriter::create(out_dir.join("timeseries_bdf2.csv"))
-        .map_err(|e| format!("bdf2 csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("bdf2 csv: {e}")))?;
     let mut st_b = state0.clone();
     let mut bc_b = bc_init.clone();
     let dt_b = t_end / usize_to_f64(bdf_steps);
@@ -1055,19 +1052,19 @@ fn run_bdf2_ejection_leg(
     bdf2_pts.push((0.0, 1.0));
     bdf_writer
         .write_row(&telemetry_row_from_state(&st_b, bc_b.z_cr[0]))
-        .map_err(|e| format!("bdf2 row0: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("bdf2 row0: {e}")))?;
     for _ in 0..bdf_steps {
         bc_b.z_cr[0] = (1.0 - (st_b.t_s + dt_b) / t_ramp).clamp(0.0, 1.0);
         let p_prev = st_b.power_w;
         solver
             .step_direct_bdf(neut, mesh, xs_prov, th_model, &bc_b, &mut st_b, dt_b, 2)
-            .map_err(|e| format!("ejection bdf2: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("ejection bdf2: {e:?}")))?;
         peak_b = peak_b.max(st_b.power_w);
         energy_b += f64::midpoint(p_prev, st_b.power_w) * dt_b;
         let row = telemetry_row_from_state(&st_b, bc_b.z_cr[0]);
         bdf_writer
             .write_row(&row)
-            .map_err(|e| format!("bdf2 row: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("bdf2 row: {e}")))?;
         bdf2_pts.push((st_b.t_s * 1.0e3, row.power_rel));
     }
     Ok((peak_b, energy_b, bdf2_pts))
@@ -1090,7 +1087,7 @@ fn run_rod_ejection_comparison(
     bdf_steps: usize,
     fast: bool,
     skip_vtk: bool,
-) -> Result<TransientRunCurves, String> {
+) -> CliResult<TransientRunCurves> {
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let mut cfg = TransientConfig::production();
@@ -1128,15 +1125,15 @@ fn run_rod_ejection_comparison(
                 bdf_steps,
             )
         },
-        || -> Result<TransientRunCurves, String> {
+        || -> CliResult<TransientRunCurves> {
             let mut pcqm_writer = TelemetryWriter::create(out_dir.join("timeseries.csv"))
-                .map_err(|e| format!("pcqm csv: {e}"))?;
+                .map_err(|e| CliError::Runtime(format!("pcqm csv: {e}")))?;
             let mut pvd = if skip_vtk {
                 None
             } else {
                 Some(
                     PvdSeriesWriter::new(out_dir.join("rz"), "transient")
-                        .map_err(|e| format!("pvd: {e}"))?,
+                        .map_err(|e| CliError::Runtime(format!("pvd: {e}")))?,
                 )
             };
             // Geometry is static here (`cfg.expansion` is `None`), so export VTK vertices once.
@@ -1147,7 +1144,7 @@ fn run_rod_ejection_comparison(
             let row0 = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
             pcqm_writer
                 .write_row(&row0)
-                .map_err(|e| format!("pcqm row0: {e}"))?;
+                .map_err(|e| CliError::Runtime(format!("pcqm row0: {e}")))?;
             if let (Some(pvd_w), Some(geom)) = (pvd.as_mut(), static_geom.as_ref()) {
                 export_rz_vtu_snap(
                     pvd_w, mesh, geom, mapper, xs_prov, &st_p, &bc_p.z_cr,
@@ -1183,7 +1180,7 @@ fn run_rod_ejection_comparison(
                 let p_prev = st_p.power_w;
                 let stats = solver
                     .step_pcqm(&neut, mesh, xs_prov, th_model, &bc_p, &mut st_p, dt)
-                    .map_err(|e| format!("ejection pcqm: {e:?}"))?;
+                    .map_err(|e| CliError::Runtime(format!("ejection pcqm: {e:?}")))?;
                 dt_next = stats.dt_next;
                 pcqm_steps += 1;
                 pcqm_rejects += stats.rejections;
@@ -1193,7 +1190,7 @@ fn run_rod_ejection_comparison(
                 let row = telemetry_row_from_state(&st_p, bc_p.z_cr[0]);
                 pcqm_writer
                     .write_row(&row)
-                    .map_err(|e| format!("pcqm row: {e}"))?;
+                    .map_err(|e| CliError::Runtime(format!("pcqm row: {e}")))?;
                 let t_ms = st_p.t_s * 1.0e3;
                 pcqm_pts.push((t_ms, row.power_rel));
                 rho_pts.push((t_ms, row.rho_pcm));
@@ -1256,7 +1253,7 @@ fn run_rod_ejection_comparison(
 fn export_transient_power_charts(
     out_dir: &Path,
     c: &TransientRunCurves,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let (r_pow, r_log) = rayon::join(
         || {
             write_multi_line_chart_styled_svg(
@@ -1278,7 +1275,7 @@ fn export_transient_power_charts(
                 ],
                 &[false, true],
             )
-            .map_err(|e| format!("power_pcqm_vs_bdf2.svg: {e}"))
+            .map_err(|e| CliError::Runtime(format!("power_pcqm_vs_bdf2.svg: {e}")))
         },
         || {
             let pcqm_log_pts: Vec<(f64, f64)> = c
@@ -1310,7 +1307,7 @@ fn export_transient_power_charts(
                 ],
                 &[false, true],
             )
-            .map_err(|e| format!("power_log_pcqm_vs_bdf2.svg: {e}"))
+            .map_err(|e| CliError::Runtime(format!("power_log_pcqm_vs_bdf2.svg: {e}")))
         },
     );
     r_pow?;
@@ -1320,7 +1317,7 @@ fn export_transient_power_charts(
 fn export_transient_rho_temp_charts(
     out_dir: &Path,
     c: &TransientRunCurves,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let t_end_ms = c.rho_pts.last().map_or(12.0, |&(t, _)| t);
     let beta_ref_pts = [(0.0, c.beta_eff_pcm), (t_end_ms, c.beta_eff_pcm)];
     let (r_rho, r_temp) = rayon::join(
@@ -1344,7 +1341,7 @@ fn export_transient_rho_temp_charts(
                 ],
                 &[false, true],
             )
-            .map_err(|e| format!("reactivity_pcm.svg: {e}"))
+            .map_err(|e| CliError::Runtime(format!("reactivity_pcm.svg: {e}")))
         },
         || {
             write_multi_line_chart_styled_svg(
@@ -1371,7 +1368,7 @@ fn export_transient_rho_temp_charts(
                 ],
                 &[false, false, true],
             )
-            .map_err(|e| format!("peak_temps_k.svg: {e}"))
+            .map_err(|e| CliError::Runtime(format!("peak_temps_k.svg: {e}")))
         },
     );
     r_rho?;
@@ -1382,7 +1379,7 @@ fn export_transient_charts(
     out_dir: &Path,
     c: &TransientRunCurves,
     skip_png: bool,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let (r_pow, (r_png, r_rt)) = rayon::join(
         || export_transient_power_charts(out_dir, c),
         || {
@@ -1398,7 +1395,7 @@ fn export_transient_charts(
                             "P(t) / P_{0} [-]",
                             &c.pcqm_pts,
                         )
-                        .map_err(|e| format!("power_pcqm.png: {e}"))
+                        .map_err(|e| CliError::Runtime(format!("power_pcqm.png: {e}")))
                     }
                 },
                 || export_transient_rho_temp_charts(out_dir, c),
@@ -1423,7 +1420,7 @@ fn export_transient_charts_and_summary(
     wall_dur: Duration,
     skip_png: bool,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let peak_rel_err_pct = 100.0 * (c.peak_p_pcqm - c.peak_p_bdf2).abs() / c.peak_p_bdf2;
     let energy_rel_err_pct =
         100.0 * (c.energy_pcqm_j - c.energy_bdf2_j).abs() / c.energy_bdf2_j;
@@ -1437,7 +1434,7 @@ fn export_transient_charts_and_summary(
     export_transient_charts(out_dir, c, skip_png)?;
 
     let mut f = fs::File::create(out_dir.join("transient_summary.csv"))
-        .map_err(|e| format!("create transient_summary.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("create transient_summary.csv: {e}")))?;
     writeln!(
         f,
         "null_max_p_drift_pcqm,null_max_p_drift_bdf2,rod_worth_dollars,peak_power_pcqm_w,peak_power_bdf2_w,peak_power_rel_err_pct,energy_pcqm_mj,energy_bdf2_mj,energy_rel_err_pct,pcqm_steps,pcqm_rejections,bdf2_steps,t_fuel_max_k,t_clad_max_k,t_na_max_k,min_boil_margin_k,wall_time_s,beta_eff_pcm,rho_peak_pcm,rho_end_pcm"
@@ -1468,7 +1465,7 @@ fn export_transient_charts_and_summary(
             rho_end_pcm,
         )
     })
-    .map_err(|e| format!("write transient_summary.csv: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("write transient_summary.csv: {e}")))?;
 
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -1485,9 +1482,10 @@ pub(crate) fn run_transient_demo_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("create transient out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("create transient out_dir: {e}")))?;
     let t0 = Instant::now();
     let fast = prec.tier == PrecisionTier::Fast;
     let (bundle, zais) = build_transient_bundle("DEMO-M6-TRANSIENT")?;
@@ -1501,64 +1499,63 @@ pub(crate) fn run_transient_demo_with_config(
 
     let p_th_w = 4.0e7_f64;
     let bdf_steps = prec.trans_bdf2_steps;
-    let run_ejection =
-        |be: &mut ComputeBackend| -> Result<(f64, TransientRunCurves), String> {
-            let (mut mesh, th_model, bc, cold_dens, mapper) =
-                build_transient_fixture_with_shells(n_r, n_z, pin_shells, th_cfg)?;
-            let p_ref = volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
-            let th_ref = th_model
-                .solve_steady(&p_ref, &bc)
-                .map_err(|e| format!("th_ref steady: {e:?}"))?;
-            let (b10_cal, worth_dollars) = calibrate_b10_for_dollars(
-                &mesh, &mapper, &cold_dens, &th_ref, &bundle, &zais, 1.15,
-            )?;
-            let xp = TransientXsProv {
-                provider: BondarenkoXsProvider::new(&bundle),
-                mapper: mapper.clone(),
-                zais: zais.clone(),
-                n_r,
-                rod_b10_density: b10_cal,
-                rod_stroke_cm: 1.0,
-            };
-            let (op0, phi0, adj0, k0, th0) = solve_coupled_steady_with_backend(
-                &mesh,
-                &th_model,
-                &bc,
-                &cold_dens,
-                &mapper,
-                &xp,
-                p_th_w,
-                &prec.eigen_tol,
-                be,
-            )?;
-            let state0 = TransientState::from_steady(
-                &op0,
-                &mesh,
-                k0,
-                &phi0,
-                &adj0,
-                jeff8_lambdas(),
-                DecayHeatMetadata::ans51_default_23(),
-                IrradiationHistory::Equilibrium,
-                th0,
-                cold_dens,
-                true,
-            )
-            .map_err(|e| format!("ejection from_steady: {e:?}"))?;
-            let curves = run_rod_ejection_comparison(
-                out_dir,
-                &mut mesh,
-                &th_model,
-                bc,
-                &mapper,
-                &xp,
-                state0,
-                bdf_steps,
-                fast,
-                prec.skip_vtk,
-            )?;
-            Ok((worth_dollars, curves))
+    let run_ejection = |be: &mut ComputeBackend| -> CliResult<(f64, TransientRunCurves)> {
+        let (mut mesh, th_model, bc, cold_dens, mapper) =
+            build_transient_fixture_with_shells(n_r, n_z, pin_shells, th_cfg)?;
+        let p_ref = volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
+        let th_ref = th_model
+            .solve_steady(&p_ref, &bc)
+            .map_err(|e| CliError::Runtime(format!("th_ref steady: {e:?}")))?;
+        let (b10_cal, worth_dollars) = calibrate_b10_for_dollars(
+            &mesh, &mapper, &cold_dens, &th_ref, &bundle, &zais, 1.15,
+        )?;
+        let xp = TransientXsProv {
+            provider: BondarenkoXsProvider::new(&bundle),
+            mapper: mapper.clone(),
+            zais: zais.clone(),
+            n_r,
+            rod_b10_density: b10_cal,
+            rod_stroke_cm: 1.0,
         };
+        let (op0, phi0, adj0, k0, th0) = solve_coupled_steady_with_backend(
+            &mesh,
+            &th_model,
+            &bc,
+            &cold_dens,
+            &mapper,
+            &xp,
+            p_th_w,
+            &prec.eigen_tol,
+            be,
+        )?;
+        let state0 = TransientState::from_steady(
+            &op0,
+            &mesh,
+            k0,
+            &phi0,
+            &adj0,
+            jeff8_lambdas(),
+            DecayHeatMetadata::ans51_default_23(),
+            IrradiationHistory::Equilibrium,
+            th0,
+            cold_dens,
+            true,
+        )
+        .map_err(|e| CliError::Runtime(format!("ejection from_steady: {e:?}")))?;
+        let curves = run_rod_ejection_comparison(
+            out_dir,
+            &mut mesh,
+            &th_model,
+            bc,
+            &mapper,
+            &xp,
+            state0,
+            bdf_steps,
+            fast,
+            prec.skip_vtk,
+        )?;
+        Ok((worth_dollars, curves))
+    };
 
     let ((null_pcqm, null_bdf2), (worth_dollars, curves)) = if backend.is_cuda() {
         let null_res = run_null_transient_gate(n_r, n_z, pin_shells, &bundle, &zais)?;
@@ -1586,9 +1583,9 @@ pub(crate) fn run_transient_demo_with_config(
         backend,
     )?;
     if peak_err_pct >= 0.5 || energy_err_pct >= 0.2 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "PCQM vs Direct BDF-2 mismatch: peak={peak_err_pct:.4}%, energy={energy_err_pct:.4}%"
-        ));
+        )));
     }
     Ok((peak_err_pct, energy_err_pct, null_pcqm))
 }
@@ -1596,7 +1593,7 @@ pub(crate) fn run_transient_demo_with_config(
 pub(crate) fn run_transient_demo_with_scale(
     out_dir: &Path,
     fast: bool,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     let mut prec = if fast {
         SimPrecision::fast()
     } else {
@@ -1615,7 +1612,7 @@ pub(crate) fn run_transient_demo_with_scale(
 ///
 /// # Errors
 /// Returns an error if solver convergence, verification tolerances, or file I/O fail.
-pub fn run_transient_demo(out_dir: &Path) -> Result<(f64, f64, f64), String> {
+pub fn run_transient_demo(out_dir: &Path) -> CliResult<(f64, f64, f64)> {
     run_transient_demo_with_scale(out_dir, false)
 }
 
@@ -1707,7 +1704,7 @@ fn pack_kgh_cell_macro_xs(
         temps[c].push(t_na_cells[c]);
     }
     let mut xs = pack_th_cell_macro_xs(ctx.provider, mesh, ctx.zais, &dens, &temps)
-        .map_err(SolverErr::InvalidInput)?;
+        .map_err(|e| SolverErr::InvalidInput(e.to_string()))?;
     xs.delayed_groups = 8;
     Ok(xs)
 }
@@ -1719,7 +1716,7 @@ fn run_kgh_point(
     t_in_k: f64,
     mdot_kg_s: f64,
     p_th_w: f64,
-) -> Result<KghStatePoint, String> {
+) -> CliResult<KghStatePoint> {
     let bc = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(t_in_k); ctx.n_r],
         mdot_core: KgPerS::new(mdot_kg_s),
@@ -1794,7 +1791,7 @@ fn run_kgh_point(
                 let (k, f, _) = b
                     .borrow_mut()
                     .solve_eigen_rz_op(&op, ctx.neut, ctx.tol, guess)
-                    .map_err(atome_th::ThError::NonConverged)?;
+                    .map_err(|e| atome_th::ThError::NonConverged(e.to_string()))?;
                 (k, f)
             } else {
                 let eig = ctx
@@ -1816,9 +1813,11 @@ fn run_kgh_point(
             last_th = Some(th.clone());
             Ok((keff, q_cells, th))
         })
-        .map_err(|e| format!("kgh point steady: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("kgh point steady: {e:?}")))?;
     if !sol.converged {
-        return Err("kgh point failed to converge".to_string());
+        return Err(CliError::Runtime(
+            "kgh point failed to converge".to_string(),
+        ));
     }
     let tot_m: f64 = sol.th.mdot_ch.iter().map(|m| m.get()).sum();
     let t_out_w = (0..ctx.n_r)
@@ -1834,7 +1833,7 @@ fn run_kgh_point(
 }
 
 /// Solves a 3x3 linear system using Gaussian elimination with partial pivoting.
-fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Result<[f64; 3], String> {
+fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> CliResult<[f64; 3]> {
     for col in 0..3 {
         let mut piv_row = col;
         let mut piv_val = a[col][col].abs();
@@ -1845,7 +1844,9 @@ fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Result<[f64; 3], String> 
             }
         }
         if !piv_val.is_finite() || piv_val <= 1.0e-18 {
-            return Err(format!("singular 3x3 KGH matrix at col {col}: {piv_val}"));
+            return Err(CliError::Runtime(format!(
+                "singular 3x3 KGH matrix at col {col}: {piv_val}"
+            )));
         }
         a.swap(col, piv_row);
         b.swap(col, piv_row);
@@ -1879,9 +1880,10 @@ pub(crate) fn run_kgh_bench_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("create kgh out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("create kgh out_dir: {e}")))?;
     let t0 = Instant::now();
     let spec = ThScaleSpec {
         n_ic: prec.th_rings.0,
@@ -1907,9 +1909,9 @@ pub(crate) fn run_kgh_bench_with_config(
     )?;
     let th_model =
         MultiChannelThModel::try_new(ch_specs, Vec::new(), ThModelConfig::verification())
-            .map_err(|e| format!("kgh th_model: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("kgh th_model: {e:?}")))?;
     let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
-        .map_err(|e| format!("kgh mapper: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("kgh mapper: {e:?}")))?;
     let (bundle, zais) = build_transient_bundle("KGH-BENCH-M6")?;
     let provider = BondarenkoXsProvider::new(&bundle);
     let neut = FvmNeutronicsSolver::new(
@@ -1920,7 +1922,7 @@ pub(crate) fn run_kgh_bench_with_config(
         },
     );
     let pattern = MeshSparsityPattern::build(&th_mesh.mesh)
-        .map_err(|e| format!("kgh pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("kgh pattern: {e:?}")))?;
     let exp_params = ThermalExpansionParams::sfr_free_flowering();
     let ctx = KghCtx {
         base_mesh: &th_mesh.mesh,
@@ -1962,11 +1964,11 @@ pub(crate) fn run_kgh_bench_with_config(
         specs
             .par_iter()
             .map(|&(t_in, mdot, p)| run_kgh_point(&ctx, None, t_in, mdot, p))
-            .collect::<Result<_, String>>()?
+            .collect::<CliResult<_>>()?
     };
     let [pt0, pts @ ..]: [KghStatePoint; 4] = solved
         .try_into()
-        .map_err(|_| "kgh: expected four solved states".to_string())?;
+        .map_err(|_| CliError::Runtime("kgh: expected four solved states".to_string()))?;
     let mut mat = [[0.0_f64; 3]; 3];
     let mut rhs = [0.0_f64; 3];
     for i in 0..3 {
@@ -1980,7 +1982,7 @@ pub(crate) fn run_kgh_bench_with_config(
     let dur = t0.elapsed();
 
     let mut f = fs::File::create(out_dir.join("kgh_summary.csv"))
-        .map_err(|e| format!("create kgh_summary.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("create kgh_summary.csv: {e}")))?;
     writeln!(
         f,
         "k_pcm_per_k,g_pcm_per_k,h_pcm_per_pct,spx_ref_k_pcm_per_k,spx_ref_g_pcm_per_k,spx_ref_h_pcm_per_pct,k0_nominal,dt_core_nominal_k,p_nominal_mw,drho_tin_pcm,drho_dt_pcm,drho_p_pcm,wall_time_s"
@@ -2001,7 +2003,7 @@ pub(crate) fn run_kgh_bench_with_config(
             dur.as_secs_f64(),
         )
     })
-    .map_err(|e| format!("write kgh_summary.csv: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("write kgh_summary.csv: {e}")))?;
 
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -2017,7 +2019,7 @@ pub(crate) fn run_kgh_bench_with_config(
 pub(crate) fn run_kgh_bench_with_scale(
     out_dir: &Path,
     scale: DemoScale,
-) -> Result<(f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64)> {
     let mut prec = match scale {
         DemoScale::Fast => SimPrecision::fast(),
         DemoScale::Fine => SimPrecision::standard(),
@@ -2035,6 +2037,6 @@ pub(crate) fn run_kgh_bench_with_scale(
 ///
 /// # Errors
 /// Returns an error if steady coupled convergence, linear solve, or CSV writing fails.
-pub fn run_kgh_bench(out_dir: &Path) -> Result<(f64, f64, f64), String> {
+pub fn run_kgh_bench(out_dir: &Path) -> CliResult<(f64, f64, f64)> {
     run_kgh_bench_with_scale(out_dir, DemoScale::Fine)
 }

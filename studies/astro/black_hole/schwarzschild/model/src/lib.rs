@@ -17,6 +17,7 @@ use atome_astro::ppm::{ToneMapMode, encode_ppm_p6_with_mode, sha256_hex};
 use atome_astro::render::{
     RenderConfig, compare_frames_ulp, render_frame_cpu, render_frame_cuda_emulated,
 };
+use atome_study_cli::{StudyError, StudyResult};
 use serde::Deserialize;
 
 // - constants section                                                                - //
@@ -111,10 +112,11 @@ pub fn default_config_path() -> PathBuf {
 /// # Errors
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
-pub fn load_config(path: &Path) -> Result<SchwarzschildStudyConfig, String> {
+pub fn load_config(path: &Path) -> StudyResult<SchwarzschildStudyConfig> {
     let raw = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse '{}': {e}", path.display()))
+        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
 }
 
 /// Runs the Schwarzschild Woodcock parity and Planck-normalization verification.
@@ -125,11 +127,13 @@ pub fn load_config(path: &Path) -> Result<SchwarzschildStudyConfig, String> {
 /// ULP, or the `6000 K` Planck reference deviates from neutral `[1, 1, 1]`.
 pub fn run_schwarzschild_verification(
     cfg: &SchwarzschildStudyConfig,
-) -> Result<SchwarzschildStudySummary, String> {
+) -> StudyResult<SchwarzschildStudySummary> {
     let ref_rgb = planck_blackbody_rgb(6_000.0);
     for (idx, &ch) in ref_rgb.iter().enumerate() {
         if (ch - 1.0).abs() > 1.0e-6 {
-            return Err(format!("6000 K Planck channel {idx} drifted: {ch}"));
+            return Err(StudyError::GateFailed(format!(
+                "6000 K Planck channel {idx} drifted: {ch}"
+            )));
         }
     }
 
@@ -156,15 +160,17 @@ pub fn run_schwarzschild_verification(
         fov_y_rad: cfg.fov_y_rad,
     };
 
-    let cpu = render_frame_cpu(&render_cfg, &medium).map_err(|e| e.to_string())?;
-    let gpu =
-        render_frame_cuda_emulated(&render_cfg, &medium).map_err(|e| e.to_string())?;
-    let report = compare_frames_ulp(&cpu, &gpu).map_err(|e| e.to_string())?;
+    let cpu = render_frame_cpu(&render_cfg, &medium)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let gpu = render_frame_cuda_emulated(&render_cfg, &medium)
+        .map_err(|e| StudyError::Runtime(e.to_string()))?;
+    let report =
+        compare_frames_ulp(&cpu, &gpu).map_err(|e| StudyError::Runtime(e.to_string()))?;
     if report.max_ulp_diff != 0 || report.mismatched_channels != 0 {
-        return Err(format!(
+        return Err(StudyError::GateFailed(format!(
             "parity violation: max_ulp={} mismatched={}",
             report.max_ulp_diff, report.mismatched_channels
-        ));
+        )));
     }
 
     let ppm = encode_ppm_p6_with_mode(&cpu, 0.0, ToneMapMode::LuptonAsinh);
@@ -188,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_schwarzschild_config_passes_zero_ulp_parity() -> Result<(), String> {
+    fn default_schwarzschild_config_passes_zero_ulp_parity() -> StudyResult<()> {
         let cfg = load_config(&default_config_path())?;
         let summary = run_schwarzschild_verification(&cfg)?;
         assert_eq!(summary.max_ulp_diff, 0);

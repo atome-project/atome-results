@@ -42,6 +42,7 @@ use atome_viz::heatmap::{ColorMap, HeatmapSpec, write_polygon_heatmap_svg};
 
 use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::{build_builtin_spx_v15_bundle, build_spx_hex_z_mesh};
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
 // - summary structures section                                                       - //
@@ -138,7 +139,7 @@ struct GroupMat2g {
 // - matrix helpers section                                                           - //
 
 /// Converts a dense row-major `ng × ng` matrix into a `CSR` matrix dropping exact zeros.
-fn dense_to_csr(ng: usize, dense: &[f64]) -> Result<CsrMatrixF64, String> {
+fn dense_to_csr(ng: usize, dense: &[f64]) -> CliResult<CsrMatrixF64> {
     let mut indptr = Vec::with_capacity(ng + 1);
     let mut indices = Vec::new();
     let mut values = Vec::new();
@@ -147,15 +148,18 @@ fn dense_to_csr(ng: usize, dense: &[f64]) -> Result<CsrMatrixF64, String> {
         for c in 0..ng {
             let v = dense[r * ng + c];
             if v != 0.0 {
-                let c_u32 = usize_to_u32(c).map_err(|e| format!("csr col: {e:?}"))?;
+                let c_u32 = usize_to_u32(c)
+                    .map_err(|e| CliError::Runtime(format!("csr col: {e:?}")))?;
                 indices.push(c_u32);
                 values.push(v);
             }
         }
-        let nnz = usize_to_u32(indices.len()).map_err(|e| format!("csr nnz: {e:?}"))?;
+        let nnz = usize_to_u32(indices.len())
+            .map_err(|e| CliError::Runtime(format!("csr nnz: {e:?}")))?;
         indptr.push(nnz);
     }
-    let ng_u32 = usize_to_u32(ng).map_err(|e| format!("csr ng: {e:?}"))?;
+    let ng_u32 =
+        usize_to_u32(ng).map_err(|e| CliError::Runtime(format!("csr ng: {e:?}")))?;
     Ok(CsrMatrixF64 {
         n_rows: ng_u32,
         n_cols: ng_u32,
@@ -170,7 +174,7 @@ fn dense_to_csr(ng: usize, dense: &[f64]) -> Result<CsrMatrixF64, String> {
 fn build_2g_macro_xs(
     cell_mats: &[usize],
     mats: &[GroupMat2g],
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let nc = cell_mats.len();
     let ng = 2_usize;
     let idel = 2_usize;
@@ -199,13 +203,15 @@ fn build_2g_macro_xs(
     let mut cell_to_state = Vec::with_capacity(nc);
     for &mat_id in cell_mats {
         if mat_id >= n_mats {
-            return Err(format!("invalid mat_id {mat_id}"));
+            return Err(CliError::Runtime(format!("invalid mat_id {mat_id}")));
         }
-        cell_to_state
-            .push(usize_to_u32(mat_id).map_err(|e| format!("mat_id overflow: {e:?}"))?);
+        cell_to_state.push(
+            usize_to_u32(mat_id)
+                .map_err(|e| CliError::Runtime(format!("mat_id overflow: {e:?}")))?,
+        );
     }
     MacroXsField::from_state_arrays(cell_to_state, ng, idel, a)
-        .map_err(|e| format!("build_2g_macro_xs: {e}"))
+        .map_err(|e| CliError::Runtime(format!("build_2g_macro_xs: {e}")))
 }
 
 /// Builds a 7-hex heterogeneous axial-blanket/active-core/absorber `HexZMesh` and 2-group `XS`.
@@ -213,10 +219,10 @@ fn build_7hex_heterogeneous_core(
     nz_active: usize,
     nz_blanket: usize,
     sub: HexSubdivision,
-) -> Result<(HexZMesh, MacroXsField), String> {
+) -> CliResult<(HexZMesh, MacroXsField)> {
     let coords = hex_ring_coords(1);
     let base = Hex2dMesh::new(&coords, &[0; 7], 18.0, sub, None, BoundaryCond::Vacuum)
-        .map_err(|e| format!("7hex base: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("7hex base: {e:?}")))?;
 
     let total_nz = nz_active + 2 * nz_blanket;
     let mut z_edges = Vec::with_capacity(total_nz + 1);
@@ -262,7 +268,7 @@ fn build_7hex_heterogeneous_core(
     }
 
     let mesh = HexZMesh::new(base, z_edges, Some(regions_3d), BoundaryCond::Vacuum)
-        .map_err(|e| format!("7hex HexZMesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("7hex HexZMesh: {e:?}")))?;
 
     let mats = [
         GroupMat2g {
@@ -333,7 +339,7 @@ fn solve_conv_point(
     tol_nem: &EigenTol,
     k_refs: (f64, f64, f64),
     backend: &mut ComputeBackend,
-) -> Result<ConvRow, String> {
+) -> CliResult<ConvRow> {
     let (mesh, xs) =
         build_7hex_heterogeneous_core(nz_act, nz_blk, HexSubdivision::Tri(1))?;
     let precond =
@@ -348,7 +354,7 @@ fn solve_conv_point(
     let t_f = Instant::now();
     let op = fvm_local
         .assemble_system(&mesh, &xs)
-        .map_err(|e| format!("conv fvm asm {nz_act}: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("conv fvm asm {nz_act}: {e:?}")))?;
     let (k_fvm, _, _) = backend.solve_eigen_mesh_op(
         &mesh,
         &xs,
@@ -369,7 +375,7 @@ fn solve_conv_point(
     let t_n = Instant::now();
     let k_nem = nem
         .solve_eigenvalue(&mesh, &xs, tol_nem)
-        .map_err(|e| format!("conv nem {nz_act}: {e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("conv nem {nz_act}: {e:?}")))?
         .keff;
     let nem_ms = t_n.elapsed().as_secs_f64() * 1.0e3;
 
@@ -426,7 +432,7 @@ fn run_m7b_convergence(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(Vec<ConvRow>, f64, f64, f64), String> {
+) -> CliResult<(Vec<ConvRow>, f64, f64, f64)> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let tol_fvm = prec.eigen_tol;
     let tol_nem = EigenTol {
@@ -471,7 +477,7 @@ fn run_m7b_convergence(
     );
     let op_ax_ref = fvm_ax_ref
         .assemble_system(&mesh_ax_ref, &xs_ax_ref)
-        .map_err(|e| format!("conv ax ref asm: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("conv ax ref asm: {e:?}")))?;
     let (k_fvm_ax_ref, _, _) = backend.solve_eigen_mesh_op(
         &mesh_ax_ref,
         &xs_ax_ref,
@@ -483,7 +489,7 @@ fn run_m7b_convergence(
     )?;
     let k_nem_ax_ref = nem
         .solve_eigenvalue(&mesh_ax_ref, &xs_ax_ref, &tol_nem)
-        .map_err(|e| format!("conv ax ref nem: {e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("conv ax ref nem: {e:?}")))?
         .keff;
 
     let k_tri3_ref = if has_tri3 {
@@ -503,7 +509,7 @@ fn run_m7b_convergence(
         );
         let op_tri3 = fvm_tri3
             .assemble_system(&mesh_tri3, &xs_tri3)
-            .map_err(|e| format!("conv tri3 asm: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("conv tri3 asm: {e:?}")))?;
         backend
             .solve_eigen_mesh_op(
                 &mesh_tri3,
@@ -553,14 +559,14 @@ fn write_convergence_artifacts(
     rows: &[ConvRow],
     ref_total: usize,
     ref_tri: usize,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut f = fs::File::create(out_dir.join("m7b_convergence.csv"))
-        .map_err(|e| format!("conv csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("conv csv: {e}")))?;
     writeln!(
         f,
         "nz_active,nz_total,n_cells,k_fvm,k_nem,err_fvm_ax_pcm,err_nem_ax_pcm,ax_reduction_x,err_fvm_vs_tri3_pcm,err_nem_vs_tri3_pcm,tri3_reduction_x,fvm_ms,nem_ms"
     )
-    .map_err(|e| format!("conv hdr: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("conv hdr: {e}")))?;
     let mut fvm_ax_pts = Vec::with_capacity(rows.len());
     let mut nem_ax_pts = Vec::with_capacity(rows.len());
     let mut fvm_t3_pts = Vec::with_capacity(rows.len());
@@ -583,7 +589,7 @@ fn write_convergence_artifacts(
             r.fvm_ms,
             r.nem_ms
         )
-        .map_err(|e| format!("conv row: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("conv row: {e}")))?;
         let x = usize_to_f64(r.nz_active);
         fvm_ax_pts.push((x, r.err_fvm_ax_pcm.max(1.0e-3).log10()));
         nem_ax_pts.push((x, r.err_nem_ax_pcm.max(1.0e-3).log10()));
@@ -624,7 +630,7 @@ fn write_convergence_artifacts(
         ],
         &[true, false, true, false],
     )
-    .map_err(|e| format!("conv svg: {e}"))
+    .map_err(|e| CliError::Runtime(format!("conv svg: {e}")))
 }
 
 /// Assigns 3-zone region IDs (`0`: core, `1`: blanket, `2`: reflector) over `coords × n_z` prisms.
@@ -655,7 +661,7 @@ pub(crate) fn build_hexz_core_regions(
 }
 
 /// Builds a 3-region synthetic 2-group [`MacroXsField`] for the `1G`/`2G-odCMFD` benchmark.
-fn build_2g_cmfd_xs(regions: &[usize]) -> Result<MacroXsField, String> {
+fn build_2g_cmfd_xs(regions: &[usize]) -> CliResult<MacroXsField> {
     let mats = [
         GroupMat2g {
             sig_t: [0.185, 0.315],
@@ -697,7 +703,7 @@ pub(crate) type Ecco33RegionData = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, CsrM
 
 /// Synthesizes one 33-group `ECCO-33` generic region (`0`: core, `1`: blanket, `_`: reflector)
 /// with scattering stored as `[dst * 33 + src]`.
-pub(crate) fn build_ecco33_region_data(reg: usize) -> Result<Ecco33RegionData, String> {
+pub(crate) fn build_ecco33_region_data(reg: usize) -> CliResult<Ecco33RegionData> {
     let ng = 33_usize;
     let mut sig_t = vec![0.0_f64; ng];
     let mut sig_a = vec![0.0_f64; ng];
@@ -810,10 +816,7 @@ pub(crate) fn pack_ecco33_from_table(
 
 /// Builds the 33-group downscatter `P0` `CSR` matrix (`[dst * ng + src]`, banded up to 10 groups)
 /// conserving `sig_s_out = sig_t - sig_a` per source group.
-fn build_ecco33_scattering_csr(
-    sig_t: &[f64],
-    sig_a: &[f64],
-) -> Result<CsrMatrixF64, String> {
+fn build_ecco33_scattering_csr(sig_t: &[f64], sig_a: &[f64]) -> CliResult<CsrMatrixF64> {
     let ng = sig_t.len();
     let mut s0_dense = vec![0.0_f64; ng * ng];
     for src in 0..ng {
@@ -842,7 +845,7 @@ fn build_ecco33_scattering_csr(
 pub(crate) fn build_spx_ecco33_region_data(
     reg: usize,
     lut: SfrRegionIndices,
-) -> Result<Ecco33RegionData, String> {
+) -> CliResult<Ecco33RegionData> {
     let ng = 33_usize;
     let mut sig_t = vec![0.0_f64; ng];
     let mut sig_a = vec![0.0_f64; ng];
@@ -908,7 +911,7 @@ pub(crate) fn build_spx_ecco33_region_data(
 pub(crate) fn build_spx_ecco33_xs(
     regions: &[usize],
     lut: SfrRegionIndices,
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let mut table = Vec::with_capacity(10);
     for r in 0..10 {
         table.push(build_spx_ecco33_region_data(r, lut)?);
@@ -917,7 +920,7 @@ pub(crate) fn build_spx_ecco33_xs(
 }
 
 /// Builds the 3-region generic 33-group `ECCO-33` [`MacroXsField`] mapped over `regions`.
-pub(crate) fn build_ecco33_xs(regions: &[usize]) -> Result<MacroXsField, String> {
+pub(crate) fn build_ecco33_xs(regions: &[usize]) -> CliResult<MacroXsField> {
     let table = vec![
         build_ecco33_region_data(0)?,
         build_ecco33_region_data(1)?,
@@ -996,7 +999,7 @@ fn eval_cmfd_case(
     fast_split: usize,
     tol: &EigenTol,
     backend: &mut ComputeBackend,
-) -> Result<Vec<CmfdBenchRow>, String> {
+) -> CliResult<Vec<CmfdBenchRow>> {
     let eigen_cfg = EigenConfig {
         solver: EigenSolverKind::Wielandt,
         precond: PrecondKind::Ic0,
@@ -1005,14 +1008,14 @@ fn eval_cmfd_case(
     let fvm = FvmNeutronicsSolver::new(TransportMode::TransportSp3, eigen_cfg);
     let op = fvm
         .assemble_system(mesh, xs)
-        .map_err(|e| format!("cmfd {case_label} asm: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cmfd {case_label} asm: {e:?}")))?;
 
     // The Wielandt reference runs on the same backend as the CMFD rows (device on CUDA for the
     // full-core case), so the speedup column compares algorithms on one machine.
     let t_w = Instant::now();
     let (w_sol, w_group_sweeps) = backend
         .solve_wielandt_profiled(&op, &fvm, tol)
-        .map_err(|e| format!("cmfd {case_label} wielandt: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("cmfd {case_label} wielandt: {e}")))?;
     let w_ms = t_w.elapsed().as_secs_f64() * 1.0e3;
     let w_sweeps = usize::try_from(w_group_sweeps).unwrap_or(usize::MAX);
 
@@ -1046,9 +1049,9 @@ fn eval_cmfd_case(
         let dk_abs = (c_sol.solution.keff - w_sol.keff).abs();
         let dk_gate = (10.0 * tol.k_tol).max(1.0e-8);
         if dk_abs >= dk_gate {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "{case_label} {solver_label} |Delta k_eff| = {dk_abs:.3e} >= {dk_gate:.1e}"
-            ));
+            )));
         }
         let flux_l2 = scalar_flux_l2_rel_diff(&op, &w_sol.flux.0, &c_sol.solution.flux.0);
         out.push(CmfdBenchRow {
@@ -1071,7 +1074,7 @@ fn eval_cmfd_case(
 
 /// The canonical core map, resolved via `ATOME_CORE_MAP`, the committed JSON from the working
 /// directory or an ancestor, or the builtin map.
-fn load_canonical_spx_map() -> Result<CoreMap, String> {
+fn load_canonical_spx_map() -> CliResult<CoreMap> {
     crate::benchmarks::spx_core::load_spx_core_map().map(|src| src.map)
 }
 
@@ -1079,7 +1082,7 @@ fn load_canonical_spx_map() -> Result<CoreMap, String> {
 fn eval_spx_919_33g_cmfd_case(
     tol: &EigenTol,
     backend: &mut ComputeBackend,
-) -> Result<Vec<CmfdBenchRow>, String> {
+) -> CliResult<Vec<CmfdBenchRow>> {
     let map = load_canonical_spx_map()?;
     let lut = SfrRegionIndices {
         ic_mox: 0,
@@ -1112,7 +1115,7 @@ fn run_m7b_cmfd_bench(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<Vec<CmfdBenchRow>, String> {
+) -> CliResult<Vec<CmfdBenchRow>> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let tol = if fast {
         EigenTol {
@@ -1147,17 +1150,17 @@ fn run_m7b_cmfd_bench(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("2g base: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("2g base: {e:?}")))?;
     if is_sector {
         base_2g
             .apply_sector120_symmetry_bcs(17, 2)
-            .map_err(|e| format!("2g sector bcs: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("2g sector bcs: {e:?}")))?;
     }
     let z_2g: Vec<f64> = (0..=nz_2g)
         .map(|i| 170.0 * usize_to_f64(i) / usize_to_f64(nz_2g))
         .collect();
     let mesh_2g = HexZMesh::new(base_2g, z_2g, Some(reg_2g), BoundaryCond::Vacuum)
-        .map_err(|e| format!("2g hexz: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("2g hexz: {e:?}")))?;
     let xs_2g = build_2g_cmfd_xs(mesh_2g.cell_regions())?;
 
     // Case 2: 33-group ECCO-33 3D Hex-Z
@@ -1175,12 +1178,12 @@ fn run_m7b_cmfd_bench(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("33g base: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("33g base: {e:?}")))?;
     let z_33: Vec<f64> = (0..=nz_33)
         .map(|i| 160.0 * usize_to_f64(i) / usize_to_f64(nz_33))
         .collect();
     let mesh_33 = HexZMesh::new(base_33, z_33, Some(reg_33), BoundaryCond::Vacuum)
-        .map_err(|e| format!("33g hexz: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("33g hexz: {e:?}")))?;
     let xs_33 = build_ecco33_xs(mesh_33.cell_regions())?;
 
     let mut rows = eval_cmfd_case("2G-HexZ", &mesh_2g, &xs_2g, 1, &tol, backend)?;
@@ -1201,17 +1204,14 @@ fn run_m7b_cmfd_bench(
 }
 
 /// Writes `m7b_cmfd_bench.csv` and `m7b_cmfd_speedup.svg` into `out_dir`.
-fn write_cmfd_bench_artifacts(
-    out_dir: &Path,
-    rows: &[CmfdBenchRow],
-) -> Result<(), String> {
+fn write_cmfd_bench_artifacts(out_dir: &Path, rows: &[CmfdBenchRow]) -> CliResult<()> {
     let mut f = fs::File::create(out_dir.join("m7b_cmfd_bench.csv"))
-        .map_err(|e| format!("cmfd csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("cmfd csv: {e}")))?;
     writeln!(
         f,
         "case,n_groups,n_cells,solver,keff,delta_keff_abs,flux_l2_rel_diff,outer_or_cycles,fine_sweeps,sweep_reduction_x,wall_ms,speedup_x"
     )
-    .map_err(|e| format!("cmfd hdr: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("cmfd hdr: {e}")))?;
     for r in rows {
         writeln!(
             f,
@@ -1229,7 +1229,7 @@ fn write_cmfd_bench_artifacts(
             r.wall_ms,
             r.speedup_x
         )
-        .map_err(|e| format!("cmfd row: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("cmfd row: {e}")))?;
     }
     write_cmfd_speedup_svg(&out_dir.join("m7b_cmfd_speedup.svg"), rows)
 }
@@ -1361,7 +1361,7 @@ fn draw_grouped_bar_panel(
 }
 
 /// Writes the dual-panel `m7b_cmfd_speedup.svg` chart comparing sweeps and log10 wall times.
-fn write_cmfd_speedup_svg(path: &Path, rows: &[CmfdBenchRow]) -> Result<(), String> {
+fn write_cmfd_speedup_svg(path: &Path, rows: &[CmfdBenchRow]) -> CliResult<()> {
     let find_val = |case: &str, solver: &str, sweeps: bool| -> f64 {
         rows.iter()
             .find(|r| r.case_label == case && r.solver_label == solver)
@@ -1461,7 +1461,7 @@ fn write_cmfd_speedup_svg(path: &Path, rows: &[CmfdBenchRow]) -> Result<(), Stri
   </g>
 </svg>"##
     );
-    fs::write(path, svg).map_err(|e| format!("cmfd svg: {e}"))
+    fs::write(path, svg).map_err(|e| CliError::Runtime(format!("cmfd svg: {e}")))
 }
 
 /// Packs isothermal (`t_eff`, `t_na`, `rho_na`) Superphénix Bondarenko XS by deduplicating unique
@@ -1474,13 +1474,13 @@ fn pack_iso_spx_xs(
     t_eff: f64,
     t_na: f64,
     rho_na: f64,
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let provider = BondarenkoXsProvider::new(bundle);
     let m = bundle.manifest();
     let (ng, idel) = (m.num_groups, m.delayed_group_count);
     let zais = &m.nuclide_zais;
     let n_na = SodiumFinkLeibowitz::atom_density_b_cm(rho_na)
-        .map_err(|e| format!("na: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na: {e:?}")))?;
 
     let mut reg_map: HashMap<usize, usize> = HashMap::new();
     let mut unique_regs = Vec::new();
@@ -1494,7 +1494,9 @@ fn pack_iso_spx_xs(
         cell_slot.push(slot);
     }
     if !validate_index_map(&cell_slot, cell_regions.len(), unique_regs.len()) {
-        return Err("C15 cell-to-region index map invalid".to_string());
+        return Err(CliError::Runtime(
+            "C15 cell-to-region index map invalid".to_string(),
+        ));
     }
 
     let mut temps = Vec::with_capacity(zais.len());
@@ -1505,7 +1507,7 @@ fn pack_iso_spx_xs(
             _ => t_na,
         });
     }
-    let reg_xs_res: Vec<Result<MacroXsField, String>> = unique_regs
+    let reg_xs_res: Vec<CliResult<MacroXsField>> = unique_regs
         .par_iter()
         .map(|&reg| {
             let dens: Vec<f64> = zais
@@ -1518,7 +1520,7 @@ fn pack_iso_spx_xs(
                 .collect();
             provider
                 .evaluate_cell_macro_xs(reg, zais, &dens, &temps, None)
-                .map_err(|e| format!("eval macro xs: {e:?}"))
+                .map_err(|e| CliError::Runtime(format!("eval macro xs: {e:?}")))
         })
         .collect();
     let mut reg_xs = Vec::with_capacity(unique_regs.len());
@@ -1530,11 +1532,12 @@ fn pack_iso_spx_xs(
     let cell_to_state: Vec<u32> = cell_slot
         .iter()
         .map(|&slot| {
-            usize_to_u32(slot).map_err(|e| format!("state slot overflow: {e:?}"))
+            usize_to_u32(slot)
+                .map_err(|e| CliError::Runtime(format!("state slot overflow: {e:?}")))
         })
         .collect::<Result<_, _>>()?;
     MacroXsField::from_one_cell_fields(cell_to_state, &reg_xs)
-        .map_err(|e| format!("build_spx_bundle_macro_xs: {e}"))
+        .map_err(|e| CliError::Runtime(format!("build_spx_bundle_macro_xs: {e}")))
 }
 
 /// Integrates `FVM` prompt + decay fission power `[W]` per hexagonal assembly normalized to `p_th_w`.
@@ -1544,12 +1547,12 @@ fn assembly_powers_fvm(
     mesh: &HexZMesh,
     n_hex: usize,
     p_th_w: f64,
-) -> Result<Vec<f64>, String> {
-    let phi_n =
-        normalize_power(op, phi, p_th_w).map_err(|e| format!("fvm norm: {e:?}"))?;
+) -> CliResult<Vec<f64>> {
+    let phi_n = normalize_power(op, phi, p_th_w)
+        .map_err(|e| CliError::Runtime(format!("fvm norm: {e:?}")))?;
     let (qp, qd) = op
         .cell_prompt_and_decay_power(&phi_n.0)
-        .map_err(|e| format!("fvm power: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("fvm power: {e:?}")))?;
     let cph = mesh.base_2d().cells_per_hex();
     let nz = mesh.nz();
     let vols = mesh.cell_volumes();
@@ -1557,8 +1560,10 @@ fn assembly_powers_fvm(
     for iz in 0..nz {
         for (sa, sa_pow) in sa_w.iter_mut().enumerate() {
             for sub in 0..cph {
-                let cell = prism_cell_index(iz, sa, sub, n_hex, cph)
-                    .ok_or_else(|| "prism cell overflow".to_string())?;
+                let cell =
+                    prism_cell_index(iz, sa, sub, n_hex, cph).ok_or_else(|| {
+                        CliError::Runtime("prism cell overflow".to_string())
+                    })?;
                 *sa_pow += (qp[cell] + qd[cell]) * vols[cell];
             }
         }
@@ -1574,7 +1579,7 @@ fn assembly_powers_nem(
     mesh: &HexZMesh,
     n_hex: usize,
     p_th_w: f64,
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let cph = mesh.base_2d().cells_per_hex();
     let nz = mesh.nz();
     let vols = mesh.cell_volumes();
@@ -1584,8 +1589,10 @@ fn assembly_powers_nem(
     for iz in 0..nz {
         for (sa, sa_pow) in raw_sa.iter_mut().enumerate() {
             for sub in 0..cph {
-                let cell = prism_cell_index(iz, sa, sub, n_hex, cph)
-                    .ok_or_else(|| "prism cell overflow".to_string())?;
+                let cell =
+                    prism_cell_index(iz, sa, sub, n_hex, cph).ok_or_else(|| {
+                        CliError::Runtime("prism cell overflow".to_string())
+                    })?;
                 let mut q_cell = 0.0_f64;
                 for g in 0..ng {
                     let idx = cell * ng + g;
@@ -1599,7 +1606,9 @@ fn assembly_powers_nem(
         }
     }
     if total_raw <= 0.0 || !total_raw.is_finite() {
-        return Err("invalid nodal fission power normalization".to_string());
+        return Err(CliError::Runtime(
+            "invalid nodal fission power normalization".to_string(),
+        ));
     }
     let scale = p_th_w / total_raw;
     for v in &mut raw_sa {
@@ -1652,13 +1661,13 @@ type SpxCoreContext = (
 
 /// Builds the builtin Superphénix `v1.5` bundle, `Hex1` mesh (120° sector in `fast`), and baseline
 /// Conf-1 region array at `720 K` sodium density `[kg/m^3]`.
-fn prepare_spx_core(fast: bool) -> Result<SpxCoreContext, String> {
+fn prepare_spx_core(fast: bool) -> CliResult<SpxCoreContext> {
     let bundle = build_builtin_spx_v15_bundle()?;
     let mut map = load_canonical_spx_map()?;
     if fast {
         map = map
             .to_sector_120()
-            .map_err(|e| format!("sector120 map: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("sector120 map: {e:?}")))?;
     }
     let lut = crate::benchmarks::spx_core::resolve_spx_region_indices(&bundle)?;
     let ng = bundle.manifest().num_groups;
@@ -1677,7 +1686,7 @@ fn prepare_spx_core(fast: bool) -> Result<SpxCoreContext, String> {
     )?;
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(720.0), Pascal::new(2.0e5))
-        .map_err(|e| format!("na rho: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na rho: {e:?}")))?;
     Ok((bundle, map, lut, mesh, ax_kinds, regs_conf1, rho_na))
 }
 
@@ -1707,7 +1716,7 @@ fn solve_spx_fvm_and_cmfd(
     xs_conf2: &MacroXsField,
     tol: &EigenTol,
     backend: &mut ComputeBackend,
-) -> Result<SpxFvmCmfdOut, String> {
+) -> CliResult<SpxFvmCmfdOut> {
     let eigen_cfg = EigenConfig {
         precond: backend
             .precond_for_3d(mesh.num_cells().saturating_mul(xs_conf1.n_groups * 2)),
@@ -1715,7 +1724,7 @@ fn solve_spx_fvm_and_cmfd(
     };
     let fvm = FvmNeutronicsSolver::new(TransportMode::TransportSp3, eigen_cfg);
     let pattern = MeshSparsityPattern::build(mesh)
-        .map_err(|e| format!("spx fvm pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("spx fvm pattern: {e:?}")))?;
     let t_fvm = Instant::now();
     let op_c1 = MultiGroupOperator::assemble_with_pattern(
         fvm.mode,
@@ -1724,7 +1733,7 @@ fn solve_spx_fvm_and_cmfd(
         fvm.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("spx fvm asm1: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("spx fvm asm1: {e:?}")))?;
     let (k_fvm_c1, phi_fvm_c1, _) =
         backend.solve_eigen_mesh_op(mesh, xs_conf1, &op_c1, &fvm, tol, None, 1)?;
     let op_c2 = MultiGroupOperator::assemble_with_pattern(
@@ -1734,7 +1743,7 @@ fn solve_spx_fvm_and_cmfd(
         fvm.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("spx fvm asm2: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("spx fvm asm2: {e:?}")))?;
     let (k_fvm_c2, phi_fvm_c2, _) = backend.solve_eigen_mesh_op(
         mesh,
         xs_conf2,
@@ -1756,7 +1765,7 @@ fn solve_spx_fvm_and_cmfd(
     let fvm_ms = t_fvm.elapsed().as_secs_f64() * 1.0e3;
     let fvm_adj_pcm = (adj_fvm_k - k_fvm_c2).abs() * 1.0e5;
     let kin_fvm = compute_kinetics_params(&op_c2, &phi_fvm_c2, &adj_fvm_flux)
-        .map_err(|e| format!("spx fvm kin: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("spx fvm kin: {e:?}")))?;
 
     let cmfd_cfg = CmfdConfig {
         group_mode: CmfdGroupMode::OneGroup,
@@ -1798,7 +1807,7 @@ fn normalized_fueled_sa_density(
     map: &CoreMap,
     mesh: &HexZMesh,
     sa_w: &[f64],
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let n_hex = map.assemblies.len();
     let cph = mesh.base_2d().cells_per_hex();
     let vols = mesh.cell_volumes();
@@ -1808,7 +1817,7 @@ fn normalized_fueled_sa_density(
         let mut area_vol = 0.0_f64;
         for sub in 0..cph {
             let cell = prism_cell_index(0, sa, sub, n_hex, cph)
-                .ok_or_else(|| "prism cell overflow".to_string())?;
+                .ok_or_else(|| CliError::Runtime("prism cell overflow".to_string()))?;
             area_vol += vols[cell];
         }
         let is_fueled = matches!(
@@ -1881,7 +1890,7 @@ fn solve_sector_conf1_fvm(
     sub: HexSubdivision,
     nz_segs: (usize, usize, usize, usize, usize),
     backend: &mut ComputeBackend,
-) -> Result<(usize, f64, Vec<f64>, f64), String> {
+) -> CliResult<(usize, f64, Vec<f64>, f64)> {
     let ng = ctx.bundle.manifest().num_groups;
     let (mesh, _, regs) =
         build_spx_hex_z_mesh(ctx.sec_map, sub, nz_segs, ng, ctx.lut, (0.0, 0.0, 0.0))?;
@@ -1898,7 +1907,7 @@ fn solve_sector_conf1_fvm(
     let t0 = Instant::now();
     let op = fvm
         .assemble_system(&mesh, &xs)
-        .map_err(|e| format!("sector fvm asm {sub:?}: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("sector fvm asm {sub:?}: {e:?}")))?;
     // The fine-mesh FVM oracles converge the same SP3 eigenpair with 1G odCMFD on one coarse node
     // per hexagon and axial layer (`C27` block aggregation; `Hex1` keeps one node per cell).
     let cmfd_cfg = CmfdConfig {
@@ -1924,7 +1933,7 @@ fn solve_sector_conf1_nem_mode(
     xs: &MacroXsField,
     (sub, axis_mode): (HexSubdivision, NodalAxisMode),
     backend: &mut ComputeBackend,
-) -> Result<(f64, Vec<f64>, f64), String> {
+) -> CliResult<(f64, Vec<f64>, f64)> {
     let nem = TrigonalNemSolver::new(TrigonalNemConfig {
         mode: TransportMode::TransportSp3,
         tl_order: TransverseLeakageOrder::Quadratic,
@@ -1936,7 +1945,9 @@ fn solve_sector_conf1_nem_mode(
     let t0 = Instant::now();
     let sol = backend
         .solve_nem_eigen(&nem, mesh, xs, ctx.tol, None)
-        .map_err(|e| format!("sector nem {sub:?} {axis_mode:?}: {e}"))?;
+        .map_err(|e| {
+            CliError::Runtime(format!("sector nem {sub:?} {axis_mode:?}: {e}"))
+        })?;
     let ms = t0.elapsed().as_secs_f64() * 1.0e3;
     let p_th_w = if ctx.sec_map.sector_120 { 1.0e9 } else { 3.0e9 };
     let sa_w = assembly_powers_nem(
@@ -1955,7 +1966,7 @@ fn solve_sector_conf1_nem_modes(
     ctx: &SectorOracleCtx<'_>,
     sub: HexSubdivision,
     backend: &mut ComputeBackend,
-) -> Result<[(f64, Vec<f64>, f64); 3], String> {
+) -> CliResult<[(f64, Vec<f64>, f64); 3]> {
     let ng = ctx.bundle.manifest().num_groups;
     let (mesh, _, regs) = build_spx_hex_z_mesh(
         ctx.sec_map,
@@ -2022,11 +2033,11 @@ fn run_spx_sector_oracle(
     tol: &EigenTol,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<SpxSectorOracleResult, String> {
+) -> CliResult<SpxSectorOracleResult> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let sec_map = if fast && !map.sector_120 {
         map.to_sector_120()
-            .map_err(|e| format!("oracle sector120: {e:?}"))?
+            .map_err(|e| CliError::Runtime(format!("oracle sector120: {e:?}")))?
     } else {
         map.clone()
     };
@@ -2057,48 +2068,47 @@ fn run_spx_sector_oracle(
         )?;
         let xs_h1 =
             pack_iso_spx_xs(bundle, lut, &mesh_h1, &regs_h1, 900.0, 720.0, rho_na)?;
-        let solve_fvm_h1 =
-            |be: &mut ComputeBackend| -> Result<(f64, Vec<f64>, f64), String> {
-                let fvm = FvmNeutronicsSolver::new(
-                    TransportMode::TransportSp3,
-                    EigenConfig {
-                        precond: be.precond_for_3d(
-                            mesh_h1.num_cells().saturating_mul(xs_h1.n_groups * 2),
-                        ),
-                        ..EigenConfig::default()
-                    },
-                );
-                let t0 = Instant::now();
-                let op = fvm
-                    .assemble_system(&mesh_h1, &xs_h1)
-                    .map_err(|e| format!("sector fvm asm Hex1: {e:?}"))?;
-                let cmfd_cfg = CmfdConfig {
-                    spatial_block: mesh_h1.base_2d().cells_per_hex(),
-                    ..CmfdConfig::default()
-                };
-                let sol = be
-                    .solve_eigen_cmfd(
-                        &mesh_h1,
-                        &xs_h1,
-                        &op,
-                        &fvm.config,
-                        &cmfd_cfg,
-                        ctx.tol,
-                        None,
-                    )?
-                    .solution;
-                let ms = t0.elapsed().as_secs_f64() * 1.0e3;
-                let p_th_w = if sec_map.sector_120 { 1.0e9 } else { 3.0e9 };
-                let sa_w = assembly_powers_fvm(
-                    &op,
-                    &sol.flux,
-                    &mesh_h1,
-                    sec_map.assemblies.len(),
-                    p_th_w,
-                )?;
-                let pd = normalized_fueled_sa_density(&sec_map, &mesh_h1, &sa_w)?;
-                Ok((sol.keff, pd, ms))
+        let solve_fvm_h1 = |be: &mut ComputeBackend| -> CliResult<(f64, Vec<f64>, f64)> {
+            let fvm = FvmNeutronicsSolver::new(
+                TransportMode::TransportSp3,
+                EigenConfig {
+                    precond: be.precond_for_3d(
+                        mesh_h1.num_cells().saturating_mul(xs_h1.n_groups * 2),
+                    ),
+                    ..EigenConfig::default()
+                },
+            );
+            let t0 = Instant::now();
+            let op = fvm
+                .assemble_system(&mesh_h1, &xs_h1)
+                .map_err(|e| CliError::Runtime(format!("sector fvm asm Hex1: {e:?}")))?;
+            let cmfd_cfg = CmfdConfig {
+                spatial_block: mesh_h1.base_2d().cells_per_hex(),
+                ..CmfdConfig::default()
             };
+            let sol = be
+                .solve_eigen_cmfd(
+                    &mesh_h1,
+                    &xs_h1,
+                    &op,
+                    &fvm.config,
+                    &cmfd_cfg,
+                    ctx.tol,
+                    None,
+                )?
+                .solution;
+            let ms = t0.elapsed().as_secs_f64() * 1.0e3;
+            let p_th_w = if sec_map.sector_120 { 1.0e9 } else { 3.0e9 };
+            let sa_w = assembly_powers_fvm(
+                &op,
+                &sol.flux,
+                &mesh_h1,
+                sec_map.assemblies.len(),
+                p_th_w,
+            )?;
+            let pd = normalized_fueled_sa_density(&sec_map, &mesh_h1, &sa_w)?;
+            Ok((sol.keff, pd, ms))
+        };
         let ((k_h1_fvm, pd_h1_fvm, ms_h1_fvm), nem_h1) = if backend.is_cuda() {
             (
                 solve_fvm_h1(backend)?,
@@ -2205,7 +2215,7 @@ fn write_spx_power_diff_svg(
     mesh: &HexZMesh,
     diff_pct: &[f64],
     zone_ids: &[usize],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let b2 = mesh.base_2d();
     let show_edges = !map.sector_120 && b2.cells_per_hex() == 1;
     write_polygon_heatmap_svg(
@@ -2225,7 +2235,7 @@ fn write_spx_power_diff_svg(
             show_cell_edges: show_edges,
         },
     )
-    .map_err(|e| format!("spx power diff svg: {e}"))
+    .map_err(|e| CliError::Runtime(format!("spx power diff svg: {e}")))
 }
 
 /// Re-validates Superphénix Conf-1/Conf-2 with `FVM`, `1G-CMFD`, and Trigonal-Z `NEM`, runs the
@@ -2238,12 +2248,12 @@ fn run_m7b_spx_revalidation(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<SpxM7bResult, String> {
+) -> CliResult<SpxM7bResult> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let (bundle, map, lut, mesh, ax_kinds, regs_conf1, rho_na) = prepare_spx_core(fast)?;
     let cph = mesh.base_2d().cells_per_hex();
     let regs_conf2 = build_core_regions_3d(&map, &ax_kinds, cph, 0.40, 0.40, 0.0, lut)
-        .map_err(|e| format!("spx conf2 regs: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("spx conf2 regs: {e:?}")))?;
     let xs_conf1 =
         pack_iso_spx_xs(&bundle, lut, &mesh, &regs_conf1, 900.0, 720.0, rho_na)?;
     let xs_conf2 =
@@ -2266,7 +2276,7 @@ fn run_m7b_spx_revalidation(
         let t_nem = Instant::now();
         let sol_nem_c1 = be
             .solve_nem_eigen(&nem, &mesh, &xs_conf1, &tol, None)
-            .map_err(|e| format!("spx nem c1: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("spx nem c1: {e}")))?;
         let sol_nem_c2 = be
             .solve_nem_eigen(
                 &nem,
@@ -2275,11 +2285,11 @@ fn run_m7b_spx_revalidation(
                 &tol,
                 Some((&sol_nem_c1.flux, sol_nem_c1.keff)),
             )
-            .map_err(|e| format!("spx nem c2: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("spx nem c2: {e}")))?;
         let (r_adj, r_fwd) = rayon::join(
             || {
                 nem.solve_adjoint(&sol_nem_c2.nem_operator, Some(sol_nem_c2.keff), &tol)
-                    .map_err(|e| format!("spx nem adj: {e:?}"))
+                    .map_err(|e| CliError::Runtime(format!("spx nem adj: {e:?}")))
             },
             || {
                 nem.solve_frozen_forward(
@@ -2287,31 +2297,31 @@ fn run_m7b_spx_revalidation(
                     Some((&sol_nem_c2.flux, sol_nem_c2.keff)),
                     &tol,
                 )
-                .map_err(|e| format!("spx nem frozen fwd: {e:?}"))
+                .map_err(|e| CliError::Runtime(format!("spx nem frozen fwd: {e:?}")))
             },
         );
         let adj_nem_c2 = r_adj?;
         let fwd_nem_c2 = r_fwd?;
         let k_gate_fwd = (tol.k_tol * 10.0).min(1.0e-7);
         if (fwd_nem_c2.keff - sol_nem_c2.keff).abs() >= k_gate_fwd {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "SPX NEM forward k {:.12} differs from its frozen-operator eigenvalue {:.12} by >= {k_gate_fwd:e}",
                 sol_nem_c2.keff, fwd_nem_c2.keff
-            ));
+            )));
         }
         let nem_ms = t_nem.elapsed().as_secs_f64() * 1.0e3;
         let nem_adj_pcm = (adj_nem_c2.keff - fwd_nem_c2.keff).abs() * 1.0e5;
         if nem_adj_pcm >= 1.0e-6 {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "SPX NEM discrete adjoint mismatch {nem_adj_pcm:.3e} >= 1e-6 pcm"
-            ));
+            )));
         }
         let kin_nem = compute_nodal_kinetics_params(
             &sol_nem_c2.nem_operator,
             &sol_nem_c2.flux,
             &adj_nem_c2.flux,
         )
-        .map_err(|e| format!("spx nem kin: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("spx nem kin: {e:?}")))?;
         Ok((sol_nem_c1, sol_nem_c2, nem_ms, nem_adj_pcm, kin_nem))
     };
 
@@ -2415,15 +2425,15 @@ fn compute_power_diff_map(
 }
 
 /// Writes the wide `m7b_summary.csv` table covering full-core `FVM`/`CMFD`/`NEM` and sector oracles.
-fn write_m7b_summary_csv(out_dir: &Path, r: &SpxM7bResult) -> Result<(), String> {
+fn write_m7b_summary_csv(out_dir: &Path, r: &SpxM7bResult) -> CliResult<()> {
     let mut f = fs::File::create(out_dir.join("m7b_summary.csv"))
-        .map_err(|e| format!("m7b summary csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("m7b summary csv: {e}")))?;
     let o = &r.oracle;
     writeln!(
         f,
         "n_sas,n_cells,nz,k_fvm_conf1,k_fvm_conf2,k_cmfd_conf1,k_cmfd_conf2,k_nem_conf1,k_nem_conf2,fvm_adj_pcm,nem_adj_pcm,cmfd_dk_pcm,beta_eff_fvm_pcm,beta_eff_nem_pcm,fvm_ms,cmfd_ms,nem_ms,max_power_diff_pct,rms_power_diff_pct,sec_n_sas,sec_tri2_cells,sec_tri2_k,sec_tri2_ms,sec_hex1_fvm_k,sec_hex1_fvm_dk_pcm,sec_hex1_fvm_max_pct,sec_hex1_fvm_rms_pct,sec_hex1_fvm_ms,sec_hex1_nem_k,sec_hex1_nem_dk_pcm,sec_hex1_nem_max_pct,sec_hex1_nem_rms_pct,sec_hex1_nem_ms,sec_tri1_fvm_k,sec_tri1_fvm_dk_pcm,sec_tri1_fvm_max_pct,sec_tri1_fvm_rms_pct,sec_tri1_fvm_ms,sec_tri1_nem_k,sec_tri1_nem_dk_pcm,sec_tri1_nem_max_pct,sec_tri1_nem_rms_pct,sec_tri1_nem_ms,sec_hex1_nem_ax_k,sec_hex1_nem_ax_dk_pcm,sec_hex1_nem_ax_max_pct,sec_hex1_nem_ax_rms_pct,sec_hex1_nem_ax_ms,sec_hex1_nem_rad_k,sec_hex1_nem_rad_dk_pcm,sec_hex1_nem_rad_max_pct,sec_hex1_nem_rad_rms_pct,sec_hex1_nem_rad_ms,sec_tri1_nem_ax_k,sec_tri1_nem_ax_dk_pcm,sec_tri1_nem_ax_max_pct,sec_tri1_nem_ax_rms_pct,sec_tri1_nem_ax_ms,sec_tri1_nem_rad_k,sec_tri1_nem_rad_dk_pcm,sec_tri1_nem_rad_max_pct,sec_tri1_nem_rad_rms_pct,sec_tri1_nem_rad_ms,sec_tri1_60l_cells,sec_tri1_60l_k,sec_tri1_60l_dk_vs_tri2_pcm,sec_tri1_60l_max_pct,sec_tri1_60l_rms_pct,sec_tri1_60l_ms,sec_tri1_fvm_dk_60l_pcm,sec_tri1_nem_ax_dk_60l_pcm,sec_tri1_nem_full_dk_60l_pcm"
     )
-    .map_err(|e| format!("m7b summary hdr: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("m7b summary hdr: {e}")))?;
     write!(
         f,
         "{},{},{},{:.8},{:.8},{:.8},{:.8},{:.8},{:.8},{:.3e},{:.3e},{:.3e},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{},{},{:.8},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3}",
@@ -2471,7 +2481,7 @@ fn write_m7b_summary_csv(out_dir: &Path, r: &SpxM7bResult) -> Result<(), String>
         o.tri1_nem.rms_pct,
         o.tri1_nem.ms,
     )
-    .map_err(|e| format!("m7b summary row1: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("m7b summary row1: {e}")))?;
     writeln!(
         f,
         ",{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{:.8},{:.3},{:.4},{:.4},{:.3},{},{:.8},{:.3},{:.4},{:.4},{:.3},{:.3},{:.3},{:.3}",
@@ -2505,7 +2515,7 @@ fn write_m7b_summary_csv(out_dir: &Path, r: &SpxM7bResult) -> Result<(), String>
         o.tri1_nem_ax_dk_60l_pcm,
         o.tri1_nem_full_dk_60l_pcm,
     )
-    .map_err(|e| format!("m7b summary row2: {e}"))
+    .map_err(|e| CliError::Runtime(format!("m7b summary row2: {e}")))
 }
 
 // - cusping structures section                                                       - //
@@ -2542,12 +2552,12 @@ fn eval_cusping_stair_step(
     pct: usize,
     prev_stair: &mut (FluxVec, f64),
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let cph = ctx.mesh.base_2d().cells_per_hex();
     let ins = usize_to_f64(pct) / 100.0;
     let regs_snap =
         build_core_regions_3d(ctx.map, ctx.ax_kinds, cph, ins, ins, 0.0, ctx.lut)
-            .map_err(|e| format!("cusp snap regs: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("cusp snap regs: {e:?}")))?;
     let xs_snap = pack_iso_spx_xs(
         ctx.bundle, ctx.lut, ctx.mesh, &regs_snap, 900.0, 720.0, ctx.rho_na,
     )?;
@@ -2558,7 +2568,7 @@ fn eval_cusping_stair_step(
         ctx.fvm.config.precond,
         ctx.pattern,
     )
-    .map_err(|e| format!("cusp snap asm {pct}%: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("cusp snap asm {pct}%: {e:?}")))?;
     let (k_snap, flux_snap, _) = backend.solve_eigen_mesh_op(
         ctx.mesh,
         &xs_snap,
@@ -2579,11 +2589,11 @@ fn eval_cusping_smooth_step(
     pct: usize,
     prev_smooth: &mut (FluxVec, f64),
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let cph = ctx.mesh.base_2d().cells_per_hex();
     let ins = usize_to_f64(pct) / 100.0;
     let weights = build_core_rod_weights_3d(ctx.map, ctx.ax_kinds, cph, ins, ins, 0.0)
-        .map_err(|e| format!("cusp rod weights {pct}%: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cusp rod weights {pct}%: {e:?}")))?;
     let xs_smooth = blend_partial_rod_macro_xs(
         ctx.xs_unrod,
         ctx.xs_rodded,
@@ -2591,7 +2601,7 @@ fn eval_cusping_smooth_step(
         Some((ctx.ref_fwd, ctx.ref_adj)),
         Some(ctx.mesh),
     )
-    .map_err(|e| format!("cusp blend {pct}%: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("cusp blend {pct}%: {e:?}")))?;
     let op_smooth = MultiGroupOperator::assemble_with_pattern(
         ctx.fvm.mode,
         ctx.mesh,
@@ -2599,7 +2609,7 @@ fn eval_cusping_smooth_step(
         ctx.fvm.config.precond,
         ctx.pattern,
     )
-    .map_err(|e| format!("cusp smooth asm {pct}%: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("cusp smooth asm {pct}%: {e:?}")))?;
     let (k_smooth, flux_smooth, _) = backend.solve_eigen_mesh_op(
         ctx.mesh,
         &xs_smooth,
@@ -2622,8 +2632,8 @@ fn run_cusping_sweeps(
     ctx: &CuspingStepCtx<'_>,
     steps_pct: &[usize],
     backend: &mut ComputeBackend,
-) -> Result<CuspingSweepPair, String> {
-    let sweep_stair = |be: &mut ComputeBackend| -> Result<Vec<(f64, f64)>, String> {
+) -> CliResult<CuspingSweepPair> {
+    let sweep_stair = |be: &mut ComputeBackend| -> CliResult<Vec<(f64, f64)>> {
         let mut prev = (ctx.ref_fwd.clone(), ctx.k_ref);
         let mut out = Vec::with_capacity(steps_pct.len());
         for &pct in steps_pct {
@@ -2631,7 +2641,7 @@ fn run_cusping_sweeps(
         }
         Ok(out)
     };
-    let sweep_smooth = |be: &mut ComputeBackend| -> Result<Vec<(f64, f64)>, String> {
+    let sweep_smooth = |be: &mut ComputeBackend| -> CliResult<Vec<(f64, f64)>> {
         let mut prev = (ctx.ref_fwd.clone(), ctx.k_ref);
         let mut out = Vec::with_capacity(steps_pct.len());
         for &pct in steps_pct {
@@ -2661,7 +2671,7 @@ fn run_m7b_cusping_scurve(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let bundle = build_builtin_spx_v15_bundle()?;
     let full_map = load_canonical_spx_map()?;
@@ -2669,7 +2679,7 @@ fn run_m7b_cusping_scurve(
     // 21-point fine insertion sweep fast while exercising the full 21-SCP bank geometry.
     let map = full_map
         .to_sector_120()
-        .map_err(|e| format!("cusping sector120: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cusping sector120: {e:?}")))?;
     let lut = crate::benchmarks::spx_core::resolve_spx_region_indices(&bundle)?;
     let ng = bundle.manifest().num_groups;
     let nz_segs = if fast {
@@ -2687,10 +2697,10 @@ fn run_m7b_cusping_scurve(
     )?;
     let cph = mesh.base_2d().cells_per_hex();
     let regs_rodded = build_core_regions_3d(&map, &ax_kinds, cph, 1.0, 1.0, 0.0, lut)
-        .map_err(|e| format!("cusping rodded regs: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cusping rodded regs: {e:?}")))?;
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(720.0), Pascal::new(2.0e5))
-        .map_err(|e| format!("na rho: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("na rho: {e:?}")))?;
     let xs_unrod =
         pack_iso_spx_xs(&bundle, lut, &mesh, &regs_unrod, 900.0, 720.0, rho_na)?;
     let xs_rodded =
@@ -2706,7 +2716,7 @@ fn run_m7b_cusping_scurve(
         },
     );
     let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("cusping pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("cusping pattern: {e:?}")))?;
     let op_unrod = MultiGroupOperator::assemble_with_pattern(
         fvm.mode,
         &mesh,
@@ -2714,7 +2724,7 @@ fn run_m7b_cusping_scurve(
         fvm.config.precond,
         &pattern,
     )
-    .map_err(|e| format!("cusping asm unrod: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("cusping asm unrod: {e:?}")))?;
     let (k_ref, flux_ref, _) =
         backend.solve_eigen_mesh_op(&mesh, &xs_unrod, &op_unrod, &fvm, &tol, None, 1)?;
     let (_, adj_flux, _) = backend.solve_adjoint_mesh_op(
@@ -2781,17 +2791,17 @@ fn write_cusping_artifacts(
     rows: &[(usize, f64, f64, f64, f64, f64)],
     stair_pts: &[(f64, f64)],
     smooth_pts: &[(f64, f64)],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut f = fs::File::create(out_dir.join("m7b_cusping_scurve.csv"))
-        .map_err(|e| format!("cusp csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("cusp csv: {e}")))?;
     writeln!(
         f,
         "insertion_pct,k_stair,rho_stair_pcm,k_smooth,rho_smooth_pcm,cusping_diff_abs_pcm"
     )
-    .map_err(|e| format!("cusp hdr: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("cusp hdr: {e}")))?;
     for &(pct, ks, rs, km, rm, diff) in rows {
         writeln!(f, "{pct},{ks:.8},{rs:.3},{km:.8},{rm:.3},{diff:.3}")
-            .map_err(|e| format!("cusp row: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("cusp row: {e}")))?;
     }
     write_multi_line_chart_styled_svg(
         &out_dir.join("m7b_cusping_scurve.svg"),
@@ -2812,22 +2822,23 @@ fn write_cusping_artifacts(
         ],
         &[true, false],
     )
-    .map_err(|e| format!("cusp svg: {e}"))
+    .map_err(|e| CliError::Runtime(format!("cusp svg: {e}")))
 }
 
 /// Runs the complete nodal/CMFD validation & benchmark suite with explicit [`SimPrecision`]
 /// and [`ComputeBackend`].
 ///
 /// # Errors
-/// Returns `Err(String)` if any solver, convergence/parity gate, or artifact export fails.
+/// Returns [`CliError`] if any solver, convergence/parity gate, or artifact export fails.
 pub(crate) fn run_nem_cmfd_bench_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<NemCmfdSummary, String> {
+) -> CliResult<NemCmfdSummary> {
     let t_start = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir m7b out: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("mkdir m7b out: {e}")))?;
 
     let (_, conv_fvm_8_pcm, conv_nem_8_pcm, min_axial_err_reduction_x) =
         run_m7b_convergence(out_dir, prec, backend)?;
@@ -2903,8 +2914,8 @@ pub(crate) fn run_nem_cmfd_bench_with_config(
 /// Runs the complete nodal/CMFD validation & benchmark suite into `out_dir`.
 ///
 /// # Errors
-/// Returns `Err(String)` if any solver, convergence/parity gate, or artifact export fails.
-pub fn run_nem_cmfd_bench(out_dir: &Path, fast: bool) -> Result<NemCmfdSummary, String> {
+/// Returns [`CliError`] if any solver, convergence/parity gate, or artifact export fails.
+pub fn run_nem_cmfd_bench(out_dir: &Path, fast: bool) -> CliResult<NemCmfdSummary> {
     let prec = if fast {
         SimPrecision::fast()
     } else {

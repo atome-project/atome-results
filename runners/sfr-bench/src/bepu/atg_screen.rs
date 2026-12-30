@@ -32,6 +32,7 @@ use crate::bepu::hero_80gb::{
     solve_regime_a_tier2b_nominal, write_g4_hero_outputs,
 };
 use crate::bepu::steady::{OUTPUTS, write_bepu_inputs_spec_csv};
+use crate::error::{CliError, CliResult};
 
 // - constants section                                                                - //
 
@@ -631,11 +632,10 @@ pub(super) fn run_single_regime_atg_screened(
     regime: G4HeroRegime,
     total_vram_gib_pre: f64,
     backend: &mut ComputeBackend,
-) -> Result<G4HeroRegimeSummary, String> {
+) -> CliResult<G4HeroRegimeSummary> {
     let t_total = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     let core: G4HeroCore = build_g4_hero_core(opts, regime, backend)?;
     let mut design = prepare_ensemble_design(&core, opts.replicas, opts.seed)?;
     let n_tot = opts.replicas;
@@ -690,8 +690,7 @@ pub(super) fn run_single_regime_atg_screened(
             &design.names,
             design.inputs[..n_pilot].to_vec(),
             &mut solver,
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         let powers = solver.capture_nodal_powers.unwrap_or_default();
         (
             run.outputs,
@@ -711,13 +710,11 @@ pub(super) fn run_single_regime_atg_screened(
     let (tt_perm, tt_ranks, tt_ratio, tt_accepted, tt_ey, pilot_archive) =
         analyze_and_compress_pilot_powers(&pilot_powers, n_hex, nz);
     if let Some(archive) = &pilot_archive {
-        fs::write(out_dir.join("nodal_power.atgtt"), archive.to_bytes())
-            .map_err(|e| format!("write nodal_power.atgtt: {e}"))?;
+        fs::write(out_dir.join("nodal_power.atgtt"), archive.to_bytes())?;
         fs::write(
             out_dir.join("nodal_power_atg_manifest.csv"),
             archive.format_manifest_csv(),
-        )
-        .map_err(|e| format!("write nodal_power_atg_manifest.csv: {e}"))?;
+        )?;
     }
     let pilot_idx: Vec<usize> = (0..n_pilot).collect();
     let y_k: Vec<f64> = pilot_rows.iter().map(|r| r[0]).collect();
@@ -749,7 +746,7 @@ pub(super) fn run_single_regime_atg_screened(
                                exact_row_map: &mut [Option<Vec<f64>>],
                                edits: &mut [Vec<crate::bepu::steady::NdEdit>],
                                inputs: &mut [Vec<f64>]|
-     -> Result<(), String> {
+     -> CliResult<()> {
         if batch_idx.is_empty() {
             return Ok(());
         }
@@ -780,8 +777,7 @@ pub(super) fn run_single_regime_atg_screened(
             parity_abs_dk: None,
             capture_nodal_powers: None,
         };
-        let v_run = run_ensemble(&design.names, c_inputs, &mut solver)
-            .map_err(|e| e.to_string())?;
+        let v_run = run_ensemble(&design.names, c_inputs, &mut solver)?;
         extra_batches += v_run.batches;
         vram.total = vram.total.max(solver.vram.total);
         vram.peak = vram.peak.max(solver.vram.peak);
@@ -880,7 +876,9 @@ pub(super) fn run_single_regime_atg_screened(
         })
         .collect();
     if validate_screen_partition(&role_codes, n_pilot).is_none() {
-        return Err("C46: ATG screen partition invariant violated".to_owned());
+        return Err(CliError::GateFailed(
+            "C46: ATG screen partition invariant violated".to_owned(),
+        ));
     }
     let is_exact_sorted: Vec<bool> = merged_tagged.iter().map(|&(_, ex)| ex).collect();
     let (wilks_bound_exact, _two_sided_exact) =
@@ -975,16 +973,14 @@ fn write_atg_screen_artifacts(
     fit_k: &DualRidgeFit,
     fit_t: &DualRidgeFit,
     exact_rows: &[Option<Vec<f64>>],
-) -> Result<(), String> {
-    let mut buf = fs::File::create(out_dir.join("atg_screen_summary.csv"))
-        .map(BufWriter::new)
-        .map_err(|e| format!("create atg_screen_summary.csv: {e}"))?;
+) -> CliResult<()> {
+    let mut buf =
+        BufWriter::new(fs::File::create(out_dir.join("atg_screen_summary.csv"))?);
     {
         writeln!(
             buf,
             "total_replicas,pilot_replicas,verified_extra,total_exact,exact_frac,tt_perm,tt_ranks,tt_ratio,tt_accepted,tt_ey_bound,loo_rms_k_pcm,loo_rms_tfuel_k,pilot_k_std_pcm,exact_k_std_pcm,exact_t_f95_upper_k,wilks_bound_exact,pilot_wall_s,screen_wall_s,verify_wall_s,total_wall_s"
-        )
-        .map_err(|e| format!("write atg_screen_summary.csv hdr: {e}"))?;
+        )?;
         let exact_frac =
             usize_to_f64(s.total_exact) / usize_to_f64(s.total_replicas.max(1));
         write!(
@@ -995,20 +991,19 @@ fn write_atg_screen_artifacts(
             s.verified_extra,
             s.total_exact,
             exact_frac
-        )
-        .map_err(|e| format!("write atg_screen_summary.csv: {e}"))?;
+        )?;
         for (i, v) in s.tt_perm.iter().enumerate() {
             if i > 0 {
-                write!(buf, " ").map_err(|e| format!("write: {e}"))?;
+                write!(buf, " ")?;
             }
-            write!(buf, "{v}").map_err(|e| format!("write: {e}"))?;
+            write!(buf, "{v}")?;
         }
-        write!(buf, "]\",\"[").map_err(|e| format!("write: {e}"))?;
+        write!(buf, "]\",\"[")?;
         for (i, v) in s.tt_ranks.iter().enumerate() {
             if i > 0 {
-                write!(buf, " ").map_err(|e| format!("write: {e}"))?;
+                write!(buf, " ")?;
             }
-            write!(buf, "{v}").map_err(|e| format!("write: {e}"))?;
+            write!(buf, "{v}")?;
         }
         writeln!(
             buf,
@@ -1027,49 +1022,39 @@ fn write_atg_screen_artifacts(
             s.screen_wall_s,
             s.verify_wall_s,
             s.total_wall_s
-        )
-        .map_err(|e| format!("write atg_screen_summary.csv row: {e}"))?;
-        buf.flush()
-            .map_err(|e| format!("flush atg_screen_summary.csv: {e}"))?;
+        )?;
+        buf.flush()?;
     }
 
-    let mut rep_w = fs::File::create(out_dir.join("atg_screen_replicas.csv"))
-        .map(BufWriter::new)
-        .map_err(|e| format!("create atg_screen_replicas.csv: {e}"))?;
+    let mut rep_w =
+        BufWriter::new(fs::File::create(out_dir.join("atg_screen_replicas.csv"))?);
     {
         write!(
             rep_w,
             "replica,role,pred_k_hot,pred_t_fuel_peak_k,exact_k_hot,exact_t_fuel_peak_k"
-        )
-        .map_err(|e| format!("write atg_screen_replicas.csv hdr: {e}"))?;
+        )?;
         for name in OUTPUTS.iter().skip(2) {
-            write!(rep_w, ",exact_{name}")
-                .map_err(|e| format!("write atg_screen_replicas.csv hdr: {e}"))?;
+            write!(rep_w, ",exact_{name}")?;
         }
-        writeln!(rep_w).map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+        writeln!(rep_w)?;
         for i in 0..s.total_replicas {
             write!(
                 rep_w,
                 "{},{},{:.9},{:.3}",
                 i, role[i], fit_k.preds[i], fit_t.preds[i]
-            )
-            .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+            )?;
             if let Some(row) = &exact_rows[i] {
                 for &v in row {
-                    write!(rep_w, ",{v:.9}")
-                        .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+                    write!(rep_w, ",{v:.9}")?;
                 }
             } else {
                 for _ in OUTPUTS {
-                    write!(rep_w, ",NA")
-                        .map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+                    write!(rep_w, ",NA")?;
                 }
             }
-            writeln!(rep_w).map_err(|e| format!("write atg_screen_replicas.csv: {e}"))?;
+            writeln!(rep_w)?;
         }
-        rep_w
-            .flush()
-            .map_err(|e| format!("flush atg_screen_replicas.csv: {e}"))?;
+        rep_w.flush()?;
     }
     Ok(())
 }

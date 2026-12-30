@@ -74,6 +74,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 # shellcheck source=scripts/lib/openmc.sh
 source "${SCRIPT_DIR}/lib/openmc.sh"
 

@@ -52,6 +52,7 @@ use crate::bepu::steady::{
     NdEdit, NdModel, OUTPUTS, SYNTHETIC_ND, closure_params, nd_inputs, nd_model, out_row,
     parse_seed_u64, perturbed_bundle, write_bepu_inputs_spec_csv, write_steady_outputs,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
 #[cfg(feature = "cuda")]
@@ -186,28 +187,24 @@ pub(crate) struct G4HeroRegimeSummary {
 
 // - cli parsing helpers section                                                      - //
 /// Consumes the argument following `flag` and advances `i` by two.
-fn next_arg<'a>(
-    args: &'a [String],
-    i: &mut usize,
-    flag: &str,
-) -> Result<&'a str, String> {
+fn next_arg<'a>(args: &'a [String], i: &mut usize, flag: &str) -> CliResult<&'a str> {
     let val = args
         .get(*i + 1)
         .map(String::as_str)
-        .ok_or_else(|| format!("{flag} needs a value\n{HERO_USAGE}"))?;
+        .ok_or_else(|| CliError::Usage(format!("{flag} needs a value\n{HERO_USAGE}")))?;
     *i += 2;
     Ok(val)
 }
 
 /// Parses a `--regime` token (`a`/`regime_a`, `b`/`regime_b`, or `both`).
-fn parse_regimes(val: &str) -> Result<Vec<G4HeroRegime>, String> {
+fn parse_regimes(val: &str) -> CliResult<Vec<G4HeroRegime>> {
     match val.trim().to_ascii_lowercase().as_str() {
         "a" | "regime_a" => Ok(vec![G4HeroRegime::RegimeA]),
         "b" | "regime_b" => Ok(vec![G4HeroRegime::RegimeB]),
         "both" => Ok(vec![G4HeroRegime::RegimeA, G4HeroRegime::RegimeB]),
-        other => Err(format!(
+        other => Err(CliError::Usage(format!(
             "unknown --regime '{other}' (expected a | b | both)\n{HERO_USAGE}"
-        )),
+        ))),
     }
 }
 
@@ -215,8 +212,10 @@ fn parse_regimes(val: &str) -> Result<Vec<G4HeroRegime>, String> {
 ///
 /// # Errors
 /// Returns an explanatory usage error on missing `<out_dir>`, unknown flags, or invalid values.
-fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
-    let out = args.get(2).ok_or_else(|| HERO_USAGE.to_owned())?;
+fn parse_g4_hero_args(args: &[String]) -> CliResult<G4HeroOpts> {
+    let out = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(HERO_USAGE.to_owned()))?;
     let mut opts = G4HeroOpts::new(Path::new(out), &SimPrecision::standard());
     let mut i = 3_usize;
     while i < args.len() {
@@ -230,32 +229,31 @@ fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
             }
             "--replicas" => {
                 let v = next_arg(args, &mut i, flag)?;
-                let n = v
-                    .parse::<usize>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                let n = v.parse::<usize>().map_err(|e| {
+                    CliError::Usage(format!("{flag} {v}: {e}\n{HERO_USAGE}"))
+                })?;
                 if n < 2 {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "--replicas must be >= 2, got {n}\n{HERO_USAGE}"
-                    ));
+                    )));
                 }
                 opts.replicas = n;
             }
             "--lanes" => {
                 let v = next_arg(args, &mut i, flag)?;
-                let b = v
-                    .parse::<usize>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                let b = v.parse::<usize>().map_err(|e| {
+                    CliError::Usage(format!("{flag} {v}: {e}\n{HERO_USAGE}"))
+                })?;
                 if !(1..=64).contains(&b) {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "--lanes must be in 1..=64, got {b}\n{HERO_USAGE}"
-                    ));
+                    )));
                 }
                 opts.lanes = Some(b);
             }
             "--seed" => {
                 let v = next_arg(args, &mut i, flag)?;
-                opts.seed =
-                    parse_seed_u64(v).map_err(|e| format!("{flag} {e}\n{HERO_USAGE}"))?;
+                opts.seed = parse_seed_u64(v)?;
             }
             "--bundle" => {
                 opts.bundle = Some(PathBuf::from(next_arg(args, &mut i, flag)?));
@@ -263,17 +261,17 @@ fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
             "--backend" => {
                 let v = next_arg(args, &mut i, flag)?.to_ascii_lowercase();
                 if !matches!(v.as_str(), "cpu" | "gpu") {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "--backend must be cpu|gpu, got '{v}'\n{HERO_USAGE}"
-                    ));
+                    )));
                 }
                 opts.backend = v;
             }
             "--device" => {
                 let v = next_arg(args, &mut i, flag)?;
-                opts.device = v
-                    .parse::<usize>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                opts.device = v.parse::<usize>().map_err(|e| {
+                    CliError::Usage(format!("{flag} {v}: {e}\n{HERO_USAGE}"))
+                })?;
             }
             "--ptx-cache" => {
                 opts.ptx_cache = Some(PathBuf::from(next_arg(args, &mut i, flag)?));
@@ -292,25 +290,27 @@ fn parse_g4_hero_args(args: &[String]) -> Result<G4HeroOpts, String> {
             }
             "--atg-pilot" => {
                 let v = next_arg(args, &mut i, flag)?;
-                let n = v
-                    .parse::<usize>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                let n = v.parse::<usize>().map_err(|e| {
+                    CliError::Usage(format!("{flag} {v}: {e}\n{HERO_USAGE}"))
+                })?;
                 if n < 4 {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "--atg-pilot must be >= 4, got {n}\n{HERO_USAGE}"
-                    ));
+                    )));
                 }
                 opts.atg_pilot = Some(n);
             }
             "--atg-verify-margin" => {
                 let v = next_arg(args, &mut i, flag)?;
-                let k = v
-                    .parse::<usize>()
-                    .map_err(|e| format!("{flag} {v}: {e}\n{HERO_USAGE}"))?;
+                let k = v.parse::<usize>().map_err(|e| {
+                    CliError::Usage(format!("{flag} {v}: {e}\n{HERO_USAGE}"))
+                })?;
                 opts.atg_verify_margin = k;
             }
             other => {
-                return Err(format!("unknown bepu-hero option '{other}'\n{HERO_USAGE}"));
+                return Err(CliError::Usage(format!(
+                    "unknown bepu-hero option '{other}'\n{HERO_USAGE}"
+                )));
             }
         }
     }
@@ -417,11 +417,9 @@ pub(super) fn build_g4_hero_core(
     opts: &G4HeroOpts,
     regime: G4HeroRegime,
     backend: &mut ComputeBackend,
-) -> Result<G4HeroCore, String> {
+) -> CliResult<G4HeroCore> {
     let bundle = match &opts.bundle {
-        Some(dir) => {
-            atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e:?}"))?
-        }
+        Some(dir) => atome_io::load_bundle(dir)?,
         None => build_builtin_spx_ecco33_bundle()?,
     };
     let lut = resolve_spx_region_indices(&bundle)?;
@@ -431,13 +429,11 @@ pub(super) fn build_g4_hero_core(
         regime_grid(regime, opts.prec.tier);
     let (mesh, _, regs_conf1) =
         build_spx_hex_z_mesh(&map, subdiv, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
-    let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("g4 hero pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)?;
     let n_hex = map.assemblies.len();
     let cph = mesh.base_2d().cells_per_hex();
     let nz = mesh.nz();
-    let mapper = ThSpatialMapper::from_hex_z_mesh(n_hex, cph, nz)
-        .map_err(|e| format!("g4 hero mapper: {e:?}"))?;
+    let mapper = ThSpatialMapper::from_hex_z_mesh(n_hex, cph, nz)?;
     let dz_m: Vec<f64> = mesh
         .z_edges()
         .windows(2)
@@ -457,8 +453,7 @@ pub(super) fn build_g4_hero_core(
         pin_shells.1.max(1),
         10.0,
         ThModelConfig::default(),
-    )
-    .map_err(|e| format!("g4 hero th_model: {e:?}"))?;
+    )?;
 
     let eigen_cfg = EigenConfig {
         precond: backend.precond_kind(),
@@ -470,9 +465,8 @@ pub(super) fn build_g4_hero_core(
     };
     let neut = FvmNeutronicsSolver::new(TransportMode::TransportSp3, eigen_cfg);
     let n_nodes = n_hex * nz;
-    let rho_na_nom = SodiumFinkLeibowitz
-        .density(Kelvin::new(720.0), Pascal::new(2.0e5))
-        .map_err(|e| format!("na density: {e:?}"))?;
+    let rho_na_nom =
+        SodiumFinkLeibowitz.density(Kelvin::new(720.0), Pascal::new(2.0e5))?;
     let ctx = SpxSolveCtx {
         bundle: &bundle,
         lut,
@@ -548,13 +542,14 @@ fn extract_ksf_node_g(
     n_hex: usize,
     nz: usize,
     cph: usize,
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let ng = xs.n_groups;
     let mut ksf_node_g = vec![0.0_f64; n_hex * nz * ng];
     for sa in 0..n_hex {
         for iz in 0..nz {
-            let c0 = prism_cell_index(iz, sa, 0, n_hex, cph)
-                .ok_or_else(|| "prism_cell_index overflow".to_owned())?;
+            let c0 = prism_cell_index(iz, sa, 0, n_hex, cph).ok_or_else(|| {
+                CliError::Runtime("prism_cell_index overflow".to_owned())
+            })?;
             let dst_base = (sa * nz + iz) * ng;
             let kp = xs.cell_kappa_prompt_sig_f(c0);
             let kd = xs.cell_kappa_decay_sig_f(c0);
@@ -590,14 +585,14 @@ fn normalize_and_project_power(
     nz: usize,
     cph: usize,
     ng: usize,
-) -> Result<NormalizedPower, String> {
+) -> CliResult<NormalizedPower> {
     let n_cells = cell_volumes.len();
     let expected_dof = 2 * n_cells * ng;
     if flux.0.len() != expected_dof {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "flux len {} != expected SP3 dof {expected_dof}",
             flux.0.len()
-        ));
+        )));
     }
     let mut raw_power = 0.0_f64;
     let mut raw_q = vec![0.0_f64; n_cells];
@@ -618,15 +613,15 @@ fn normalize_and_project_power(
         raw_q[c] = q_cell;
     }
     if !raw_power.is_finite() || raw_power <= 0.0 {
-        return Err("integrated fission power is non-positive".to_owned());
+        return Err(CliError::Runtime(
+            "integrated fission power is non-positive".to_owned(),
+        ));
     }
     let scale = P_TH_CORE_W / raw_power;
     for q in &mut raw_q {
         *q *= scale;
     }
-    let p_nodes_w = mapper
-        .neutronics_power_to_th(&raw_q, cell_volumes)
-        .map_err(|e| format!("neutronics_power_to_th: {e:?}"))?;
+    let p_nodes_w = mapper.neutronics_power_to_th(&raw_q, cell_volumes)?;
     let sa_power_w: Vec<f64> = (0..n_hex)
         .map(|sa| p_nodes_w[sa * nz..(sa + 1) * nz].iter().sum())
         .collect();
@@ -652,7 +647,7 @@ fn build_lane_xs_op_with_provider(
     rho_na: &[f64],
     precond: PrecondKind,
     compact_steady: bool,
-) -> Result<(MacroXsField, MultiGroupOperator), String> {
+) -> CliResult<(MacroXsField, MultiGroupOperator)> {
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -693,8 +688,7 @@ fn build_lane_xs_op_with_provider(
             precond,
             &core.pattern,
         )
-    }
-    .map_err(|e| format!("g4 hero assemble: {e:?}"))?;
+    }?;
     Ok((xs, op))
 }
 
@@ -707,7 +701,7 @@ fn build_lane_xs_op(
     t_na: &[f64],
     rho_na: &[f64],
     precond: PrecondKind,
-) -> Result<(MacroXsField, MultiGroupOperator), String> {
+) -> CliResult<(MacroXsField, MultiGroupOperator)> {
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -731,8 +725,7 @@ fn build_lane_xs_op(
         &xs,
         precond,
         &core.pattern,
-    )
-    .map_err(|e| format!("g4 hero assemble: {e:?}"))?;
+    )?;
     Ok((xs, op))
 }
 
@@ -818,7 +811,7 @@ fn solve_cmfd_batch_cpu(
     active_lanes: &[usize],
     guesses: &[Option<(&FluxVec, f64)>],
     ksf_nodes_g: &RefCell<Vec<Vec<f64>>>,
-) -> Result<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>, String> {
+) -> CliResult<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>> {
     let n_active = active_lanes.len();
     let n_hex = core.map.assemblies.len();
     let nz = core.mesh.nz();
@@ -841,7 +834,7 @@ fn solve_cmfd_batch_cpu(
     }
     let xs_refs: Vec<&MacroXsField> = cpu_lanes.iter().map(|(x, _)| x).collect();
     let op_refs: Vec<&MultiGroupOperator> = cpu_lanes.iter().map(|(_, o)| o).collect();
-    solve_eigenvalue_cmfd_resident_batched_streaming(
+    Ok(solve_eigenvalue_cmfd_resident_batched_streaming(
         &core.mesh,
         n_active,
         guesses,
@@ -852,8 +845,7 @@ fn solve_cmfd_batch_cpu(
         |_l, _xs, _op, _tables| Ok(()),
         || HostStreamingBackend::new(&core.mesh, &xs_refs, &op_refs, &core.cmfd_cfg),
         |l| Ok(cpu_lanes[l].1.clone()),
-    )
-    .map_err(|e| format!("cpu streaming cmfd: {e:?}"))
+    )?)
 }
 
 /// Streams per-lane `SP3` operators into persistent GPU session caches and runs
@@ -874,7 +866,7 @@ fn solve_cmfd_batch_cuda(
     stats: &mut [ResidentGpuStats],
     ksf_nodes_g: &RefCell<Vec<Vec<f64>>>,
     vram: &mut VramTracker,
-) -> Result<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>, String> {
+) -> CliResult<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>> {
     let n_active = active_lanes.len();
     let n_hex = core.map.assemblies.len();
     let nz = core.mesh.nz();
@@ -916,9 +908,12 @@ fn solve_cmfd_batch_cuda(
                     PrecondKind::BlockJacobi,
                     use_compact,
                 )
-                .map_err(atome_neutronics::NeutronicsError::InvalidInput)?;
-                let ksf = extract_ksf_node_g(&xs, n_hex, nz, cph)
-                    .map_err(atome_neutronics::NeutronicsError::InvalidInput)?;
+                .map_err(|e| {
+                    atome_neutronics::NeutronicsError::InvalidInput(e.to_string())
+                })?;
+                let ksf = extract_ksf_node_g(&xs, n_hex, nz, cph).map_err(|e| {
+                    atome_neutronics::NeutronicsError::InvalidInput(e.to_string())
+                })?;
                 if let Ok(mut guard) = ksf_locks[local_l].lock() {
                     *guard = ksf;
                 }
@@ -970,10 +965,11 @@ fn solve_cmfd_batch_cuda(
                     false,
                 )
                 .map(|(_, op)| op)
-                .map_err(atome_neutronics::NeutronicsError::InvalidInput)
+                .map_err(|e| {
+                    atome_neutronics::NeutronicsError::InvalidInput(e.to_string())
+                })
             },
-        )
-        .map_err(|e| format!("gpu streaming cmfd: {e:?}"))?
+        )?
     };
     {
         let mut dst = ksf_nodes_g.borrow_mut();
@@ -1007,12 +1003,10 @@ fn solve_lane_th_tier1(
     bundle: &NuclearDataBundle,
     power: &NormalizedPower,
     k_hot: f64,
-) -> Result<(ThField, SpxBepuOut), String> {
-    let th = th_model
-        .solve_steady_with_guess(&power.p_nodes_w, &core.bc, Some(prev_th))
-        .map_err(|e| format!("tier1 th: {e:?}"))?;
-    let _th_energy_bal_rel_err = steady_energy_balance_rel_error(&th, &power.p_nodes_w)
-        .map_err(|e| format!("tier1 energy bal: {e:?}"))?;
+) -> CliResult<(ThField, SpxBepuOut)> {
+    let th =
+        th_model.solve_steady_with_guess(&power.p_nodes_w, &core.bc, Some(prev_th))?;
+    let _th_energy_bal_rel_err = steady_energy_balance_rel_error(&th, &power.p_nodes_w)?;
     let n_hex = core.map.assemblies.len();
     let nz = core.mesh.nz();
     let sa_tilt: Vec<f64> = core
@@ -1021,9 +1015,12 @@ fn solve_lane_th_tier1(
         .iter()
         .map(|sa| 0.05 * (usize_to_f64(sa.ring) / usize_to_f64(core.map.outer_ring)))
         .collect();
-    let recon =
-        reconstruct_core_pin_powers(&core.map, &power.sa_power_w, Some(&sa_tilt), bundle)
-            .map_err(|e| format!("pin recon: {e:?}"))?;
+    let recon = reconstruct_core_pin_powers(
+        &core.map,
+        &power.sa_power_w,
+        Some(&sa_tilt),
+        bundle,
+    )?;
     let mask_mox: Vec<bool> = core
         .map
         .assemblies
@@ -1041,8 +1038,7 @@ fn solve_lane_th_tier1(
         &power.p_nodes_w,
         &recon.fq_per_sa,
         &mask_mox,
-    )
-    .map_err(|e| format!("paired peak pins: {e:?}"))?;
+    )?;
     let t_na_out_max_k = (0..n_hex)
         .map(|c| th.t_na[c * nz + nz - 1].get())
         .fold(0.0_f64, f64::max);
@@ -1053,8 +1049,7 @@ fn solve_lane_th_tier1(
         .fold(f64::INFINITY, f64::min);
     let peak_pin_w = recon.pin_powers_w.iter().copied().fold(0.0_f64, f64::max);
     let solidus = atome_th::MoxFuelSpec::oxide_sfr_inner()
-        .solidus_temp()
-        .map_err(|e| format!("MOX solidus: {e:?}"))?
+        .solidus_temp()?
         .get();
     let out = SpxBepuOut {
         melt_margin_k: solidus - pk.global_t_fuel_peak_k,
@@ -1082,20 +1077,17 @@ struct Tier2bGroupMeta {
 #[cfg(feature = "cuda")]
 fn build_tier2b_specs(
     core: &G4HeroCore,
-) -> Result<(Tier2bGroupMeta, Tier2bGroupMeta), String> {
+) -> CliResult<(Tier2bGroupMeta, Tier2bGroupMeta)> {
     let (nf, nc) = clamp_gpu_shells(core.pin_shells);
     let (nf, nc) = (nf.max(2), nc.max(1));
-    let mox_graph =
-        SubchannelGraph::hex_271_pin().map_err(|e| format!("mox graph: {e:?}"))?;
-    let rb_graph =
-        SubchannelGraph::hex_91_pin().map_err(|e| format!("rb graph: {e:?}"))?;
+    let mox_graph = SubchannelGraph::hex_271_pin()?;
+    let rb_graph = SubchannelGraph::hex_91_pin()?;
     let mox_spec = SubchannelAssemblySpec {
         graph: mox_graph,
         dz_m: core.dz_m.clone(),
         k_orif_inlet: 16.5,
         boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))
-            .map_err(|e| format!("mox pin mesh: {e:?}"))?,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))?,
         fuel: MoxFuelSpec::oxide_sfr_inner(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -1106,8 +1098,7 @@ fn build_tier2b_specs(
         dz_m: core.dz_m.clone(),
         k_orif_inlet: 260.0,
         boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))
-            .map_err(|e| format!("rb pin mesh: {e:?}"))?,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))?,
         fuel: MoxFuelSpec::oxide_sfr_blanket(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -1177,22 +1168,22 @@ fn auto_size_th_chunk_cores(
     nz: usize,
     pin_shells: (usize, usize),
     b_len: usize,
-) -> Result<usize, String> {
+) -> CliResult<usize> {
     let (nf, nc) = clamp_gpu_shells(pin_shells);
     let nr = (nf + nc).clamp(1, 64);
     let local_slots = if nr <= 32 { 32_usize } else { 64_usize };
     let tdma_local = 32_768_usize.saturating_mul(3 * local_slots * 8);
     let mox_core = estimate_tier2b_th_vram_bytes(n_mox, 0, nz, nr)
-        .map_err(|e| format!("tier2b mox vram est: {e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("tier2b mox vram est: {e:?}")))?
         .saturating_sub(tdma_local);
     let rb_core = estimate_tier2b_th_vram_bytes(0, n_rb, nz, nr)
-        .map_err(|e| format!("tier2b rb vram est: {e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("tier2b rb vram est: {e:?}")))?
         .saturating_sub(tdma_local);
     let (free, _) = ctx
         .rt
         .context()
         .mem_get_info()
-        .map_err(|e| format!("tier2b mem_get_info: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("tier2b mem_get_info: {e:?}")))?;
     Ok(compute_th_chunk_cores_from_bytes(
         free, mox_core, rb_core, tdma_local, b_len,
     ))
@@ -1309,7 +1300,7 @@ fn apply_tier2b_group_feedback(
     th: &mut ThField,
     local_core_offset: usize,
     nz: usize,
-) -> Result<(f64, f64, f64, f64), String> {
+) -> CliResult<(f64, f64, f64, f64)> {
     let eos = SodiumFinkLeibowitz;
     let n_sa_core = meta.sa_indices.len();
     let mut tf_peak = 0.0_f64;
@@ -1324,17 +1315,13 @@ fn apply_tier2b_group_feedback(
             let slot = base + iz;
             let t_na_avg = out.t_na_avg_k[slot];
             let t_na_max = out.t_na_max_k[slot];
-            let t_sat = eos
-                .saturation_temp(th.p_na[sa_idx * nz + iz])
-                .map_err(|e| format!("t_sat: {e:?}"))?
-                .get();
+            let t_sat = eos.saturation_temp(th.p_na[sa_idx * nz + iz])?.get();
             min_boil_margin = min_boil_margin.min(t_sat - t_na_max);
             if iz + 1 == nz {
                 tna_out_max = tna_out_max.max(t_na_max);
             }
-            let rho_na_avg = eos
-                .density(Kelvin::new(t_na_avg), th.p_na[sa_idx * nz + iz])
-                .map_err(|e| format!("rho_na tier2b: {e:?}"))?;
+            let rho_na_avg =
+                eos.density(Kelvin::new(t_na_avg), th.p_na[sa_idx * nz + iz])?;
             tf_peak = tf_peak.max(out.t_fuel_max_k[slot]);
             tci_peak = tci_peak.max(out.t_clad_in_max_k[slot]);
             let node = sa_idx * nz + iz;
@@ -1366,7 +1353,7 @@ fn merge_tier2b_chunk_outputs(
     solidus: f64,
     chunk_start: usize,
     outs: &mut Vec<SpxBepuOut>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let nz = core.mesh.nz();
     for local_k in 0..mox_pk_pin.len() {
         let k = chunk_start + local_k;
@@ -1426,7 +1413,7 @@ fn solve_batch_th_tier2b_gpu(
     k_hots: &[f64],
     closures: &[ClosureScales],
     vram: &mut VramTracker,
-) -> Result<(Vec<ThField>, Vec<SpxBepuOut>, usize), String> {
+) -> CliResult<(Vec<ThField>, Vec<SpxBepuOut>, usize)> {
     let n_active = active_lanes.len();
     let nz = core.mesh.nz();
     // Fluid-only Tier 1 solves flow split, channel pressures, and bypass coolant temperatures
@@ -1436,15 +1423,13 @@ fn solve_batch_th_tier2b_gpu(
         .par_iter()
         .enumerate()
         .map(|(local_l, &orig_l)| {
-            th_models[orig_l]
-                .solve_steady_fluid_only_with_guess(
-                    &powers[local_l].p_nodes_w,
-                    &core.bc,
-                    Some(&prev_th[orig_l]),
-                )
-                .map_err(|e| format!("tier1 mdot solve: {e:?}"))
+            Ok(th_models[orig_l].solve_steady_fluid_only_with_guess(
+                &powers[local_l].p_nodes_w,
+                &core.bc,
+                Some(&prev_th[orig_l]),
+            )?)
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
     let (mox_meta, rb_meta) = build_tier2b_specs(core)?;
     let th_chunk_cores = auto_size_th_chunk_cores(
         ctx,
@@ -1455,10 +1440,7 @@ fn solve_batch_th_tier2b_gpu(
         n_active,
     )?;
     let qr_map = crate::pin_tilt::build_qr_map(&core.map);
-    let solidus = MoxFuelSpec::oxide_sfr_inner()
-        .solidus_temp()
-        .map_err(|e| format!("MOX solidus: {e:?}"))?
-        .get();
+    let solidus = MoxFuelSpec::oxide_sfr_inner().solidus_temp()?.get();
     let sub_cfg = SubchannelConfig {
         pin_cfg: core.th_model_base.cfg.pin_cfg,
         ..SubchannelConfig::default()
@@ -1490,7 +1472,7 @@ fn solve_batch_th_tier2b_gpu(
                 &mox_in.cl_sa,
                 true,
             )
-            .map_err(|e| format!("gpu tier2b mox: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("gpu tier2b mox: {e:?}")))?;
 
         let rb_in = pack_tier2b_chunk_inputs(
             core,
@@ -1514,7 +1496,7 @@ fn solve_batch_th_tier2b_gpu(
                 &rb_in.cl_sa,
                 true,
             )
-            .map_err(|e| format!("gpu tier2b rb: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("gpu tier2b rb: {e:?}")))?;
 
         if let Ok((free, total)) = ctx.rt.context().mem_get_info() {
             let _ = vram.sample_used(free, total);
@@ -1560,7 +1542,7 @@ fn run_replica0_parity(
     guess0: (&FluxVec, f64),
     k_batched: f64,
     backend: &mut ComputeBackend,
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     let (t_eff0, t_na0, rho_na0) = node_th;
     let precond = backend.precond_kind();
     let (xs0, op0) = build_lane_xs_op(core, bundle0, t_eff0, t_na0, rho_na0, precond)?;
@@ -1594,8 +1576,8 @@ fn run_replica0_parity(
                 },
             )
         }
-    }
-    .map_err(|e| format!("replica-0 parity solve: {e:?}"))?;
+    };
+    let sol = sol?;
     Ok((k_batched - sol.solution.keff).abs())
 }
 
@@ -1734,11 +1716,7 @@ struct ProjectedBatch {
 impl G4HeroBatchSolver<'_> {
     // functions
     /// Builds perturbed bundles and closure-scaled `TH` models for replicas `first..first + b_len`.
-    fn build_batch_th_models(
-        &self,
-        first: usize,
-        b_len: usize,
-    ) -> Result<BatchPrep, String> {
+    fn build_batch_th_models(&self, first: usize, b_len: usize) -> CliResult<BatchPrep> {
         let mut bundles = Vec::with_capacity(b_len);
         let mut th_models = Vec::with_capacity(b_len);
         let mut closures = Vec::with_capacity(b_len);
@@ -1746,12 +1724,7 @@ impl G4HeroBatchSolver<'_> {
             let r = first + i;
             bundles.push(perturbed_bundle(&self.core.bundle, &self.edits[r])?);
             let cl = self.closures[r];
-            let mut m = self
-                .core
-                .th_model_base
-                .clone()
-                .with_closure_scales(cl)
-                .map_err(|e| format!("replica {r} closures: {e:?}"))?;
+            let mut m = self.core.th_model_base.clone().with_closure_scales(cl)?;
             m.cfg.pin_cfg.check_melt = false;
             th_models.push(m);
             closures.push(cl);
@@ -1772,7 +1745,7 @@ impl G4HeroBatchSolver<'_> {
         #[cfg(feature = "cuda")] caches: &mut [GpuSp3SessionCache],
         #[cfg(feature = "cuda")] stats: &mut [ResidentGpuStats],
         ksf_nodes_g: &RefCell<Vec<Vec<f64>>>,
-    ) -> Result<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>, String>
+    ) -> CliResult<Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>>
     {
         match self.backend {
             ComputeBackend::Cpu => {
@@ -1801,7 +1774,7 @@ impl G4HeroBatchSolver<'_> {
         active_lanes: &[usize],
         powers: &[NormalizedPower],
         k_hots: &[f64],
-    ) -> Result<(Vec<ThField>, Vec<SpxBepuOut>), String> {
+    ) -> CliResult<(Vec<ThField>, Vec<SpxBepuOut>)> {
         #[cfg(feature = "cuda")]
         if self.core.regime == G4HeroRegime::RegimeA
             && let ComputeBackend::Cuda(ctx) = self.backend
@@ -1834,7 +1807,7 @@ impl G4HeroBatchSolver<'_> {
                     k_hots[local_l],
                 )
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<CliResult<Vec<_>>>()?;
         let (th_next, outs) = res.into_iter().unzip();
         Ok((th_next, outs))
     }
@@ -1846,7 +1819,7 @@ impl G4HeroBatchSolver<'_> {
         first: usize,
         sols: Vec<Result<CmfdEigenSolution, atome_neutronics::NeutronicsError>>,
         ksf_nodes_g: &[Vec<f64>],
-    ) -> Result<ProjectedBatch, String> {
+    ) -> CliResult<ProjectedBatch> {
         let n_hex = self.core.map.assemblies.len();
         let nz = self.core.mesh.nz();
         let cph = self.core.mesh.base_2d().cells_per_hex();
@@ -1858,8 +1831,9 @@ impl G4HeroBatchSolver<'_> {
             .zip(ksf_nodes_g.par_iter())
             .enumerate()
             .map(|(l, (sol_res, ksf))| {
-                let sol =
-                    sol_res.map_err(|e| format!("replica {} CMFD: {e:?}", first + l))?;
+                let sol = sol_res.map_err(|e| {
+                    CliError::Runtime(format!("replica {} CMFD: {e:?}", first + l))
+                })?;
                 let pw = normalize_and_project_power(
                     &sol.solution.flux,
                     vols,
@@ -1872,7 +1846,7 @@ impl G4HeroBatchSolver<'_> {
                 )?;
                 Ok((pw, sol.solution.keff, sol.solution.flux))
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<CliResult<Vec<_>>>()?;
         let mut powers = Vec::with_capacity(rows.len());
         let mut k_hots = Vec::with_capacity(rows.len());
         let mut fluxes = Vec::with_capacity(rows.len());
@@ -1898,7 +1872,7 @@ impl G4HeroBatchSolver<'_> {
         &mut self,
         first: usize,
         b_len: usize,
-    ) -> Result<Vec<Vec<f64>>, String> {
+    ) -> CliResult<Vec<Vec<f64>>> {
         let prep = self.build_batch_th_models(first, b_len)?;
         let providers: Vec<BondarenkoXsProvider<'_>> = prep
             .bundles
@@ -2057,7 +2031,7 @@ impl BatchSolver for G4HeroBatchSolver<'_> {
         inputs: &[Vec<f64>],
     ) -> Result<Vec<Vec<f64>>, UqError> {
         self.solve_batch_impl(first, inputs.len())
-            .map_err(UqError::Solver)
+            .map_err(|e| UqError::Solver(e.to_string()))
     }
 }
 
@@ -2077,7 +2051,7 @@ pub(super) fn prepare_ensemble_design(
     core: &G4HeroCore,
     replicas: usize,
     seed: u64,
-) -> Result<EnsembleDesign, String> {
+) -> CliResult<EnsembleDesign> {
     let g = core.bundle.manifest().num_groups;
     let model = nd_model(&core.bundle, replicas, seed)?;
     let n_synth = match &model {
@@ -2101,7 +2075,7 @@ pub(super) fn prepare_ensemble_design(
     let n_cl = cl_params.len();
     params.extend(cl_params.iter().cloned());
     let design = Design::new(seed, replicas, params, Scheme::Random);
-    let sampled = design.multipliers().map_err(|e| e.to_string())?;
+    let sampled = design.multipliers()?;
     let phi_g = core.core_group_flux();
     let (mut names, mut inputs, edits) =
         nd_inputs(&core.bundle, &model, g, &phi_g, &sampled);
@@ -2137,15 +2111,15 @@ fn write_parity_csv(
     k_batched: f64,
     k_resident: f64,
     abs_dk: f64,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let passed = abs_dk <= 1.0e-7;
     let dk_pcm = abs_dk * 1.0e5;
     let csv = format!(
         "regime,replica,k_batched,k_resident,abs_dk,dk_pcm,passed\n{},0,{k_batched:.12},{k_resident:.12},{abs_dk:.6e},{dk_pcm:.6e},{passed}\n",
         regime.as_str()
     );
-    fs::write(out_dir.join("parity_check.csv"), csv)
-        .map_err(|e| format!("write parity_check.csv: {e}"))
+    fs::write(out_dir.join("parity_check.csv"), csv)?;
+    Ok(())
 }
 
 /// Writes `g4_hero_telemetry.csv` and human-readable `g4_hero_report.txt` for one regime.
@@ -2154,7 +2128,7 @@ pub(super) fn write_g4_hero_outputs(
     s: &G4HeroRegimeSummary,
     backend_name: &str,
     strict_g4: bool,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let parity_str = s
         .parity_abs_dk
         .map_or_else(|| "NA".to_owned(), |v| format!("{v:.6e}"));
@@ -2184,8 +2158,7 @@ pub(super) fn write_g4_hero_outputs(
         parity_str,
         strict_g4
     );
-    fs::write(out_dir.join("g4_hero_telemetry.csv"), telem)
-        .map_err(|e| format!("write g4_hero_telemetry.csv: {e}"))?;
+    fs::write(out_dir.join("g4_hero_telemetry.csv"), telem)?;
 
     let mut rep = String::with_capacity(768);
     let _ = writeln!(rep, "Atome BEPU G4-Hero Simulation Report");
@@ -2230,8 +2203,8 @@ pub(super) fn write_g4_hero_outputs(
         "timing: wall={:.2} s (neutronics={:.2} s, th={:.2} s) | picard_iters_total={} | parity_abs_dk={parity_str} | strict_g4={strict_g4}",
         s.wall_s, s.neutronics_s, s.th_s, s.picard_iters_total
     );
-    fs::write(out_dir.join("g4_hero_report.txt"), rep)
-        .map_err(|e| format!("write g4_hero_report.txt: {e}"))
+    fs::write(out_dir.join("g4_hero_report.txt"), rep)?;
+    Ok(())
 }
 
 /// Queries total GPU VRAM `[GiB]` and rejects non-CUDA or `< 85 GiB` devices when `--strict-g4`
@@ -2239,25 +2212,27 @@ pub(super) fn write_g4_hero_outputs(
 pub(super) fn check_strict_g4_pre(
     opts: &G4HeroOpts,
     backend: &ComputeBackend,
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     #[cfg(feature = "cuda")]
     if let ComputeBackend::Cuda(ctx) = backend {
         let (_, total) = ctx
             .rt
             .context()
             .mem_get_info()
-            .map_err(|e| format!("mem_get_info: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("mem_get_info: {e:?}")))?;
         let total_gib = usize_to_f64(total) / GIB_F64;
         if opts.strict_g4 && total_gib < 85.0 {
-            return Err(format!(
+            return Err(CliError::GateFailed(format!(
                 "--strict-g4 failed: GPU total VRAM {total_gib:.2} GiB < 85.0 GiB"
-            ));
+            )));
         }
         return Ok(total_gib);
     }
     let _ = backend;
     if opts.strict_g4 {
-        return Err("--strict-g4 requires CUDA GPU backend (--backend gpu)".to_owned());
+        return Err(CliError::GateFailed(
+            "--strict-g4 requires CUDA GPU backend (--backend gpu)".to_owned(),
+        ));
     }
     Ok(0.0)
 }
@@ -2267,7 +2242,7 @@ pub(super) fn check_strict_g4_pre(
 pub(super) fn solve_regime_a_tier2b_nominal(
     core: &G4HeroCore,
     backend: &mut ComputeBackend,
-) -> Result<SpxBepuOut, String> {
+) -> CliResult<SpxBepuOut> {
     let t_nom2b = Instant::now();
     let mut nom_solver = G4HeroBatchSolver {
         core,
@@ -2321,7 +2296,7 @@ fn run_single_regime(
     regime: G4HeroRegime,
     total_vram_gib_pre: f64,
     backend: &mut ComputeBackend,
-) -> Result<G4HeroRegimeSummary, String> {
+) -> CliResult<G4HeroRegimeSummary> {
     if opts.atg_screen {
         return crate::bepu::atg_screen::run_single_regime_atg_screened(
             out_dir,
@@ -2333,8 +2308,7 @@ fn run_single_regime(
     }
     let t0 = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     let core = build_g4_hero_core(opts, regime, backend)?;
     let design = prepare_ensemble_design(&core, opts.replicas, opts.seed)?;
     let lanes = opts
@@ -2379,8 +2353,7 @@ fn run_single_regime(
             capture_nodal_powers: (opts.replicas >= 2)
                 .then(|| vec![Vec::new(); opts.replicas]),
         };
-        let mut run = run_ensemble(&design.names, design.inputs, &mut solver)
-            .map_err(|e| e.to_string())?;
+        let mut run = run_ensemble(&design.names, design.inputs, &mut solver)?;
         let failed = run.summarize_finite();
         let captured_powers = solver.capture_nodal_powers.unwrap_or_default();
         (
@@ -2431,13 +2404,11 @@ fn run_single_regime(
                 Some(23),
             ) {
                 drop(tensor);
-                fs::write(out_dir.join("nodal_power.atgtt"), comp.to_bytes())
-                    .map_err(|e| format!("write nodal_power.atgtt: {e}"))?;
+                fs::write(out_dir.join("nodal_power.atgtt"), comp.to_bytes())?;
                 fs::write(
                     out_dir.join("nodal_power_atg_manifest.csv"),
                     comp.format_manifest_csv(),
-                )
-                .map_err(|e| format!("write nodal_power_atg_manifest.csv: {e}"))?;
+                )?;
             }
         }
     }
@@ -2452,9 +2423,9 @@ fn run_single_regime(
     };
     let peak_vram_gb = vram.peak_gb();
     if opts.strict_g4 && peak_vram_gb < 80.0 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "--strict-g4 failed: peak VRAM {peak_vram_gb:.2} GB < 80.0 GB"
-        ));
+        )));
     }
 
     let summary = G4HeroRegimeSummary {
@@ -2499,7 +2470,7 @@ fn run_single_regime(
 pub(crate) fn run_bepu_hero_with_backend(
     opts: &G4HeroOpts,
     backend: &mut ComputeBackend,
-) -> Result<Vec<G4HeroRegimeSummary>, String> {
+) -> CliResult<Vec<G4HeroRegimeSummary>> {
     let total_vram_gib = check_strict_g4_pre(opts, backend)?;
     let multi = opts.regimes.len() > 1;
     let mut summaries = Vec::with_capacity(opts.regimes.len());
@@ -2524,72 +2495,56 @@ pub(crate) fn run_bepu_hero_with_backend(
                 combined.push('\n');
             }
         }
-        fs::write(opts.out_dir.join("g4_hero_report.txt"), combined)
-            .map_err(|e| format!("write combined g4_hero_report.txt: {e}"))?;
+        fs::write(opts.out_dir.join("g4_hero_report.txt"), combined)?;
     }
     Ok(summaries)
 }
 
 /// CLI entrypoint for `atome-cli bepu-hero <out_dir> [options]`.
 pub(crate) fn dispatch_bepu_hero(args: &[String]) -> ExitCode {
-    let opts = match parse_g4_hero_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let backend = match opts.backend.as_str() {
-        "cpu" => Ok(ComputeBackend::Cpu),
-        #[cfg(feature = "cuda")]
-        "gpu" => crate::backend::CudaBackendCtx::init(
-            opts.device,
-            &crate::gpu::bench::ptx_cache_dir_from_opt(opts.ptx_cache.clone()),
-        )
-        .map(ComputeBackend::Cuda),
-        other => Err(format!(
-            "backend '{other}' is not available in this build (cpu{})",
-            if cfg!(feature = "cuda") {
-                ", gpu"
-            } else {
-                "; rebuild with --features cuda for gpu"
+    let res: CliResult<()> = (|| {
+        let opts = parse_g4_hero_args(args)?;
+        let mut backend = match opts.backend.as_str() {
+            "cpu" => ComputeBackend::Cpu,
+            #[cfg(feature = "cuda")]
+            "gpu" => crate::backend::CudaBackendCtx::init(
+                opts.device,
+                &crate::gpu::bench::ptx_cache_dir_from_opt(opts.ptx_cache.clone()),
+            )
+            .map(ComputeBackend::Cuda)?,
+            other => {
+                return Err(CliError::Usage(format!(
+                    "backend '{other}' is not available in this build (cpu{})",
+                    if cfg!(feature = "cuda") {
+                        ", gpu"
+                    } else {
+                        "; rebuild with --features cuda for gpu"
+                    }
+                )));
             }
-        )),
-    };
-    let mut backend = match backend {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("bepu-hero error: {e}");
-            return ExitCode::from(2);
+        };
+        let summaries = run_bepu_hero_with_backend(&opts, &mut backend)?;
+        for s in &summaries {
+            println!(
+                "bepu-hero COMPLETE [{} | {} | {}]: {} {} cells x {}G | {} replicas ({} lanes, {} batches) | peak_vram={:.2} GiB ({:.2} GB) | k_std={:.1} pcm | wall={:.2}s",
+                s.regime.as_str(),
+                opts.backend,
+                s.th_tier,
+                s.mesh_label,
+                s.cells,
+                s.groups,
+                s.replicas,
+                s.lanes,
+                s.batches,
+                s.peak_vram_gib,
+                s.peak_vram_gb,
+                s.k_std_pcm,
+                s.wall_s
+            );
         }
-    };
-    match run_bepu_hero_with_backend(&opts, &mut backend) {
-        Ok(summaries) => {
-            for s in &summaries {
-                println!(
-                    "bepu-hero COMPLETE [{} | {} | {}]: {} {} cells x {}G | {} replicas ({} lanes, {} batches) | peak_vram={:.2} GiB ({:.2} GB) | k_std={:.1} pcm | wall={:.2}s",
-                    s.regime.as_str(),
-                    opts.backend,
-                    s.th_tier,
-                    s.mesh_label,
-                    s.cells,
-                    s.groups,
-                    s.replicas,
-                    s.lanes,
-                    s.batches,
-                    s.peak_vram_gib,
-                    s.peak_vram_gb,
-                    s.k_std_pcm,
-                    s.wall_s
-                );
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("bepu-hero error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("bepu-hero", res)
 }
 
 // ------------------------------------------------------------------------------------ //

@@ -8,6 +8,8 @@
 
 use tracing_subscriber::EnvFilter;
 
+use crate::error::{CliError, CliResult};
+
 // - enumerations section                                                             - //
 
 /// Output encoding for structured `tracing` events written to `stderr`.
@@ -126,9 +128,7 @@ fn apply_atome_log_env(spec: &str, cfg: &mut LogConfig) {
 /// assert_eq!(cfg.format, LogFormat::Json);
 /// assert_eq!(rest, vec!["spx-bench"]);
 /// ```
-pub fn parse_global_log_args(
-    args: &[String],
-) -> Result<(LogConfig, Vec<String>), String> {
+pub fn parse_global_log_args(args: &[String]) -> CliResult<(LogConfig, Vec<String>)> {
     let atome_env = std::env::var("ATOME_LOG").ok();
     let rust_log_env = std::env::var("RUST_LOG").ok();
     parse_global_log_args_with_env(args, atome_env.as_deref(), rust_log_env.as_deref())
@@ -139,7 +139,7 @@ fn parse_global_log_args_with_env(
     args: &[String],
     atome_log: Option<&str>,
     rust_log: Option<&str>,
-) -> Result<(LogConfig, Vec<String>), String> {
+) -> CliResult<(LogConfig, Vec<String>)> {
     let mut cfg = LogConfig::default();
     if let Some(spec) = atome_log {
         apply_atome_log_env(spec, &mut cfg);
@@ -152,36 +152,45 @@ fn parse_global_log_args_with_env(
     while i < args.len() {
         let arg = args[i].as_str();
         if arg == "--log-level" {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| "missing value after --log-level".to_owned())?;
+            let val = args.get(i + 1).ok_or_else(|| {
+                CliError::Usage("missing value after --log-level".to_owned())
+            })?;
             let lvl = parse_level_token(val).ok_or_else(|| {
-                format!(
-                    "invalid --log-level `{val}` (expected trace|debug|info|warn|error|off)"
-                )
+                CliError::Usage(format!(
+                    "invalid --log-level `{val}` \
+                     (expected trace|debug|info|warn|error|off)"
+                ))
             })?;
             lvl.clone_into(&mut cfg.filter);
             i += 2;
         } else if let Some(val) = arg.strip_prefix("--log-level=") {
             let lvl = parse_level_token(val).ok_or_else(|| {
-                format!(
-                    "invalid --log-level `{val}` (expected trace|debug|info|warn|error|off)"
-                )
+                CliError::Usage(format!(
+                    "invalid --log-level `{val}` \
+                     (expected trace|debug|info|warn|error|off)"
+                ))
             })?;
             lvl.clone_into(&mut cfg.filter);
             i += 1;
         } else if arg == "--log-format" {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| "missing value after --log-format".to_owned())?;
+            let val = args.get(i + 1).ok_or_else(|| {
+                CliError::Usage("missing value after --log-format".to_owned())
+            })?;
             cfg.format = parse_format_token(val).ok_or_else(|| {
-                format!("invalid --log-format `{val}` (expected text|json)")
+                CliError::Usage(format!(
+                    "invalid --log-format `{val}` (expected text|json)"
+                ))
             })?;
             i += 2;
         } else if let Some(val) = arg.strip_prefix("--log-format=") {
             cfg.format = parse_format_token(val).ok_or_else(|| {
-                format!("invalid --log-format `{val}` (expected text|json)")
+                CliError::Usage(format!(
+                    "invalid --log-format `{val}` (expected text|json)"
+                ))
             })?;
+            i += 1;
+        } else if arg == "--quiet" || arg == "-q" {
+            "error".clone_into(&mut cfg.filter);
             i += 1;
         } else if arg == "--log-no-time" {
             cfg.show_time = false;
