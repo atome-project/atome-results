@@ -1,0 +1,10 @@
+deck,mode,openmc_k_mean,se_pcm,active_histories,cpu_rate_p_s,geom_ok
+spx-cmp,hom,1.037985,2.52,648000000,12878.6,true
+spx-c1d,hom,1.004978,2.61,648000000,12574.8,true
+spx-nominal,hom,1.057156,2.57,648000000,13772.7,true
+spx-cmp-void,hom,1.057727,3.94,260000000,14828.6,true
+spx-cmp-ari,hom,0.946462,5.33,184000000,15164.0,true
+spx-cmp-dop600,hom,1.042940,5.74,184000000,13768.9,true
+spx-cmp-dop2500,hom,1.026313,5.26,184000000,14010.4,true
+spx-cmp-het,het,1.035760,6.27,132000000,3534.7,true
+spx-cmp-het-ari,het,0.949917,5.96,132000000,3617.7,true

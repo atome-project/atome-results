@@ -1,0 +1,4 @@
+study=atome-continuous-mc
+schema=3.0.0-ce
+openmc_baseline=0.15.3 (9 states, 3.02B active histories)
+gpu_status=pending_colab_mc_gpu_cert

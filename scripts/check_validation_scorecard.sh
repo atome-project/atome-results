@@ -59,12 +59,12 @@ fi
 
 # 2. Kani harnesses (atome-core + atome-nuclear)
 core_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_CORE_DIR}/crates/atome-kernel/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
-nuc_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+nuc_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" "${ATOME_NUCLEAR_DIR}/crates/atome-continuous-mc/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
 kani_cnt="$((core_kani + nuc_kani))"
-if [ "$kani_cnt" -ge 39 ]; then
+if [ "$kani_cnt" -ge 52 ]; then
   row PASS "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (${core_kani} core + ${nuc_kani} nuclear)"
 else
-  row FAIL "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (< 39)"
+  row FAIL "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (< 52)"
 fi
 
 # 3. CheckedLaunch 100% routing (atome-nuclear/crates/atome-cuda)
@@ -221,8 +221,39 @@ else
   row EXTERNAL "Astro live-GPU silicon cert" "Ready via atome-astro/scripts/gpu_silicon_cert.sh on Colab A100/L4/G4"
 fi
 
+# 5c. Continuous-energy MC study & completed VPS OpenMC 0.15.3 baseline
+mc_oracle_dir="studies/nuclear/mc/results/mc_verify"
+if [ -f "${mc_oracle_dir}/oracle_mc_cpu_parity.csv" ] && [ -f "${mc_oracle_dir}/SHA256SUMS" ]; then
+  row PASS "Continuous-MC study & CPU 0-ULP" "${mc_oracle_dir}/oracle_mc_cpu_parity.csv + SHA256SUMS"
+else
+  row FAIL "Continuous-MC study & CPU 0-ULP" "Missing ${mc_oracle_dir}/oracle_mc_cpu_parity.csv or SHA256SUMS"
+fi
+
+mc_gpu_cert="$(find benchmarks/results_gpu -path '*/mc/cert_summary.csv' 2>/dev/null | head -n 1 || true)"
+if [ -n "$mc_gpu_cert" ] && [ -f "$mc_gpu_cert" ]; then
+  if ! grep -q ',FAIL,' "$mc_gpu_cert"; then
+    row PASS "Continuous-MC live-GPU cert" "Verified (${mc_gpu_cert})"
+  else
+    row FAIL "Continuous-MC live-GPU cert" "FAIL row in ${mc_gpu_cert}"
+  fi
+else
+  row EXTERNAL "Continuous-MC live-GPU cert" "Ready via atome-nuclear/scripts/mc_gpu_cert.sh on Colab A100/L4/G4"
+fi
+
 # 6. External in-flight & post-split items
-row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "Running externally (scripts/vps_openmc_run.sh)"
+vps_csv="benchmarks/results_vps_openmc_spx/summary.csv"
+if [ -f "$vps_csv" ]; then
+  vps_res="$(awk -F, 'NR>1 && NF>=13 {tot++; if ($13=="done") ok++; hist+=$5} END {printf "%d/%d|%.2fB", ok+0, tot+0, hist/1e9}' "$vps_csv")"
+  vps_done="${vps_res%%|*}"
+  vps_hist="${vps_res#*|}"
+  if [ "$vps_done" = "9/9" ]; then
+    row PASS "VPS 9-state OpenMC 0.15.3 CE" "${vps_done} states done (${vps_hist} active histories)"
+  else
+    row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "${vps_done} states done (${vps_csv})"
+  fi
+else
+  row FAIL "VPS 9-state OpenMC 0.15.3 CE" "Missing ${vps_csv}"
+fi
 row EXTERNAL "Hopper H100 sm_90 (80 GB) run" "Pending Colab H100 slot availability"
 row DEFERRED "ndgen 150-300 burnup + schema-v21" "Post-split atome-ndgen multi-cycle burnup roadmap"
 

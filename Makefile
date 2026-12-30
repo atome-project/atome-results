@@ -79,7 +79,7 @@ CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CAC
 	deplete-3d-bench-gpu transient-3d-bench-gpu report-assets-gpu pack-gpu-results prune-results
 
 help:
-	@echo "atome-results Makefile targets (12 crates, 13 Typst PDFs):"
+	@echo "atome-results Makefile targets (13 crates, 14 Typst PDFs):"
 	@echo "  fmt                    Format all Rust workspace sources (cargo fmt --all)"
 	@echo "  fmt-check              Check Rust formatting and 90-col SPDX/banner style rules"
 	@echo "  clippy                 Workspace clippy with -D warnings (all 11 crates)"
@@ -90,11 +90,11 @@ help:
 	@echo "  deny                   Check advisories, bans, licenses, and sources (cargo-deny)"
 	@echo "  machete                Check for unused dependencies (cargo-machete)"
 	@echo "  scorecard              Run scripts/check_validation_scorecard.sh"
-	@echo "  docs                   Compile all 13 Typst PDFs into export/ (0 warnings)"
+	@echo "  docs                   Compile all 14 Typst PDFs into export/ (0 warnings)"
 	@echo "  docs-superphenix       Compile Superphenix monograph -> export/main_superphenix.pdf"
 	@echo "  docs-bench             Compile cross-hardware GPU benchmark report -> export/main_benchmarks.pdf"
 	@echo "  docs-guide             Compile plain-language visual handbook -> export/main_guide.pdf"
-	@echo "  docs-studies           Compile astrid, phenix, vera, msre, and ebr2 PDFs -> export/"
+	@echo "  docs-studies           Compile astrid, phenix, vera, msre, ebr2, and mc PDFs -> export/"
 	@echo "  docs-astro             Compile schwarzschild_bh, kerr_bh, galaxy, and stars PDFs -> export/"
 	@echo "  docs-m35               Compile multi-library GLLS assimilation report -> export/main_m35_assimilation.pdf"
 	@echo "  check-spx-model        Run studies/nuclear/sfr/superphenix/model against atome-sdk (sfr)"
@@ -130,6 +130,7 @@ test:
 	cargo run -p vera-model --locked
 	cargo run -p msre-model --locked
 	cargo run -p ebr2-model --locked
+	cargo run -p mc-model --locked
 	cargo run -p schwarzschild-bh-model --locked
 	cargo run -p kerr-bh-model --locked
 	cargo run -p galaxy-nbody-model --locked
@@ -170,6 +171,7 @@ docs-studies:
 	typst compile --root . studies/nuclear/pwr/vera/report/main_vera.typ export/main_vera.pdf
 	typst compile --root . studies/nuclear/msr/msre/report/main_msre.typ export/main_msre.pdf
 	typst compile --root . studies/nuclear/sfr/ebr2/report/main_ebr2.typ export/main_ebr2.pdf
+	typst compile --root . studies/nuclear/mc/report/main_mc.typ export/main_mc.pdf
 
 docs-astro:
 	mkdir -p export

@@ -17,4 +17,8 @@ atome-pwr = { path = "../atome-nuclear/crates/atome-pwr" }
 atome-msr = { path = "../atome-nuclear/crates/atome-msr" }
 atome-sdk = { path = "../atome-nuclear/crates/atome-sdk" }
 atome-cuda = { path = "../atome-nuclear/crates/atome-cuda" }
+atome-continuous-mc = { path = "../atome-nuclear/crates/atome-continuous-mc" }
+atome-mc-kernel = { path = "../atome-mc/crates/atome-mc-kernel" }
+atome-mc-adapter = { path = "../atome-mc/crates/atome-mc-adapter" }
+atome-mc-cuda = { path = "../atome-mc/crates/atome-mc-cuda" }
 atome-astro = { path = "../atome-astro" }

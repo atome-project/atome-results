@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Combined turnkey NVIDIA GPU validation runner for BOTH Phase 2.3 (atome-astro)
-# and Phase 4 (atome-nuclear Paper 1 NCU CSV closure + live-GPU re-check).
+# Combined turnkey NVIDIA GPU validation runner for Phase 2.3 (atome-astro),
+# Phase 3 (atome-continuous-mc), and Phase 4 (atome-nuclear Paper 1 NCU CSV
+# closure + live-GPU re-check).
 #
 # Usage (Colab A100 / L4 / G4):
 #   bash atome-results/scripts/colab_phase2_phase4_gpu_validate.sh [options]
 #
 # Stages:
-#   Part 1 (Phase 4): Export CSV counters from archived ncu_counters.ncu-rep
-#                     (auto-discovered on Drive or via --ncu-rep), or recapture
-#                     with `gpu_bench --mode counters --kernels spmv` if absent.
-#   Part 2 (Phase 4): Re-verify atome-nuclear live-GPU parity tests
-#                     (ATOME_REQUIRE_GPU=1), atome-th h_conv_scale tests, and
-#                     4-tool compute-sanitizer (memcheck/racecheck/synccheck/initcheck).
-#   Part 3 (Phase 2): Run atome-astro/scripts/gpu_silicon_cert.sh (5-stage cert:
-#                     10/10 nvcc 0-spill, live-GPU parity, 4-tool sanitizer,
-#                     11/11 oracles, gpu_microbench.sh).
-#   Pack:             Writes COMBINED_GPU_SCORECARD.md + SHA256SUMS + tarball.
+#   Part 1 (Phase 4):   Export CSV counters from archived ncu_counters.ncu-rep
+#                       (auto-discovered on Drive or via --ncu-rep), or recapture
+#                       with `gpu_bench --mode counters --kernels spmv`.
+#   Part 2 (Phase 4):   Re-verify atome-nuclear live-GPU parity tests
+#                       (ATOME_REQUIRE_GPU=1), atome-th h_conv_scale tests, and
+#                       4-tool compute-sanitizer.
+#   Part 3 (Phase 3):   Run atome-nuclear/scripts/mc_gpu_cert.sh (5-stage cert:
+#                       6/6 nvcc 0-spill, live parity + parity-gpu, 4-tool
+#                       sanitizer, Tier 1-3 decks, scaling & energy-sort ablation).
+#   Part 4 (Phase 2.3): Run atome-astro/scripts/gpu_silicon_cert.sh (5-stage cert:
+#                       10/10 nvcc 0-spill, live-GPU parity, 4-tool sanitizer,
+#                       11/11 oracles, gpu_microbench.sh).
+#   Pack:               Writes COMBINED_GPU_SCORECARD.md + SHA256SUMS + tarball.
 
 set -euo pipefail
 
@@ -24,9 +28,13 @@ DRY_RUN=0
 SKIP_4K=0
 SKIP_SANITIZE=0
 SKIP_ASTRO=0
+SKIP_MC=0
 SKIP_NUCLEAR=0
 RERUN_NCU=0
+WITH_10M=0
 NCU_REP=""
+MC_BUNDLE=""
+MC_OPENMC_XS=""
 SLOT="auto"
 OUT_DIR=""
 
@@ -39,10 +47,14 @@ Options:
   --out-dir <dir>                   Output directory (default: export/phase2_phase4_gpu/<slot>_<UTC>)
   --ncu-rep <path>                  Existing ncu_counters.ncu-rep for Paper 1 CSV export
   --rerun-ncu                       Force fresh NCU spmv capture even if .ncu-rep exists
+  --mc-bundle <path>                Prebuilt Schema 3.0.0-ce bundle.h5 for Phase 3 MC cert
+  --mc-openmc-xs <dir>              OpenMC HDF5 dir converted for Phase 3 MC cert
+  --with-10m                        Include 10M histories/batch in Phase 3 scaling sweep
   --skip-4k                         Skip 4K frames in atome-astro gpu_microbench.sh
-  --skip-sanitize                   Skip 4-tool compute-sanitizer in Parts 2 & 3
-  --skip-nuclear                    Skip Parts 1 & 2 (run only Phase 2.3 astro cert)
-  --skip-astro                      Skip Part 3 (run only Phase 4 nuclear checks)
+  --skip-sanitize                   Skip 4-tool compute-sanitizer in Parts 2, 3 & 4
+  --skip-nuclear                    Skip Parts 1 & 2 (Phase 4 nuclear checks)
+  --skip-mc                         Skip Part 3 (Phase 3 continuous-MC cert)
+  --skip-astro                      Skip Part 4 (Phase 2.3 astro cert)
   --dry-run                         Validate paths & print planned commands without GPU
   -h, --help                        Show this help message
 EOF
@@ -53,10 +65,14 @@ while [[ $# -gt 0 ]]; do
     --slot) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; SLOT="$2"; shift 2 ;;
     --out-dir) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; OUT_DIR="$2"; shift 2 ;;
     --ncu-rep) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; NCU_REP="$2"; shift 2 ;;
+    --mc-bundle) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; MC_BUNDLE="$2"; shift 2 ;;
+    --mc-openmc-xs) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; MC_OPENMC_XS="$2"; shift 2 ;;
     --rerun-ncu) RERUN_NCU=1; shift ;;
+    --with-10m) WITH_10M=1; shift ;;
     --skip-4k) SKIP_4K=1; shift ;;
     --skip-sanitize) SKIP_SANITIZE=1; shift ;;
     --skip-nuclear) SKIP_NUCLEAR=1; shift ;;
+    --skip-mc) SKIP_MC=1; shift ;;
     --skip-astro) SKIP_ASTRO=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -73,6 +89,10 @@ ASTRO_DIR="${ATOME_ASTRO_DIR:-${PARENT_ROOT}/atome-astro}"
 
 if [[ "${SKIP_NUCLEAR}" -eq 0 && ! -f "${NUCLEAR_DIR}/scripts/gpu_bench" ]]; then
   echo "error: atome-nuclear/scripts/gpu_bench not found at ${NUCLEAR_DIR}" >&2
+  exit 1
+fi
+if [[ "${SKIP_MC}" -eq 0 && ! -f "${NUCLEAR_DIR}/scripts/mc_gpu_cert.sh" ]]; then
+  echo "error: atome-nuclear/scripts/mc_gpu_cert.sh not found at ${NUCLEAR_DIR}" >&2
   exit 1
 fi
 if [[ "${SKIP_ASTRO}" -eq 0 && ! -f "${ASTRO_DIR}/scripts/gpu_silicon_cert.sh" ]]; then
@@ -108,6 +128,20 @@ if [[ -z "${OUT_DIR}" ]]; then
   OUT_DIR="${RESULTS_ROOT}/export/phase2_phase4_gpu/${SLOT_LABEL}_${STAMP}"
 fi
 
+MC_ARGS=(--out-dir "${OUT_DIR}/mc")
+if [[ -n "${MC_BUNDLE}" ]]; then
+  MC_ARGS+=(--bundle "${MC_BUNDLE}")
+fi
+if [[ -n "${MC_OPENMC_XS}" ]]; then
+  MC_ARGS+=(--openmc-xs "${MC_OPENMC_XS}")
+fi
+if [[ "${WITH_10M}" -eq 1 ]]; then
+  MC_ARGS+=(--with-10m)
+fi
+if [[ "${SKIP_SANITIZE}" -eq 1 ]]; then
+  MC_ARGS+=(--skip-sanitize)
+fi
+
 ASTRO_ARGS=(--out-dir "${OUT_DIR}/astro")
 if [[ "${SKIP_4K}" -eq 0 ]]; then
   ASTRO_ARGS+=(--also-4k)
@@ -117,29 +151,34 @@ if [[ "${SKIP_SANITIZE}" -eq 1 ]]; then
 fi
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
-  echo "=== DRY RUN: Combined Phase 2.3 (Astro) + Phase 4 (Nuclear) GPU Validation ==="
+  echo "=== DRY RUN: Combined Phase 2.3 (Astro) + Phase 3 (MC) + Phase 4 (Nuclear) GPU Validation ==="
   echo "slot=${SLOT_LABEL} out_dir=${OUT_DIR}"
   echo "nuclear_dir=${NUCLEAR_DIR}"
   echo "astro_dir=${ASTRO_DIR}"
   if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
     if [[ -n "${NCU_REP}" && "${RERUN_NCU}" -eq 0 ]]; then
-      echo "[Part 1/3] Phase 4 NCU CSV export: ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode export-ncu --ncu-rep ${NCU_REP} --label phase4_ncu_compact"
+      echo "[Part 1/4] Phase 4 NCU CSV export: ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode export-ncu --ncu-rep ${NCU_REP} --label phase4_ncu_compact"
     else
-      echo "[Part 1/3] Phase 4 NCU recapture + CSV: ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode counters --kernels spmv --label phase4_ncu_compact"
+      echo "[Part 1/4] Phase 4 NCU recapture + CSV: ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode counters --kernels spmv --label phase4_ncu_compact"
     fi
-    echo "[Part 2/3] Phase 4 Nuclear live-GPU: cargo test -p atome-th --locked && gpu_bench ${SLOT} --mode tests --label phase4_tests"
+    echo "[Part 2/4] Phase 4 Nuclear live-GPU: cargo test -p atome-th --locked && gpu_bench ${SLOT} --mode tests --label phase4_tests"
     if [[ "${SKIP_SANITIZE}" -eq 0 ]]; then
       echo "           + 4-tool compute-sanitizer: ${NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode sanitize --label phase4_sanitize"
     else
       echo "           + compute-sanitizer SKIPPED (--skip-sanitize)"
     fi
   else
-    echo "[Part 1-2/3] SKIPPED (--skip-nuclear)"
+    echo "[Part 1-2/4] SKIPPED (--skip-nuclear)"
+  fi
+  if [[ "${SKIP_MC}" -eq 0 ]]; then
+    echo "[Part 3/4] Phase 3 Continuous-MC cert: bash ${NUCLEAR_DIR}/scripts/mc_gpu_cert.sh ${MC_ARGS[*]}"
+  else
+    echo "[Part 3/4] SKIPPED (--skip-mc)"
   fi
   if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
-    echo "[Part 3/3] Phase 2.3 Astro cert: bash ${ASTRO_DIR}/scripts/gpu_silicon_cert.sh ${ASTRO_ARGS[*]}"
+    echo "[Part 4/4] Phase 2.3 Astro cert: bash ${ASTRO_DIR}/scripts/gpu_silicon_cert.sh ${ASTRO_ARGS[*]}"
   else
-    echo "[Part 3/3] SKIPPED (--skip-astro)"
+    echo "[Part 4/4] SKIPPED (--skip-astro)"
   fi
   echo "[Pack] Write ${OUT_DIR}/COMBINED_GPU_SCORECARD.md, SHA256SUMS, and tarball"
   echo "=== DRY RUN OK ==="
@@ -157,10 +196,10 @@ GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1)"
 CAP="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1)"
 DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1)"
 
-mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
+mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
 SCORECARD="${OUT_DIR}/COMBINED_GPU_SCORECARD.md"
 cat > "${SCORECARD}" <<EOF
-# Combined Phase 2.3 (Astro) + Phase 4 (Nuclear) GPU Validation Scorecard
+# Combined Phase 2.3 (Astro) + Phase 3 (Continuous-MC) + Phase 4 (Nuclear) GPU Scorecard
 
 - **Timestamp (UTC):** \`${STAMP}\`
 - **GPU:** \`${GPU_NAME}\` (CC \`${CAP}\`, driver \`${DRIVER_VER}\`)
@@ -176,7 +215,7 @@ record_row() {
 }
 
 if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
-  echo "=== [Part 1/3] Phase 4: Paper 1 NCU CSV export / capture ==="
+  echo "=== [Part 1/4] Phase 4: Paper 1 NCU CSV export / capture ==="
   if [[ -n "${NCU_REP}" && "${RERUN_NCU}" -eq 0 ]]; then
     bash "${NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
       --mode export-ncu --ncu-rep "${NCU_REP}" --label phase4_ncu_compact \
@@ -193,7 +232,7 @@ if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
     cp -r "${NCU_SRC}/." "${OUT_DIR}/nuclear/"
   fi
 
-  echo "=== [Part 2/3] Phase 4: atome-nuclear live-GPU + atome-th h_conv_scale ==="
+  echo "=== [Part 2/4] Phase 4: atome-nuclear live-GPU + atome-th h_conv_scale ==="
   (cd "${NUCLEAR_DIR}" && cargo test -p atome-th --locked -- subchannel) \
     2>&1 | tee "${OUT_DIR}/logs/part2_atome_th.log"
   record_row "Phase 4" "atome-th h_conv_scale tests" "PASS" "logs/part2_atome_th.log"
@@ -213,10 +252,17 @@ if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
   fi
 fi
 
+if [[ "${SKIP_MC}" -eq 0 ]]; then
+  echo "=== [Part 3/4] Phase 3: atome-continuous-mc 5-stage GPU silicon cert ==="
+  bash "${NUCLEAR_DIR}/scripts/mc_gpu_cert.sh" "${MC_ARGS[@]}" \
+    2>&1 | tee "${OUT_DIR}/logs/part3_mc_cert.log"
+  record_row "Phase 3" "atome-continuous-mc 5-stage GPU cert" "PASS" "mc/cert_summary.csv"
+fi
+
 if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
-  echo "=== [Part 3/3] Phase 2.3: atome-astro 5-stage GPU silicon cert ==="
+  echo "=== [Part 4/4] Phase 2.3: atome-astro 5-stage GPU silicon cert ==="
   bash "${ASTRO_DIR}/scripts/gpu_silicon_cert.sh" "${ASTRO_ARGS[@]}" \
-    2>&1 | tee "${OUT_DIR}/logs/part3_astro_cert.log"
+    2>&1 | tee "${OUT_DIR}/logs/part4_astro_cert.log"
   record_row "Phase 2.3" "atome-astro 5-stage GPU silicon cert" "PASS" "astro/cert_summary.csv"
 fi
 
