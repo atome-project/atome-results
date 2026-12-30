@@ -58,8 +58,8 @@ else
 fi
 
 # 2. Kani harnesses (atome-core + atome-nuclear)
-core_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_CORE_DIR}/crates/atome-kernel/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
-nuc_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" "${ATOME_NUCLEAR_DIR}/crates/atome-continuous-mc/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+core_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_CORE_DIR}/crates/atome-kernel/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+nuc_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" "${ATOME_NUCLEAR_DIR}/crates/atome-continuous-mc/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
 kani_cnt="$((core_kani + nuc_kani))"
 if [ "$kani_cnt" -ge 52 ]; then
   row PASS "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (${core_kani} core + ${nuc_kani} nuclear)"
@@ -68,9 +68,9 @@ else
 fi
 
 # 3. CheckedLaunch 100% routing (atome-nuclear/crates/atome-cuda)
-cl_cnt="$((grep -rn 'CheckedLaunch::new' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
-sig_cnt="$((grep -rn 'KernelSig {' "${ATOME_CUDA_DIR}/src/launch.rs" 2>/dev/null || true) | wc -l | tr -d ' ')"
-raw_cnt="$((grep -rn 'launch_builder' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | { grep -v 'launch.rs:' || true; } | wc -l | tr -d ' ')"
+cl_cnt="$( (grep -rn 'CheckedLaunch::new' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+sig_cnt="$( (grep -rn 'KernelSig {' "${ATOME_CUDA_DIR}/src/launch.rs" 2>/dev/null || true) | wc -l | tr -d ' ')"
+raw_cnt="$( (grep -rn 'launch_builder' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | { grep -v 'launch.rs:' || true; } | wc -l | tr -d ' ')"
 if [ "$cl_cnt" -ge 104 ] && [ "$sig_cnt" -ge 70 ] && [ "$raw_cnt" -eq 0 ]; then
   row PASS "CUDA CheckedLaunch routing" "${cl_cnt}/${cl_cnt} sites, ${sig_cnt} KernelSig, ${raw_cnt} raw"
 else
@@ -166,7 +166,7 @@ fi
 
 # 5b. Astrophysics (atome-astro + studies/astro/)
 astro_proofs="$(find "${ATOME_ASTRO_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
-astro_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_ASTRO_DIR}/crates" 2>/dev/null || true) | wc -l | tr -d ' ')"
+astro_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_ASTRO_DIR}/crates" 2>/dev/null || true) | wc -l | tr -d ' ')"
 astro_rocq="$(find "${ATOME_ASTRO_DIR}/rocq" -maxdepth 2 -name '*.v' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$astro_proofs" -ge 22 ] && [ "$astro_kani" -ge 26 ] && [ "$astro_rocq" -ge 8 ]; then
   row PASS "atome-astro proofs (L1/L2/L3)" "${astro_rocq} Rocq, ${astro_proofs} Creusot, ${astro_kani} Kani"
