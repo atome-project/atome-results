@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   typst-reports:
@@ -30,10 +31,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-nuclear
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-nuclear
       - uses: actions/checkout@v6
         with:
@@ -81,10 +84,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-nuclear
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-nuclear
       - uses: actions/checkout@v6
         with:
@@ -117,10 +122,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-nuclear
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-nuclear
       - uses: actions/checkout@v6
         with:
