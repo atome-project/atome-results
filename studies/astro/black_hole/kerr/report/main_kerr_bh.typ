@@ -2,6 +2,8 @@
 
 #let shadow-rows = csv("../results/kerr_a998_planck/bardeen_shadow.csv")
 #let parity-rows = csv("../results/kerr_a998_planck/parity_summary.csv")
+#let bardeen-rows = csv("../results/kerr_a998_planck/oracle_bardeen_shadow.csv")
+#let eht-rows = csv("../results/kerr_a998_planck/oracle_eht_gold.csv")
 
 #show: spec-doc.with(
   title: [Rotating Kerr Black Hole #linebreak() Outgoing Kerr--Schild Study],
@@ -10,7 +12,7 @@
   short-title: "Kerr BH Study",
   version: "v0.2",
   authors: ("atome-project",),
-  date: "2026-12-27",
+  date: "2026-12-30",
   abstract: [
     This report documents the rotating Kerr black hole study in `studies/astro/black_hole/kerr/`. Consuming `atome-astro::kerr` in horizon-penetrating outgoing Kerr--Schild coordinates (`spin` axis `+y`), the engine integrates exact 6D Hamiltonian null geodesics with 4th-order Runge--Kutta, reproduces Bardeen (1973) equatorial D-shadow asymmetry across spins $a^* in {0.0, 0.6, 0.998}$, evaluates unclamped covariant Planck blackbody emission with Lupton `asinh` tone mapping, and achieves exact `0`-ULP parity between Rust CPU and CUDA C++20 `grrt_kerr.cu`.
   ],
@@ -75,11 +77,54 @@ The accretion disk inner edge anchors directly at the exact Bardeen--Press--Teuk
   caption: [Exact `0`-ULP agreement between `atome_astro::kerr` CPU and C++20 host emulation of header-free `kernels/grrt_kerr.cu` (`max_abs_diff=0.000e0`, `real=219`, `virtual=1991`, `boundary=59427`, `horizon=23`).],
 ) <tab:kerr-parity>
 
+= Quantitative External Oracles (Bardeen 1973 \& EHT Gold 2020)
+
+#figure(
+  kind: table,
+  table(
+    columns: (0.7fr, 0.7fr, 1.1fr, 1.1fr, 1.0fr, 1.0fr, 0.6fr),
+    align: (right, right, right, right, right, right, center),
+    table.header([*$a^*$*], [*Angles*], [*Max Rel Err*], [*RMS Rel Err*], [*$alpha_"left"\/M$*], [*$alpha_"right"\/M$*], [*Pass*]),
+    ..bardeen-rows.slice(1).map(r => (
+      raw(r.at(0)),
+      raw(r.at(1)),
+      raw(r.at(2)),
+      raw(r.at(3)),
+      raw(r.at(4)),
+      raw(r.at(5)),
+      raw(r.at(6)),
+    )).flatten(),
+  ),
+  caption: [Asymptotic 4-spin Bardeen (1973) shadow contour oracle ($r_"cam" = 10^5 M$, `32` polar angles, gate: `max_rel_err < 1e-4`).],
+) <tab:kerr-bardeen-oracle>
+
+#figure(
+  kind: table,
+  table(
+    columns: (0.7fr, 1.0fr, 0.8fr, 0.8fr, 0.8fr, 0.8fr, 0.7fr, 0.8fr, 0.8fr),
+    align: (right, right, right, right, right, right, right, right, right),
+    table.header([*GHz*], [*Flux*], [*$|m|$*], [*$v$*], [*$d\/M$*], [*$w\/M$*], [*$w\/d$*], [*$|beta_2|$*], [*Viol*]),
+    ..eht-rows.slice(1).map(r => (
+      raw(r.at(0)),
+      raw(r.at(1)),
+      raw(r.at(2)),
+      raw(r.at(3)),
+      raw(r.at(4)),
+      raw(r.at(5)),
+      raw(r.at(6)),
+      raw(r.at(9)),
+      raw(r.at(11)),
+    )).flatten(),
+  ),
+  caption: [EHT Gold (2020) / `ipole` polarized cross-benchmark metrics at `86`, `230`, and `345 GHz` (`pw_drift = 5.224e-15`, `faraday_err = 0.0`).],
+) <tab:kerr-eht-oracle>
+
 = Reproducibility
 
 ```zsh
 cargo test -p kerr-bh-model --locked
 cargo run -p kerr-bh-model --locked
 cargo run -p kerr-bh-model --locked -- --emit-shadow-csv studies/astro/black_hole/kerr/results/kerr_a998_planck/bardeen_shadow.csv
+cargo run -p kerr-bh-model --locked -- --emit-oracles studies/astro/black_hole/kerr/results/kerr_a998_planck
 typst compile --root . studies/astro/black_hole/kerr/report/main_kerr_bh.typ export/main_kerr_bh.pdf
 ```

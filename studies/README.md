@@ -35,13 +35,14 @@ Result directories under `results/` are always named by **physics domain** rathe
 
 ---
 
-## Astrophysics Studies (`studies/astro/` — `3` Runnable Workspace Crates)
+## Astrophysics Studies (`studies/astro/` — `4` Runnable Workspace Crates)
 
 | Study | Crate | Dependency | Typst PDF (`make docs-astro`) | Scope |
 | :--- | :--- | :--- | :--- | :--- |
-| [`studies/astro/black_hole/schwarzschild/`](astro/black_hole/schwarzschild/README.md) | `schwarzschild-bh-model` | `atome-astro` | `export/main_schwarzschild_bh.pdf` | Non-rotating Schwarzschild (`r_s = 2M`) 3D Woodcock RT, unclamped Planck + Lupton `asinh`, A100 18K True IMAX |
-| [`studies/astro/black_hole/kerr/`](astro/black_hole/kerr/README.md) | `kerr-bh-model` | `atome-astro` | `export/main_kerr_bh.pdf` | Rotating Kerr (`a* = 0.998`) outgoing Kerr–Schild Hamiltonian RK4, Bardeen D-shadow & covariant Planck beaming |
-| [`studies/astro/galaxy/`](astro/galaxy/README.md) | `galaxy-nbody-model` | `atome-astro` | `export/main_galaxy.pdf` | Z-up multi-population N-body spiral & major merger, KDK leapfrog, Barnes-Hut octree & `0`-ULP direct parity |
+| [`studies/astro/black_hole/schwarzschild/`](astro/black_hole/schwarzschild/README.md) | `schwarzschild-bh-model` | `atome-astro` | `export/main_schwarzschild_bh.pdf` | Non-rotating Schwarzschild (`r_s = 2M`) 3D Woodcock RT, Bardeen contour oracle, unclamped Planck + Lupton `asinh`, A100 18K True IMAX |
+| [`studies/astro/black_hole/kerr/`](astro/black_hole/kerr/README.md) | `kerr-bh-model` | `atome-astro` | `export/main_kerr_bh.pdf` | Rotating Kerr (`a* = 0.998`) outgoing Kerr–Schild Hamiltonian RK4, 4-spin Bardeen & EHT Gold 2020 oracles |
+| [`studies/astro/galaxy/`](astro/galaxy/README.md) | `galaxy-nbody-model` | `atome-astro` | `export/main_galaxy.pdf` | Z-up multi-population N-body spiral & major merger, Sod/Sedov convergence, quadrupole CDF, CCM89/Pascucci dust RT |
+| [`studies/astro/stars/`](astro/stars/README.md) | `stars-model` | `atome-astro` | `export/main_stars.pdf` | Track E TOV (4 EOS), NICER GL-32 self-lensing, Neckel & Labs 5-band 1D LTE RT, Nomoto `W7`, CRAM-16 vs. Bateman |
 
 ---
 
@@ -53,6 +54,6 @@ From the repository root:
 # Run all workspace unit/doc/prototype tests and all study binaries
 make test
 
-# Compile all 12 Typst PDFs (0 warnings)
+# Compile all 13 Typst PDFs (0 warnings)
 make docs
 ```

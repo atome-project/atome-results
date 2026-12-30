@@ -2,7 +2,7 @@
 
 **`atome-results`** holds all reactor studies, validation benchmarks, hardware scorecards, and Typst PDF reports for the **[Atome Project](https://github.com/atome-project)**.
 
-It is an **11-crate Cargo workspace** (`atome-sfr-bench` plus **7 nuclear reactor study models** under `studies/nuclear/` and **3 astrophysics study models** under `studies/astro/`) mirroring [`atome-nuclear`](https://github.com/atome-project/atome-nuclear)'s family feature gates (`sfr`, `pwr`, `msr`) and [`atome-astro`](https://github.com/atome-project/atome-astro) atop [`atome-core`](https://github.com/atome-project/atome-core) and [`atome-mc`](https://github.com/atome-project/atome-mc). All result directories are named by **physics domain** rather than internal development phases.
+It is a **12-crate Cargo workspace** (`atome-sfr-bench` plus **7 nuclear reactor study models** under `studies/nuclear/` and **4 astrophysics study models** under `studies/astro/`) mirroring [`atome-nuclear`](https://github.com/atome-project/atome-nuclear)'s family feature gates (`sfr`, `pwr`, `msr`) and [`atome-astro`](https://github.com/atome-project/atome-astro) atop [`atome-core`](https://github.com/atome-project/atome-core) and [`atome-mc`](https://github.com/atome-project/atome-mc). All result directories are named by **physics domain** rather than internal development phases.
 
 ---
 
@@ -10,13 +10,13 @@ It is an **11-crate Cargo workspace** (`atome-sfr-bench` plus **7 nuclear reacto
 
 | Gate / Inventory | Verified Count | Command |
 | :--- | :--- | :--- |
-| Cargo workspace crates | **11** (`atome-sfr-bench` + **7** nuclear + **3** astro models) | `Cargo.toml` |
+| Cargo workspace crates | **12** (`atome-sfr-bench` + **7** nuclear + **4** astro models) | `Cargo.toml` |
 | Workspace unit tests (`--lib`) | **109** active passing (`103` runner + `6` study models; `7` ignored heavy timing baselines) | `make test` |
 | Workspace doc-tests (`--doc`) | **33** passing (`19` runner + `14` across study models) | `make test` |
 | Prototype integration tests | **3** passing (`2` `atg_physics_prototype` + `1` `jfnk_prototype`) | `make test` |
 | Cross-language OxCaml↔Rust tests | **6/6** passing (`atome-ndgen` → HDF5/JSON → Rust `atome-io`/`atome-neutronics`) | `OPAM_SWITCH=<switch> make test-cross-language` |
 | Offline study runners & scorecard | **Verified** (`lattice-burnup-study`, `multilib-glls-study`, `oracle-dashboard`, `check-njoy-free-parity --dry-run`, `scorecard` **12/12** PASS / `0` FAIL) | `make lattice-burnup-study`, `make multilib-glls-study`, `make oracle-dashboard`, `make scorecard` |
-| Typst PDF reports (`export/*.pdf`) | **12/12** compiling cleanly (**0** warnings) | `make docs` |
+| Typst PDF reports (`export/*.pdf`) | **13/13** compiling cleanly (**0** warnings) | `make docs` |
 | Static checks & hygiene | **0** warnings (`fmt`, 90-col unique style: `72` files / `507` banners / `0 UNSAFE`, `clippy -D warnings`, `rustdoc -D warnings`, `cuda-check`, `deny`, `machete`) | `make check-all` |
 
 ---
@@ -34,11 +34,12 @@ atome-core (kernel, mesh, uq, viz)
                  ├── pwr: beavrs-model, vera-model                                   (default-features = false, features = ["pwr"])
                  └── msr: msre-model                                                 (default-features = false, features = ["msr"])
 atome-mc (kernel, adapter, cuda)
-   └── atome-astro (rt, galaxy)
-          └── studies/astro/<domain>/model (3 astrophysics crates consuming atome-astro)
+   └── atome-astro (rt, galaxy, stars)
+          └── studies/astro/<domain>/model (4 astrophysics crates consuming atome-astro)
                  ├── black_hole/schwarzschild/model (schwarzschild-bh-model)
                  ├── black_hole/kerr/model          (kerr-bh-model)
-                 └── galaxy/model                   (galaxy-nbody-model)
+                 ├── galaxy/model                   (galaxy-nbody-model)
+                 └── stars/model                    (stars-model)
 atome-ndgen (OxCaml nuclear-data builder) ──▶ SHA-256 HDF5 NuclearDataBundle ──▶ runners/sfr-bench + cross_language tests
 ```
 
@@ -66,12 +67,12 @@ make scorecard              # Multi-repo SQA & live GPU CSV gate summary (script
 OPAM_SWITCH=/path/to/oxcaml-switch make test-cross-language
 
 # Compile Typst PDF reports into export/ (0 warnings)
-make docs                   # All 12 Typst PDFs
+make docs                   # All 13 Typst PDFs
 make docs-superphenix       # Superphénix monograph       -> export/main_superphenix.pdf
 make docs-bench             # Cross-hardware GPU report   -> export/main_benchmarks.pdf
 make docs-guide             # Plain-language visual guide -> export/main_guide.pdf
 make docs-studies           # 5 reactor study PDFs        -> export/main_{astrid,phenix,vera,msre,ebr2}.pdf
-make docs-astro             # 3 astrophysics study PDFs   -> export/main_{schwarzschild_bh,kerr_bh,galaxy}.pdf
+make docs-astro             # 4 astrophysics study PDFs   -> export/main_{schwarzschild_bh,kerr_bh,galaxy,stars}.pdf
 make docs-m35               # Multi-library GLLS report   -> export/main_m35_assimilation.pdf
 
 # Offline benchmark, assimilation, parity & dual-oracle workflows

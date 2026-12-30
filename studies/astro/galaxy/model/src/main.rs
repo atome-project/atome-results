@@ -56,6 +56,104 @@ fn write_visual_csvs(
     Ok(())
 }
 
+fn write_oracle_csvs(out_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(out_dir)
+        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+    let rep = atome_astro::oracles::galaxy::run_galaxy_oracles()
+        .map_err(|e| format!("galaxy oracles: {e}"))?;
+    let mut sod_csv = String::from(
+        "m_side,tiles_x_r,n_particles,steps,t_end,l1_rho,l2_rho,\
+         l1_pressure,l2_pressure,l1_vel,passed\n",
+    );
+    for s in &rep.sod {
+        let _ = writeln!(
+            sod_csv,
+            "{},{},{},{},{:.5},{:.6},{:.6},{:.6},{:.6},{:.6},{}",
+            s.m_side,
+            s.tiles_x_r,
+            s.n_particles,
+            s.steps,
+            s.t_end,
+            s.l1_rho,
+            s.l2_rho,
+            s.l1_pressure,
+            s.l2_pressure,
+            s.l1_vel,
+            s.passed
+        );
+    }
+    fs::write(out_dir.join("oracle_sod_convergence.csv"), sod_csv)
+        .map_err(|e| format!("write oracle_sod_convergence.csv: {e}"))?;
+
+    let mut sed_csv = String::from(
+        "n_side,n_particles,r1_meas,r1_exact,r2_meas,r2_exact,exponent,\
+         rel_energy_err,l1_rho_profile,l2_rho_profile,l1_p_profile,passed\n",
+    );
+    for s in &rep.sedov {
+        let _ = writeln!(
+            sed_csv,
+            "{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6e},{:.6},{:.6},{:.6},{}",
+            s.n_side,
+            s.n_particles,
+            s.r1_meas,
+            s.r1_exact,
+            s.r2_meas,
+            s.r2_exact,
+            s.exponent,
+            s.rel_energy_err,
+            s.l1_rho_profile,
+            s.l2_rho_profile,
+            s.l1_p_profile,
+            s.passed
+        );
+    }
+    fs::write(out_dir.join("oracle_sedov_convergence.csv"), sed_csv)
+        .map_err(|e| format!("write oracle_sedov_convergence.csv: {e}"))?;
+
+    let mut g_csv =
+        String::from("solver,theta,n_particles,p50,p90,p95,p99,max_err,rms_err\n");
+    for g in &rep.gravity_cdf {
+        let _ = writeln!(
+            g_csv,
+            "{},{:.2},{},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e}",
+            g.solver,
+            g.theta,
+            g.n_particles,
+            g.p50,
+            g.p90,
+            g.p95,
+            g.p99,
+            g.max_err,
+            g.rms_err
+        );
+    }
+    fs::write(out_dir.join("oracle_gravity_cdf.csv"), g_csv)
+        .map_err(|e| format!("write oracle_gravity_cdf.csv: {e}"))?;
+
+    let mut d_csv = String::from(
+        "tau_mid_v,inclination_deg,tau_analytic_v,tau_grid_v,\
+         trans_analytic,trans_mc,rel_tau_err,abs_trans_err,hg_scat_flux\n",
+    );
+    for p in &rep.pascucci {
+        let _ = writeln!(
+            d_csv,
+            "{:.2},{:.2},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6e}",
+            p.tau_mid_v,
+            p.inclination_deg,
+            p.tau_analytic_v,
+            p.tau_grid_v,
+            p.trans_analytic,
+            p.trans_mc,
+            p.rel_tau_err,
+            p.abs_trans_err,
+            p.hg_scat_flux
+        );
+    }
+    fs::write(out_dir.join("oracle_dust_pascucci.csv"), d_csv)
+        .map_err(|e| format!("write oracle_dust_pascucci.csv: {e}"))?;
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let cfg_path = galaxy_nbody_model::default_config_path();
@@ -65,6 +163,13 @@ fn main() -> Result<(), String> {
     {
         write_visual_csvs(Path::new(out_dir), &cfg)?;
         println!("Wrote galaxy conservation and rotation-curve CSVs to {out_dir}");
+        return Ok(());
+    }
+    if let (Some(flag), Some(out_dir)) = (args.first(), args.get(1))
+        && flag == "--emit-oracles"
+    {
+        write_oracle_csvs(Path::new(out_dir))?;
+        println!("Wrote galaxy quantitative oracle CSVs to {out_dir}");
         return Ok(());
     }
     let s = galaxy_nbody_model::run_galaxy_verification(&cfg)?;

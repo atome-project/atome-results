@@ -9,6 +9,7 @@ members = [
     "studies/astro/black_hole/kerr/model",
     "studies/astro/black_hole/schwarzschild/model",
     "studies/astro/galaxy/model",
+    "studies/astro/stars/model",
     "studies/nuclear/msr/msre/model",
     "studies/nuclear/pwr/beavrs/model",
     "studies/nuclear/pwr/vera/model",

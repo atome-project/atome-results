@@ -164,6 +164,63 @@ else
   row FAIL "G4 ncu + f32/f64 ablation CSVs" "One or both CSVs missing"
 fi
 
+# 5b. Astrophysics (atome-astro + studies/astro/)
+astro_proofs="$(find "${ATOME_ASTRO_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
+astro_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_ASTRO_DIR}/crates" 2>/dev/null || true) | wc -l | tr -d ' ')"
+astro_rocq="$(find "${ATOME_ASTRO_DIR}/rocq" -maxdepth 2 -name '*.v' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$astro_proofs" -ge 22 ] && [ "$astro_kani" -ge 26 ] && [ "$astro_rocq" -ge 8 ]; then
+  row PASS "atome-astro proofs (L1/L2/L3)" "${astro_rocq} Rocq, ${astro_proofs} Creusot, ${astro_kani} Kani"
+else
+  row FAIL "atome-astro proofs (L1/L2/L3)" "${astro_rocq} Rocq, ${astro_proofs} Creusot, ${astro_kani} Kani"
+fi
+if astro_ax="$("${ATOME_ASTRO_DIR}/scripts/check_rocq_axioms.sh" --strict 2>&1)"; then
+  row PASS "atome-astro Rocq strict axioms" "$(echo "$astro_ax" | tail -n 1)"
+else
+  row FAIL "atome-astro Rocq strict axioms" "$(echo "$astro_ax" | tail -n 1)"
+fi
+if astro_rstyle="$("${ATOME_ASTRO_DIR}/scripts/check_rust_style.sh" 2>&1)"; then
+  row PASS "atome-astro Rust 90-col style" "$(echo "$astro_rstyle" | tail -n 1)"
+else
+  row FAIL "atome-astro Rust 90-col style" "$(echo "$astro_rstyle" | tail -n 1)"
+fi
+if astro_cstyle="$("${ATOME_ASTRO_DIR}/scripts/check_cuda_style.sh" 2>&1)"; then
+  row PASS "atome-astro CUDA C++20 style" "$(echo "$astro_cstyle" | tail -n 1)"
+else
+  row FAIL "atome-astro CUDA C++20 style" "$(echo "$astro_cstyle" | tail -n 1)"
+fi
+if astro_sc="$("${ATOME_ASTRO_DIR}/scripts/check_status_claims.sh" 2>&1)"; then
+  row PASS "atome-astro status claims" "$(echo "$astro_sc" | tail -n 1)"
+else
+  row FAIL "atome-astro status claims" "$(echo "$astro_sc" | tail -n 1)"
+fi
+
+for pair in \
+  "schwarzschild:studies/astro/black_hole/schwarzschild/results/planck_render:oracle_schwarzschild_shadow.csv" \
+  "kerr:studies/astro/black_hole/kerr/results/kerr_a998_planck:oracle_bardeen_shadow.csv" \
+  "galaxy:studies/astro/galaxy/results/nbody_renders:oracle_gravity_cdf.csv" \
+  "stars:studies/astro/stars/results/track_e_verify:oracle_tov_eos.csv"; do
+  name="${pair%%:*}"
+  rest="${pair#*:}"
+  sdir="${rest%%:*}"
+  req="${rest#*:}"
+  if [ -f "${sdir}/${req}" ] && [ -f "${sdir}/SHA256SUMS" ]; then
+    row PASS "Astro study ${name} oracles" "${sdir}/${req} + SHA256SUMS present"
+  else
+    row FAIL "Astro study ${name} oracles" "Missing ${sdir}/${req} or SHA256SUMS"
+  fi
+done
+
+astro_gpu_cert="$(find benchmarks/results_gpu -path '*/astro/cert_summary.csv' 2>/dev/null | head -n 1 || true)"
+if [ -n "$astro_gpu_cert" ] && [ -f "$astro_gpu_cert" ]; then
+  if ! grep -q ',FAIL,' "$astro_gpu_cert"; then
+    row PASS "Astro live-GPU silicon cert" "Verified (${astro_gpu_cert})"
+  else
+    row FAIL "Astro live-GPU silicon cert" "FAIL row in ${astro_gpu_cert}"
+  fi
+else
+  row EXTERNAL "Astro live-GPU silicon cert" "Ready via atome-astro/scripts/gpu_silicon_cert.sh on Colab A100/L4/G4"
+fi
+
 # 6. External in-flight & post-split items
 row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "Running externally (scripts/vps_openmc_run.sh)"
 row EXTERNAL "Hopper H100 sm_90 (80 GB) run" "Pending Colab H100 slot availability"

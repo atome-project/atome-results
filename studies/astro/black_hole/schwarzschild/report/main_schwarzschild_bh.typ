@@ -2,6 +2,7 @@
 
 #let a100-rows = csv("../results/a100_18k_imax/run_meta.csv")
 #let parity-rows = csv("../results/planck_render/parity_summary.csv")
+#let oracle-rows = csv("../results/planck_render/oracle_schwarzschild_shadow.csv")
 
 #show: spec-doc.with(
   title: [Schwarzschild Black Hole #linebreak() 3D Woodcock Radiative Transfer Study],
@@ -10,7 +11,7 @@
   short-title: "Schwarzschild BH Study",
   version: "v0.2",
   authors: ("atome-project",),
-  date: "2026-12-27",
+  date: "2026-12-30",
   abstract: [
     This report documents the non-rotating Schwarzschild black hole (`r_s = 2M`) study in `studies/astro/black_hole/schwarzschild/`. Consuming `atome-astro` atop the verified `atome-mc-kernel` Woodcock delta-tracking substrate, the renderer traces curved null geodesics through a 3D Novikov--Thorne turbulent accretion disk and optically thin hot corona with provably conservative analytic majorants, unclamped Liouville-invariant Planck blackbody emission, Lupton `asinh` HDR tone mapping, `0`-ULP CPU $arrow.l.r$ CUDA C++20 parity (`grrt_woodcock.cu`), and a live `18000x12588` True IMAX benchmark on `NVIDIA A100-SXM4-80GB` (`sm_80`).
   ],
@@ -80,10 +81,32 @@ All `8/8` `compute-sanitizer` runs (`memcheck`, `racecheck`, `synccheck`, `initc
   caption: [Measured `NVIDIA A100-SXM4-80GB` (`sm_80`, `astro_a100_20261227_1812`) throughput and peak host memory across parity, convergence, 4K hero, True IMAX 18K (`58B` rays, peak `89.58 Mrays/s`), and 360-frame 1080p orbit.],
 ) <tab:schw-a100>
 
+= Asymptotic Bardeen (1973) Shadow Oracle ($a^* = 0$)
+
+#figure(
+  kind: table,
+  table(
+    columns: (0.7fr, 0.7fr, 1.1fr, 1.1fr, 1.0fr, 1.0fr, 0.6fr),
+    align: (right, right, right, right, right, right, center),
+    table.header([*$a^*$*], [*Angles*], [*Max Rel Err*], [*RMS Rel Err*], [*$alpha_"left"\/M$*], [*$alpha_"right"\/M$*], [*Pass*]),
+    ..oracle-rows.slice(1).map(r => (
+      raw(r.at(0)),
+      raw(r.at(1)),
+      raw(r.at(2)),
+      raw(r.at(3)),
+      raw(r.at(4)),
+      raw(r.at(5)),
+      raw(r.at(6)),
+    )).flatten(),
+  ),
+  caption: [Asymptotic shadow contour check at $r_"cam" = 10^5 M$ against exact Schwarzschild radius $3 sqrt(3) M$ (`oracle_schwarzschild_shadow.csv`, gate: `max_rel_err < 1e-4`).],
+) <tab:schw-oracle>
+
 = Reproducibility
 
 ```zsh
 cargo test -p schwarzschild-bh-model --locked
 cargo run -p schwarzschild-bh-model --locked
+cargo run -p schwarzschild-bh-model --locked -- --emit-oracles studies/astro/black_hole/schwarzschild/results/planck_render
 typst compile --root . studies/astro/black_hole/schwarzschild/report/main_schwarzschild_bh.typ export/main_schwarzschild_bh.pdf
 ```

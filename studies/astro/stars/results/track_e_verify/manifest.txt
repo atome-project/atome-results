@@ -1,0 +1,17 @@
+study_id=track_e_stars_v020
+tov_ok=true
+nicer_ok=true
+nicer_wf_max_pct=0.2017
+nicer_wf_rms_pct=0.1285
+nicer_binet_rad=1.323e-9
+nicer_vis=0.7641
+limb_ok=true
+limb_max_rms=0.02498
+sn_ok=true
+sn_t_peak_days=18.00
+sn_l_peak_erg_s=1.217e43
+sn_arnett_ratio=1.0062
+sn_co_tail=0.3967
+sn_v_siii_km_s=10802.9
+cram_ok=true
+cram_rp_rel=2.395e-15

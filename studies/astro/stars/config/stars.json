@@ -1,0 +1,7 @@
+{
+  "study_id": "track_e_stars_v020",
+  "eos_list": ["sly4", "ap4", "mpa1", "h4"],
+  "pulsar_spin_hz": 400.0,
+  "sn_seed": 1470374438,
+  "cram_days": [0.5, 2.0, 8.764, 18.0, 40.0, 111.43, 300.0]
+}

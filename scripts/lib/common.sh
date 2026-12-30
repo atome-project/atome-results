@@ -18,6 +18,7 @@ atome_resolve_repos() {
   export ATOME_ORG_DIR="${org_dir}"
   export ATOME_CORE_DIR="${ATOME_CORE_DIR:-${org_dir}/atome-core}"
   export ATOME_NUCLEAR_DIR="${ATOME_NUCLEAR_DIR:-${org_dir}/atome-nuclear}"
+  export ATOME_ASTRO_DIR="${ATOME_ASTRO_DIR:-${org_dir}/atome-astro}"
   export ATOME_RESULTS_DIR="${ATOME_RESULTS_DIR:-${org_dir}/atome-results}"
   export ATOME_NDGEN_DIR="${ATOME_NDGEN_DIR:-${org_dir}/atome-ndgen}"
   export ATOME_CUDA_DIR="${ATOME_CUDA_DIR:-${ATOME_NUCLEAR_DIR}/crates/atome-cuda}"

@@ -69,7 +69,7 @@ prune_gpu_slot() {
         ;;
       bepu_synthetic/*.csv|bepu_synthetic/*.svg|bepu_jeff33/*.csv|bepu_jeff33/*.svg|bepu_jeff33/*.json|pin_cutouts/*.csv|pin_cutouts/*.svg)
         ;;
-      g4_hero/*.csv|g4_hero/*.svg|g4_hero/*.txt|openmc_ce_validation/*.csv|openmc_ce_validation/*.svg|openmc_ce_validation/*.json|openmc_ce_validation/*.txt|fullcore_workflows/*|spx_ce_bench/*.csv|spx_ce_bench/*.txt)
+      g4_hero/*.csv|g4_hero/*.svg|g4_hero/*.txt|openmc_ce_validation/*.csv|openmc_ce_validation/*.svg|openmc_ce_validation/*.json|openmc_ce_validation/*.txt|fullcore_workflows/*|spx_ce_bench/*.csv|spx_ce_bench/*.txt|astro/*)
         ;;
       *)
         maybe_rm_file "${f}"
