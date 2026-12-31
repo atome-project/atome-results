@@ -33,6 +33,7 @@ from pathlib import Path
 CSV_COLUMNS = [
     "layer",
     "workload",
+    "bench_mode",
     "backend",
     "wall_ms",
     "cycles",
@@ -41,6 +42,7 @@ CSV_COLUMNS = [
     "l1d_load_misses",
     "l1d_store_misses",
     "l1d_load_mpki",
+    "l1d_store_mpki",
     "l1d_total_mpki",
     "dtlb_misses",
     "dtlb_mpki",
@@ -52,6 +54,7 @@ CSV_COLUMNS = [
     "branch_miss_pct",
     "branch_mpki",
     "mem_spec_flushes",
+    "memspec_mpmi",
     "tma_useful_pct",
     "tma_processing_pct",
     "tma_delivery_pct",
@@ -110,6 +113,7 @@ class Workload:
     cwd: Path | None = None
     notes: str = ""
     tmp_out_flag: str | None = None
+    bench_mode: str = "fixed_work"
 
 
 @dataclass
@@ -117,6 +121,7 @@ class PmuRow:
     layer: str
     workload: str
     backend: str
+    bench_mode: str = "fixed_work"
     wall_ms: float = 0.0
     cycles: int = 0
     instructions: int = 0
@@ -124,6 +129,7 @@ class PmuRow:
     l1d_load_misses: int | None = None
     l1d_store_misses: int | None = None
     l1d_load_mpki: float | None = None
+    l1d_store_mpki: float | None = None
     l1d_total_mpki: float | None = None
     dtlb_misses: int | None = None
     dtlb_mpki: float | None = None
@@ -135,6 +141,7 @@ class PmuRow:
     branch_miss_pct: float | None = None
     branch_mpki: float | None = None
     mem_spec_flushes: int | None = None
+    memspec_mpmi: float | None = None
     tma_useful_pct: float | None = None
     tma_processing_pct: float | None = None
     tma_delivery_pct: float | None = None
@@ -152,6 +159,7 @@ class PmuRow:
         return [
             self.layer,
             self.workload,
+            self.bench_mode,
             self.backend,
             f"{self.wall_ms:.1f}",
             str(self.cycles),
@@ -160,6 +168,7 @@ class PmuRow:
             fi(self.l1d_load_misses),
             fi(self.l1d_store_misses),
             ff(self.l1d_load_mpki, 3),
+            ff(self.l1d_store_mpki, 3),
             ff(self.l1d_total_mpki, 3),
             fi(self.dtlb_misses),
             ff(self.dtlb_mpki, 3),
@@ -171,6 +180,7 @@ class PmuRow:
             ff(self.branch_miss_pct, 2),
             ff(self.branch_mpki, 3),
             fi(self.mem_spec_flushes),
+            ff(self.memspec_mpmi, 2),
             ff(self.tma_useful_pct, 1),
             ff(self.tma_processing_pct, 1),
             ff(self.tma_delivery_pct, 1),
@@ -262,14 +272,19 @@ def build_workloads(args: argparse.Namespace) -> list[Workload]:
         else:
             kb = resolve_cargo_bench_exe(core_dir, "atome-kernel", "kernel_bench", skip_build)
         if kb is not None:
-            for kname in ("csr_transpose", "pav_increasing_f64", "tdma_solve"):
+            for kname in (
+                "csr_transpose",
+                "pav_increasing_f64",
+                "tdma_solve",
+                "tdma_solve_batch4",
+            ):
                 workloads.append(
                     Workload(
                         layer="core",
                         name=kname,
                         cmd=[
                             str(kb),
-                            kname,
+                            f"^{kname}$",
                             "--bench",
                             "--measurement-time",
                             "0.6",
@@ -278,6 +293,7 @@ def build_workloads(args: argparse.Namespace) -> list[Workload]:
                         ],
                         cwd=core_dir,
                         notes="Criterion single-kernel",
+                        bench_mode="fixed_time",
                     )
                 )
         else:
@@ -321,6 +337,7 @@ def build_workloads(args: argparse.Namespace) -> list[Workload]:
                         cmd=[str(sfr_bin), "profile", "kernel", name, "--fine", "--min-ms", min_ms],
                         cwd=results_dir,
                         notes=f"Fine {name} kernel",
+                        bench_mode="fixed_time",
                     )
                 )
         else:
@@ -383,6 +400,7 @@ def build_workloads(args: argparse.Namespace) -> list[Workload]:
                     ],
                     cwd=ndgen_dir,
                     notes="29 OxCaml kernels on Pu-241",
+                    bench_mode="fixed_time",
                 )
             )
         else:
@@ -679,11 +697,13 @@ def run_xctrace_workload(wl: Workload, base_opts: dict) -> PmuRow:
     l1_ld = l_ints.get("l1d_load_miss", 0)
     l1_st = l_ints.get("l1d_store_miss", 0)
     dtlb = l_ints.get("l1d_tlb_miss", 0)
+    row.bench_mode = wl.bench_mode
     row.l1d_load_misses = l1_ld
     row.l1d_store_misses = l1_st
     row.dtlb_misses = dtlb
     if l_ins > 0.0:
         row.l1d_load_mpki = 1000.0 * l1_ld / l_ins
+        row.l1d_store_mpki = 1000.0 * l1_st / l_ins
         row.l1d_total_mpki = 1000.0 * (l1_ld + l1_st) / l_ins
         row.dtlb_mpki = 1000.0 * dtlb / l_ins
 
@@ -699,6 +719,7 @@ def run_xctrace_workload(wl: Workload, base_opts: dict) -> PmuRow:
     row.mem_spec_flushes = mem_spec
     if d_ins > 0.0:
         row.branch_mpki = 1000.0 * br_tot / d_ins
+        row.memspec_mpmi = 1.0e6 * mem_spec / d_ins
 
     return row
 
@@ -740,7 +761,13 @@ def _parse_perf_num(s: str) -> int | None:
 
 
 def run_perf_workload(wl: Workload, events: list[str]) -> PmuRow:
-    row = PmuRow(layer=wl.layer, workload=wl.name, backend="perf", notes=wl.notes)
+    row = PmuRow(
+        layer=wl.layer,
+        workload=wl.name,
+        backend="perf",
+        bench_mode=wl.bench_mode,
+        notes=wl.notes,
+    )
     with tempfile.TemporaryDirectory(prefix=f"atome_perf_{wl.name}_") as td:
         cmd = list(wl.cmd)
         if wl.tmp_out_flag:
@@ -796,6 +823,7 @@ def run_perf_workload(wl: Workload, events: list[str]) -> PmuRow:
     if ins > 0:
         if l1_ld is not None:
             row.l1d_load_mpki = 1000.0 * l1_ld / ins
+            row.l1d_store_mpki = 1000.0 * (l1_st or 0) / ins
             row.l1d_total_mpki = 1000.0 * (l1_ld + (l1_st or 0)) / ins
         if dtlb is not None:
             row.dtlb_mpki = 1000.0 * dtlb / ins
@@ -825,14 +853,18 @@ def write_outputs(out_dir: Path, rows: list[PmuRow], backend: str) -> None:
         "",
         f"- **Backend:** `{backend}` (`{platform.system()} {platform.machine()}`)",
         "",
-        "| Layer | Workload | Wall (ms) | IPC | L1D Load MPKI | L1D Total MPKI | dTLB MPKI | LLC Miss % | Branch MPKI | Branch Miss % | Cond / Other Br Miss | Mem Spec Flush | TMA (Use / Proc / Del / Disc %) |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | :---: |",
+        "| Layer | Workload | Mode | Wall (ms) | IPC | L1D Ld / St / Tot MPKI | dTLB MPKI | Branch MPKI | MemSpec (Raw / MPMI) | TMA (Use / Proc / Del / Disc %) |",
+        "| :--- | :--- | :---: | ---: | ---: | :---: | ---: | ---: | :---: | :---: |",
     ]
     for r in rows:
-        br_split = (
-            f"{r.branch_cond_misses:,} / {r.branch_other_misses:,}"
-            if r.branch_cond_misses is not None and r.branch_other_misses is not None
-            else "—"
+        l1_col = (
+            f"{fmt_opt(r.l1d_load_mpki, '{:.2f}')} / "
+            f"{fmt_opt(r.l1d_store_mpki, '{:.2f}')} / "
+            f"{fmt_opt(r.l1d_total_mpki, '{:.2f}')}"
+        )
+        ms_col = (
+            f"{fmt_opt(r.mem_spec_flushes, '{:,}')} / "
+            f"{fmt_opt(r.memspec_mpmi, '{:.1f}')}"
         )
         tma = (
             f"{r.tma_useful_pct:.1f} / {r.tma_processing_pct:.1f} / {r.tma_delivery_pct:.1f} / {r.tma_discarded_pct:.1f}"
@@ -840,11 +872,9 @@ def write_outputs(out_dir: Path, rows: list[PmuRow], backend: str) -> None:
             else "—"
         )
         md.append(
-            f"| `{r.layer}` | `{r.workload}` | {r.wall_ms:.0f} | **{r.ipc:.2f}** | "
-            f"{fmt_opt(r.l1d_load_mpki, '{:.3f}')} | {fmt_opt(r.l1d_total_mpki, '{:.3f}')} | "
-            f"{fmt_opt(r.dtlb_mpki, '{:.3f}')} | {fmt_opt(r.llc_miss_pct, '{:.2f}%')} | "
-            f"{fmt_opt(r.branch_mpki, '{:.3f}')} | {fmt_opt(r.branch_miss_pct, '{:.2f}%')} | "
-            f"{br_split} | {fmt_opt(r.mem_spec_flushes, '{:,}')} | {tma} |"
+            f"| `{r.layer}` | `{r.workload}` | `{r.bench_mode}` | {r.wall_ms:.0f} | **{r.ipc:.2f}** | "
+            f"{l1_col} | {fmt_opt(r.dtlb_mpki, '{:.3f}')} | "
+            f"{fmt_opt(r.branch_mpki, '{:.3f}')} | {ms_col} | {tma} |"
         )
     md.append("")
     if backend == "xctrace":
