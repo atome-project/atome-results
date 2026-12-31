@@ -300,7 +300,6 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -759,7 +758,6 @@ dependencies = [
  "atome-astro",
  "atome-study-cli",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -909,7 +907,6 @@ dependencies = [
  "atome-astro",
  "atome-study-cli",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1387,7 +1384,6 @@ dependencies = [
  "atome-astro",
  "atome-study-cli",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1496,7 +1492,6 @@ dependencies = [
  "atome-astro",
  "atome-study-cli",
  "serde",
- "serde_json",
 ]
 
 [[package]]
