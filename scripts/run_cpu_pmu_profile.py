@@ -620,14 +620,27 @@ def run_xctrace_workload(wl: Workload, base_opts: dict) -> PmuRow:
                 *cmd,
             ]
             t0 = time.perf_counter()
-            proc = subprocess.run(
-                xctrace_cmd,
-                cwd=wl.cwd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
+            proc: subprocess.CompletedProcess[str] | None = None
+            for attempt in range(1, 4):
+                shutil.rmtree(trace_path, ignore_errors=True)
+                proc = subprocess.run(
+                    xctrace_cmd,
+                    cwd=wl.cwd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if proc.returncode == 0:
+                    break
+                if attempt < 3:
+                    log_warn(
+                        f"xctrace ({mode}) failed for {wl.name} "
+                        f"(rc={proc.returncode}, attempt {attempt}/3); retrying..."
+                    )
+                    shutil.rmtree(trace_path, ignore_errors=True)
+                    time.sleep(1.0)
             dt_ms = (time.perf_counter() - t0) * 1000.0
+            assert proc is not None
             if proc.returncode != 0:
                 raise RuntimeError(
                     f"xctrace ({mode}) failed for {wl.name} (rc={proc.returncode}): "
