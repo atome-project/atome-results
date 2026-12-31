@@ -24,8 +24,9 @@ Usage:
 
 Options:
   --out-dir <dir>   Output directory (default: export/cpu_microbench/<host>_<UTC>)
-  --only <layer>    all (default) | core | mc | nuclear | ndgen | astro
+  --only <layer>    all (default) | core | mc | nuclear | ndgen | astro | pmu
   --skip-build      Skip cargo release builds (reuse existing target/release binaries)
+  --skip-pmu        Skip hardware PMU counter capture (xctrace on macOS / perf on Linux)
   --dry-run         Validate paths and print planned commands without executing
   -h, --help        Show this help message
 EOF
@@ -34,6 +35,7 @@ EOF
 OUT_DIR=""
 ONLY="all"
 SKIP_BUILD=0
+SKIP_PMU=0
 DRY_RUN=0
 
 while [[ $# -gt 0 ]]; do
@@ -42,14 +44,15 @@ while [[ $# -gt 0 ]]; do
     --out-dir) [[ $# -ge 2 ]] || { echo "error: --out-dir requires a value" >&2; exit 2; }; OUT_DIR="$2"; shift 2 ;;
     --only) [[ $# -ge 2 ]] || { echo "error: --only requires a value" >&2; exit 2; }; ONLY="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
+    --skip-pmu) SKIP_PMU=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) echo "error: unknown flag '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
 
 case "${ONLY}" in
-  all|core|mc|nuclear|ndgen|astro) ;;
-  *) echo "error: --only must be one of all|core|mc|nuclear|ndgen|astro" >&2; exit 2 ;;
+  all|core|mc|nuclear|ndgen|astro|pmu) ;;
+  *) echo "error: --only must be one of all|core|mc|nuclear|ndgen|astro|pmu" >&2; exit 2 ;;
 esac
 
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
@@ -82,11 +85,14 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   if [[ "${ONLY}" == "all" || "${ONLY}" == "astro" ]]; then
     echo "[5/5 astro]   atome-astro --mode bench, atome-galaxy --mode bench, atome-stars --mode bench"
   fi
+  if [[ ("${ONLY}" == "all" && "${SKIP_PMU}" -eq 0) || "${ONLY}" == "pmu" ]]; then
+    echo "[5.5 pmu]     python3 scripts/run_cpu_pmu_profile.py --out-dir ${OUT_DIR}/pmu (xctrace on macOS / perf on Linux)"
+  fi
   echo "[aggregate]   cpu_microbench_master.csv + CPU_MICROBENCH_REPORT.md + SHA256SUMS"
   exit 0
 fi
 
-mkdir -p "${OUT_DIR}/core" "${OUT_DIR}/mc" "${OUT_DIR}/nuclear" "${OUT_DIR}/ndgen" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
+mkdir -p "${OUT_DIR}/core" "${OUT_DIR}/mc" "${OUT_DIR}/nuclear" "${OUT_DIR}/ndgen" "${OUT_DIR}/astro" "${OUT_DIR}/pmu" "${OUT_DIR}/logs"
 
 export RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}"
 
@@ -362,6 +368,25 @@ if [[ "${ONLY}" == "all" || "${ONLY}" == "astro" ]]; then
     2>&1 | tee "${OUT_DIR}/astro/stars_cpu_bench.log"
 fi
 
+# - Stage 5.5: Cross-Platform CPU Hardware PMU Profiling (xctrace / perf) - #
+if [[ ("${ONLY}" == "all" && "${SKIP_PMU}" -eq 0) || "${ONLY}" == "pmu" ]]; then
+  atome_log_info "[5.5 pmu] Running hardware PMU profiling (cache misses, dTLB, branch mispredictions, TMA)"
+  PMU_ARGS=(
+    --out-dir "${OUT_DIR}/pmu"
+    --core-dir "${ATOME_CORE_DIR}"
+    --mc-dir "${MC_DIR}"
+    --nuclear-dir "${ATOME_NUCLEAR_DIR}"
+    --ndgen-dir "${ATOME_NDGEN_DIR}"
+    --astro-dir "${ATOME_ASTRO_DIR}"
+    --results-dir "${ATOME_RESULTS_DIR}"
+  )
+  if [[ "${SKIP_BUILD}" -eq 1 ]]; then
+    PMU_ARGS+=(--skip-build)
+  fi
+  python3 "${SCRIPT_DIR}/run_cpu_pmu_profile.py" "${PMU_ARGS[@]}" \
+    2>&1 | tee "${OUT_DIR}/pmu/pmu_profile.log"
+fi
+
 # - Stage 6: Master CSV + Markdown Report + SHA256SUMS - #
 atome_log_info "Aggregating master CSV and report in ${OUT_DIR}"
 python3 - "${OUT_DIR}" <<'PY'
@@ -559,6 +584,30 @@ if stars_log.exists():
             name, dims, wms, thr = m.groups()
             master_rows.append(["astro", "stars_cpu", name, dims, wms, thr, "mrays/s", ""])
             md.append(f"| `{name}` | cpu | {dims} | {wms} | {thr} |")
+    md.append("")
+
+pmu_csv = out / "pmu" / "cpu_pmu_counters.csv"
+if pmu_csv.exists():
+    md += ["## 6. Hardware PMU Counters (IPC, Cache Misses & Branch Mispredictions)", "",
+           "| Layer | Workload | Backend | IPC | L1D Load MPKI | L1D Total MPKI | dTLB MPKI | LLC Miss % | Branch MPKI | Branch Miss % | Cond / Other Br Miss | Mem Spec Flush | TMA (Use / Proc / Del / Disc %) |",
+           "| :--- | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | :---: |"]
+    for r in csv.DictReader(pmu_csv.open()):
+        def _fv(col, suffix=""):
+            val = (r.get(col) or "").strip()
+            return f"{val}{suffix}" if val else "—"
+        bc = (r.get("branch_cond_misses") or "").strip()
+        bo = (r.get("branch_other_misses") or "").strip()
+        br_split = f"{int(bc):,} / {int(bo):,}" if bc and bo else "—"
+        ms = (r.get("mem_spec_flushes") or "").strip()
+        ms_s = f"{int(ms):,}" if ms else "—"
+        tu = (r.get("tma_useful_pct") or "").strip()
+        tma = f"{tu} / {r.get('tma_processing_pct','')} / {r.get('tma_delivery_pct','')} / {r.get('tma_discarded_pct','')}" if tu else "—"
+        md.append(
+            f"| `{r.get('layer','')}` | `{r.get('workload','')}` | `{r.get('backend','')}` | "
+            f"**{_fv('ipc')}** | {_fv('l1d_load_mpki')} | {_fv('l1d_total_mpki')} | "
+            f"{_fv('dtlb_mpki')} | {_fv('llc_miss_pct','%')} | {_fv('branch_mpki')} | "
+            f"{_fv('branch_miss_pct','%')} | {br_split} | {ms_s} | {tma} |"
+        )
     md.append("")
 
 with (out / "cpu_microbench_master.csv").open("w", newline="") as f:
