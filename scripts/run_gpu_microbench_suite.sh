@@ -252,7 +252,6 @@ cur_file = ""
 cur_fn = ""
 rows = []
 strict_spills = []
-nuclear_warn_spills = []
 for line in log_text.splitlines():
     m_f = re.match(r"^--- nvcc (.+) ---$", line)
     if m_f:
@@ -273,10 +272,7 @@ for line in log_text.splitlines():
         stack_b, ss, sl = int(m_sp.group(1)), int(m_sp.group(2)), int(m_sp.group(3))
         rows.append([cur_file, cur_fn, "", "0", stack_b, ss, sl])
         if ss > 0 or sl > 0:
-            if "/crates/atome-cuda/kernels/" in cur_path:
-                nuclear_warn_spills.append((cur_file, cur_fn, ss, sl))
-            else:
-                strict_spills.append((cur_file, cur_fn, ss, sl))
+            strict_spills.append((cur_file, cur_fn, ss, sl))
         continue
     m_reg = re.search(r"Used (\d+) registers(?:,\s*(\d+) bytes smem)?", line)
     if m_reg and rows and rows[-1][1] == cur_fn and rows[-1][2] == "":
@@ -292,13 +288,7 @@ with out_csv.open("w", newline="") as f:
 if strict_spills:
     print(f"PTXAS_SPILL_CHECK=FAIL (strict: {strict_spills})", file=sys.stderr)
     sys.exit(1)
-if nuclear_warn_spills:
-    print(
-        f"PTXAS_SPILL_CHECK=PASS_WITH_NUCLEAR_SPILL_WARN ({len(rows)} functions; "
-        f"0 B spill in mc/astro; atome-cuda spills to optimize: {nuclear_warn_spills})"
-    )
-else:
-    print(f"PTXAS_SPILL_CHECK=PASS ({len(rows)} functions, 0 bytes spill)")
+print(f"PTXAS_SPILL_CHECK=PASS ({len(rows)} functions, 0 bytes spill)")
 PY
 fi
 
