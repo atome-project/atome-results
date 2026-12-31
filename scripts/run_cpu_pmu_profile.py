@@ -908,6 +908,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--astro-dir", default=str(default_org / "atome-astro"))
     p.add_argument("--results-dir", default=str(default_org / "atome-results"))
     p.add_argument("--skip-build", action="store_true")
+    p.add_argument("--check-thresholds", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     return p.parse_args()
 
@@ -967,6 +968,14 @@ def main() -> int:
             rows.append(row)
 
     write_outputs(Path(args.out_dir), rows, backend)
+    if args.check_thresholds:
+        checker = Path(__file__).resolve().parent / "check_cpu_pmu_thresholds.py"
+        csv_path = Path(args.out_dir) / "cpu_pmu_counters.csv"
+        rc = subprocess.call(
+            [sys.executable, str(checker), "--csv", str(csv_path), "--allow-missing"]
+        )
+        if rc != 0:
+            return rc
     return 0
 
 

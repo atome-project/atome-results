@@ -1,9 +1,9 @@
 [
-  {"name":"direct_nbody","backend":"cpu","particles":2048,"steps":3,"wall_ms":48.932,"ms_per_step":16.311,"lbvh_ms":0.000,"grav_ms":16.311,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":61.3098,"unit":"steps/s"},
-  {"name":"lbvh_gravity","backend":"cpu","particles":4096,"steps":3,"wall_ms":20.476,"ms_per_step":6.825,"lbvh_ms":1.804,"grav_ms":5.022,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":146.5127,"unit":"steps/s"},
-  {"name":"lbvh_quad_f32_gravity","backend":"cpu","particles":4096,"steps":3,"wall_ms":18.989,"ms_per_step":6.330,"lbvh_ms":0.000,"grav_ms":6.330,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":157.9848,"unit":"steps/s"},
-  {"name":"sph_coupled","backend":"cpu","particles":2048,"steps":3,"wall_ms":12.039,"ms_per_step":4.013,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":249.1815,"unit":"steps/s"},
-  {"name":"karras_build","backend":"cpu","particles":4096,"steps":1,"wall_ms":1.677,"ms_per_step":1.677,"lbvh_ms":1.677,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":2442.3344,"unit":"kpart/s"},
-  {"name":"volrt_tiny_320x180","backend":"cpu","particles":2048,"steps":1,"wall_ms":181.840,"ms_per_step":178.042,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":3.798,"force_ms":0.000,"cool_ms":0.000,"throughput":0.3235,"unit":"mrays/s"},
-  {"name":"hubble_splat_720p","backend":"cpu","particles":4096,"steps":1,"wall_ms":511.911,"ms_per_step":511.911,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":1.8003,"unit":"mpx/s"}
+  {"name":"direct_nbody","backend":"cpu","particles":2048,"steps":3,"wall_ms":47.225,"ms_per_step":15.742,"lbvh_ms":0.000,"grav_ms":15.742,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":63.5254,"unit":"steps/s"},
+  {"name":"lbvh_gravity","backend":"cpu","particles":4096,"steps":3,"wall_ms":8.667,"ms_per_step":2.889,"lbvh_ms":0.493,"grav_ms":2.396,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":346.1322,"unit":"steps/s"},
+  {"name":"lbvh_quad_f32_gravity","backend":"cpu","particles":4096,"steps":3,"wall_ms":19.257,"ms_per_step":6.419,"lbvh_ms":0.000,"grav_ms":6.419,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":155.7912,"unit":"steps/s"},
+  {"name":"sph_coupled","backend":"cpu","particles":2048,"steps":3,"wall_ms":7.046,"ms_per_step":2.349,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":425.7937,"unit":"steps/s"},
+  {"name":"karras_build","backend":"cpu","particles":4096,"steps":1,"wall_ms":0.378,"ms_per_step":0.378,"lbvh_ms":0.378,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":10841.9448,"unit":"kpart/s"},
+  {"name":"volrt_tiny_320x180","backend":"cpu","particles":2048,"steps":1,"wall_ms":197.591,"ms_per_step":193.741,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":3.849,"force_ms":0.000,"cool_ms":0.000,"throughput":0.2973,"unit":"mrays/s"},
+  {"name":"hubble_splat_720p","backend":"cpu","particles":4096,"steps":1,"wall_ms":518.708,"ms_per_step":518.708,"lbvh_ms":0.000,"grav_ms":0.000,"dens_ms":0.000,"force_ms":0.000,"cool_ms":0.000,"throughput":1.7767,"unit":"mpx/s"}
 ]

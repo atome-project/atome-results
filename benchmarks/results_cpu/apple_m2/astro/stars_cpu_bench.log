@@ -1,4 +1,4 @@
-STARS_BENCH name=tde_stream backend=cpu dims=256x144 wall_ms=43.89 thr=0.8398 mrays/s
-STARS_BENCH name=pulsar_sly4 backend=cpu dims=256x144 wall_ms=77.84 thr=0.4736 mrays/s
-STARS_BENCH name=star_solar backend=cpu dims=256x144 wall_ms=21.25 thr=1.7350 mrays/s
-STARS_BENCH name=kilonova_gw170817 backend=cpu dims=256x144 wall_ms=75.05 thr=0.4912 mrays/s
+STARS_BENCH name=tde_stream backend=cpu dims=256x144 wall_ms=45.77 thr=0.8055 mrays/s
+STARS_BENCH name=pulsar_sly4 backend=cpu dims=256x144 wall_ms=116.69 thr=0.3159 mrays/s
+STARS_BENCH name=star_solar backend=cpu dims=256x144 wall_ms=21.05 thr=1.7516 mrays/s
+STARS_BENCH name=kilonova_gw170817 backend=cpu dims=256x144 wall_ms=74.98 thr=0.4916 mrays/s

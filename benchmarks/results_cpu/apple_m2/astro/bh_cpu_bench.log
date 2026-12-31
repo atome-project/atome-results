@@ -1,6 +1,6 @@
-BH_BENCH name=schwarzschild_grrt backend=cpu dims=256x144 spp=4 steps=512 wall_ms=198.52 thr=0.7428 mrays/s
-BH_BENCH name=kerr_grrt backend=cpu dims=256x144 spp=4 steps=512 wall_ms=712.01 thr=0.2071 mrays/s
-BH_BENCH name=kerr_slowlight_flare backend=cpu dims=256x144 spp=4 steps=512 wall_ms=833.99 thr=0.1768 mrays/s
-BH_BENCH name=kerr_grmhd_mad backend=cpu dims=256x144 spp=2 steps=512 wall_ms=511.68 thr=0.1441 mrays/s
-BH_BENCH name=kerr_pol_230ghz backend=cpu dims=128x128 spp=1 steps=512 wall_ms=203.05 thr=0.0807 mrays/s
-BH_BENCH name=postproc_bloom_ppm backend=cpu dims=1280x720 spp=1 steps=0 wall_ms=79.01 thr=11.6639 mpx/s
+BH_BENCH name=schwarzschild_grrt backend=cpu dims=256x144 spp=4 steps=512 wall_ms=201.38 thr=0.7322 mrays/s
+BH_BENCH name=kerr_grrt backend=cpu dims=256x144 spp=4 steps=512 wall_ms=342.10 thr=0.4310 mrays/s
+BH_BENCH name=kerr_slowlight_flare backend=cpu dims=256x144 spp=4 steps=512 wall_ms=838.09 thr=0.1759 mrays/s
+BH_BENCH name=kerr_grmhd_mad backend=cpu dims=256x144 spp=2 steps=512 wall_ms=593.94 thr=0.1241 mrays/s
+BH_BENCH name=kerr_pol_230ghz backend=cpu dims=128x128 spp=1 steps=512 wall_ms=206.54 thr=0.0793 mrays/s
+BH_BENCH name=postproc_bloom_ppm backend=cpu dims=1280x720 spp=1 steps=0 wall_ms=43.07 thr=21.3998 mpx/s

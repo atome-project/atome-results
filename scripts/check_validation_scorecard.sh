@@ -164,6 +164,14 @@ else
   row FAIL "G4 ncu + f32/f64 ablation CSVs" "One or both CSVs missing"
 fi
 
+# 5a. Locked Apple M2 CPU Pass 3 PMU regression thresholds
+cpu_pmu_csv="${REPO_ROOT}/benchmarks/results_cpu/apple_m2/pmu/cpu_pmu_counters.csv"
+if cpu_pmu_res="$(python3 "${SCRIPT_DIR}/check_cpu_pmu_thresholds.py" --csv "${cpu_pmu_csv}" 2>&1)"; then
+  row PASS "CPU PMU Pass 3 thresholds" "$(echo "$cpu_pmu_res" | tail -n 1)"
+else
+  row FAIL "CPU PMU Pass 3 thresholds" "$(echo "$cpu_pmu_res" | tail -n 1)"
+fi
+
 # 5b. Astrophysics (atome-astro + studies/astro/)
 astro_proofs="$(find "${ATOME_ASTRO_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 astro_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_ASTRO_DIR}/crates" 2>/dev/null || true) | wc -l | tr -d ' ')"

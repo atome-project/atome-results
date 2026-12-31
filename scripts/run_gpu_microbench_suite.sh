@@ -156,7 +156,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   fi
   if [[ "${SKIP_MC}" -eq 0 ]]; then
     echo "[Stage 3] cargo bench -p atome-mc-cuda --bench mc_cuda_bench"
-    echo "          atome-continuous-mc bench-scaling --deck spx-cmp-het ${MC_BUNDLE:+--bundle ${MC_BUNDLE}} --backend gpu --counts ${MC_COUNTS} --batches 8 --inactive 2 --order both"
+    echo "          atome-continuous-mc bench-scaling --deck spx-cmp-het ${MC_BUNDLE:+--bundle ${MC_BUNDLE}} --backend gpu --counts ${MC_COUNTS} --batches 8 --inactive 2 --order all"
     echo "          atome-continuous-mc run on icbep-godiva, spx-cmp-het, fusion-dt-lipb (100k x 8 batches)"
     [[ "${WITH_NCU}" -eq 1 ]] && echo "          ncu --launch-count 30 atome-continuous-mc run --deck spx-cmp-het"
   fi
@@ -362,7 +362,7 @@ if [[ "${SKIP_MC}" -eq 0 ]]; then
 
   rm -f "${OUT_DIR}/mc/mc_gpu_scaling.csv"
   "${MC_BIN}" bench-scaling --deck spx-cmp-het ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"} \
-    --backend gpu --counts "${MC_COUNTS}" --batches 8 --inactive 2 --seed 42 --order both \
+    --backend gpu --counts "${MC_COUNTS}" --batches 8 --inactive 2 --seed 42 --order all \
     --out-csv "${OUT_DIR}/mc/mc_gpu_scaling.csv" \
     2>&1 | tee "${OUT_DIR}/logs/stage3_mc_scaling.log"
 
@@ -371,7 +371,7 @@ if [[ "${SKIP_MC}" -eq 0 ]]; then
   for deck in icbep-godiva spx-cmp-het fusion-dt-lipb; do
     "${MC_BIN}" run --deck "${deck}" --backend gpu \
       --histories 100000 --batches 8 --inactive 2 --seed 42 \
-      --physics ce --order energy --out-csv "${OUT_DIR}/mc/mc_gpu_tiers.csv" \
+      --physics ce --order auto --out-csv "${OUT_DIR}/mc/mc_gpu_tiers.csv" \
       2>&1 | tee "${OUT_DIR}/logs/stage3_mc_${deck}.log"
   done
 fi
