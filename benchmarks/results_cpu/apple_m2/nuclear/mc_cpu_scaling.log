@@ -1,0 +1,6 @@
+scaling deck=icbep-godiva backend=cpu order=stable n=10000 rate=2109714.0 p/s wall=0.0095s rounds=8 est_vram=1.8 MiB
+scaling deck=icbep-godiva backend=cpu order=energy n=10000 rate=2119514.1 p/s wall=0.0094s rounds=8 est_vram=1.8 MiB
+scaling deck=icbep-godiva backend=cpu order=stable n=50000 rate=2082584.9 p/s wall=0.0480s rounds=8 est_vram=9.2 MiB
+scaling deck=icbep-godiva backend=cpu order=energy n=50000 rate=2094670.4 p/s wall=0.0477s rounds=8 est_vram=9.2 MiB
+scaling deck=icbep-godiva backend=cpu order=stable n=200000 rate=2057227.8 p/s wall=0.1944s rounds=8 est_vram=36.6 MiB
+scaling deck=icbep-godiva backend=cpu order=energy n=200000 rate=2071614.4 p/s wall=0.1931s rounds=8 est_vram=36.6 MiB

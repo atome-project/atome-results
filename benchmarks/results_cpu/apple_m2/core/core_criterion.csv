@@ -1,0 +1,5 @@
+benchmark,median_ns,ci_lo_ns,ci_hi_ns,mean_ns,std_dev_ns
+csr_transpose,13069.66,13052.45,13093.00,13182.15,836.22
+hex_ring_coords,3640.60,3636.80,3644.21,3657.06,90.05
+pav_increasing_f64,4627.76,4610.34,4638.63,4800.79,863.08
+tdma_solve,2368.81,2366.26,2371.64,2376.18,36.15

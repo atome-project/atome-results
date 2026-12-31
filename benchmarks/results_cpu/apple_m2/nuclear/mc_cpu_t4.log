@@ -1,0 +1,1 @@
+run deck=icbep-godiva backend=cpu order=stable physics=ce toy=true k_or_leak=1.110420 se_pcm=1962.00 active_h=200000 wall_s=0.0436 rate_p_s=4589950.1 rounds=8

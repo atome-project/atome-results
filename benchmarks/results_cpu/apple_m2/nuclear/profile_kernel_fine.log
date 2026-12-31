@@ -1,0 +1,9 @@
+Atome micro-kernel benchmark (scale=Fine, host=Local macOS (aarch64), cpu=Apple M2, build=release)
+kernel         calls   total_ms     us/call   breakdown
+--------------------------------------------------------------------------------------------
+spmv            1984    2680.74     1351.18   cells=322560 | 4.19 ns/cell | 238.7 Mcells/s
+ic0             1984    2415.77     1217.63   fwd_L=53.8% bwd_Lt=46.2% | 264.9 Mcells/s
+pcg              120    2473.80    20614.97   154.0 it/call | spmv=27.0% fwd=23.8% bwd=28.3% dot=0.0% axpy=20.5%
+tdma          262080    2638.99       10.07   32 shells | picard=14.0 it/pin | 99.3 kPins/s
+bondarenko    862080    1694.79        1.97   4 nuclides x 2 groups | 508.7 kEvals/s
+cram           65472    2534.03       38.70   CRAM-16 IPF (2 zones x 3 nuclides, fixed flux callback)

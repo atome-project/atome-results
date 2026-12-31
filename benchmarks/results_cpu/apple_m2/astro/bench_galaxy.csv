@@ -1,0 +1,8 @@
+name,backend,particles,steps,wall_ms,ms_per_step,lbvh_ms,grav_ms,dens_ms,force_ms,cool_ms,throughput,unit
+direct_nbody,cpu,2048,3,48.932,16.311,0.000,16.311,0.000,0.000,0.000,61.3098,steps/s
+lbvh_gravity,cpu,4096,3,20.476,6.825,1.804,5.022,0.000,0.000,0.000,146.5127,steps/s
+lbvh_quad_f32_gravity,cpu,4096,3,18.989,6.330,0.000,6.330,0.000,0.000,0.000,157.9848,steps/s
+sph_coupled,cpu,2048,3,12.039,4.013,0.000,0.000,0.000,0.000,0.000,249.1815,steps/s
+karras_build,cpu,4096,1,1.677,1.677,1.677,0.000,0.000,0.000,0.000,2442.3344,kpart/s
+volrt_tiny_320x180,cpu,2048,1,181.840,178.042,0.000,0.000,3.798,0.000,0.000,0.3235,mrays/s
+hubble_splat_720p,cpu,4096,1,511.911,511.911,0.000,0.000,0.000,0.000,0.000,1.8003,mpx/s

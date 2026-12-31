@@ -1,0 +1,55 @@
+layer,suite,kernel,scale,median_ms,throughput,unit,detail
+core,criterion,csr_transpose,default,0.013070,76513.1,ops/s,
+core,criterion,hex_ring_coords,default,0.003641,274680.0,ops/s,
+core,criterion,pav_increasing_f64,default,0.004628,216087.3,ops/s,
+core,criterion,tdma_solve,default,0.002369,422152.9,ops/s,
+mc,mc_cuda_bench,bank_push,n=65536,2.208,29.68,M/s,96 B/p
+mc,mc_cuda_bench,bank_compact_into,n=65536,0.348,188.10,M/s,96 B/p
+mc,mc_cuda_bench,bank_push,n=262144,6.299,41.61,M/s,96 B/p
+mc,mc_cuda_bench,bank_compact_into,n=262144,1.547,169.50,M/s,96 B/p
+mc,mc_cuda_bench,canonical_reduce_f64,262144 lanes,0.134,15.64,GB/s,1954.48 M/s
+mc,mc_cuda_bench,reduce_tallies,262144 x 8,1.137,14.76,GB/s,1844.66 M/s
+nuclear,profile_kernel_fast,spmv,fast,0.001110,900900.9,calls/s,cells=252 | 4.40 ns/cell | 227.4 Mcells/s
+nuclear,profile_kernel_fast,ic0,fast,0.001970,507614.2,calls/s,fwd_L=41.9% bwd_Lt=58.1% | 127.6 Mcells/s
+nuclear,profile_kernel_fast,pcg,fast,0.021660,46168.1,calls/s,14.0 it/call | spmv=25.4% fwd=26.9% bwd=33.4% dot=0.4% axpy=10.4%
+nuclear,profile_kernel_fast,tdma,fast,0.005050,198019.8,calls/s,16 shells | picard=12.0 it/pin | 197.9 kPins/s
+nuclear,profile_kernel_fast,bondarenko,fast,0.001980,505050.5,calls/s,4 nuclides x 2 groups | 505.8 kEvals/s
+nuclear,profile_kernel_fast,cram,fast,0.037250,26845.6,calls/s,"CRAM-16 IPF (2 zones x 3 nuclides, fixed flux callback)"
+nuclear,profile_kernel_fine,spmv,fine,1.351180,740.1,calls/s,cells=322560 | 4.19 ns/cell | 238.7 Mcells/s
+nuclear,profile_kernel_fine,ic0,fine,1.217630,821.3,calls/s,fwd_L=53.8% bwd_Lt=46.2% | 264.9 Mcells/s
+nuclear,profile_kernel_fine,pcg,fine,20.614970,48.5,calls/s,154.0 it/call | spmv=27.0% fwd=23.8% bwd=28.3% dot=0.0% axpy=20.5%
+nuclear,profile_kernel_fine,tdma,fine,0.010070,99304.9,calls/s,32 shells | picard=14.0 it/pin | 99.3 kPins/s
+nuclear,profile_kernel_fine,bondarenko,fine,0.001970,507614.2,calls/s,4 nuclides x 2 groups | 508.7 kEvals/s
+nuclear,profile_kernel_fine,cram,fine,0.038700,25839.8,calls/s,"CRAM-16 IPF (2 zones x 3 nuclides, fixed flux callback)"
+nuclear,continuous_mc_cpu,icbep-godiva_stable,n=10000,9.48,2109714.0,p/s,active=20000 rounds=8
+nuclear,continuous_mc_cpu,icbep-godiva_energy,n=10000,9.44,2119514.1,p/s,active=20000 rounds=8
+nuclear,continuous_mc_cpu,icbep-godiva_stable,n=50000,48.02,2082584.9,p/s,active=100000 rounds=8
+nuclear,continuous_mc_cpu,icbep-godiva_energy,n=50000,47.74,2094670.4,p/s,active=100000 rounds=8
+nuclear,continuous_mc_cpu,icbep-godiva_stable,n=200000,194.44,2057227.8,p/s,active=400000 rounds=8
+nuclear,continuous_mc_cpu,icbep-godiva_energy,n=200000,193.09,2071614.4,p/s,active=400000 rounds=8
+nuclear,continuous_mc_threads,t=1,n=100000,96.50,2072097.8,p/s,spd=1.000x eff=100.0%
+nuclear,continuous_mc_threads,t=2,n=100000,64.10,3118977.3,p/s,spd=1.505x eff=75.2%
+nuclear,continuous_mc_threads,t=4,n=100000,43.60,4589950.1,p/s,spd=2.215x eff=55.4%
+nuclear,continuous_mc_threads,t=8,n=100000,40.00,4996362.0,p/s,spd=2.411x eff=30.1%
+ndgen,oxcaml_cli,reconr-check,endf_builtin,6.99,143.06,runs/s,rss=11.09MiB
+ndgen,oxcaml_cli,emit-synthetic-ecco33,33G_synth,14.42,69.35,runs/s,rss=16.81MiB
+ndgen,oxcaml_cli,emit-synthetic-spx-v15,spx_v15_33G,17.85,56.02,runs/s,rss=17.61MiB
+ndgen,oxcaml_cli,inspect-errorr,4G_errorr,6.83,146.41,runs/s,rss=10.77MiB
+ndgen,oxcaml_cli,atg-analyze-bundle,33G_bundle,17.13,58.38,runs/s,rss=20.09MiB
+astro,bh_cpu,schwarzschild_grrt,256x144,198.524,0.7428,mrays/s,spp=4 steps=512
+astro,bh_cpu,kerr_grrt,256x144,712.009,0.2071,mrays/s,spp=4 steps=512
+astro,bh_cpu,kerr_slowlight_flare,256x144,833.985,0.1768,mrays/s,spp=4 steps=512
+astro,bh_cpu,kerr_grmhd_mad,256x144,511.683,0.1441,mrays/s,spp=2 steps=512
+astro,bh_cpu,kerr_pol_230ghz,128x128,203.046,0.0807,mrays/s,spp=1 steps=512
+astro,bh_cpu,postproc_bloom_ppm,1280x720,79.013,11.6639,mpx/s,spp=1 steps=0
+astro,galaxy_cpu,direct_nbody,n=2048,16.311,61.3098,steps/s,steps=3
+astro,galaxy_cpu,lbvh_gravity,n=4096,6.825,146.5127,steps/s,steps=3
+astro,galaxy_cpu,lbvh_quad_f32_gravity,n=4096,6.330,157.9848,steps/s,steps=3
+astro,galaxy_cpu,sph_coupled,n=2048,4.013,249.1815,steps/s,steps=3
+astro,galaxy_cpu,karras_build,n=4096,1.677,2442.3344,kpart/s,steps=1
+astro,galaxy_cpu,volrt_tiny_320x180,n=2048,178.042,0.3235,mrays/s,steps=1
+astro,galaxy_cpu,hubble_splat_720p,n=4096,511.911,1.8003,mpx/s,steps=1
+astro,stars_cpu,tde_stream,256x144,43.89,0.8398,mrays/s,
+astro,stars_cpu,pulsar_sly4,256x144,77.84,0.4736,mrays/s,
+astro,stars_cpu,star_solar,256x144,21.25,1.7350,mrays/s,
+astro,stars_cpu,kilonova_gw170817,256x144,75.05,0.4912,mrays/s,

@@ -1,0 +1,95 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.192
+   Compiling serde_core v1.0.230
+   Compiling getrandom v0.4.4
+   Compiling zerocopy v0.8.66
+   Compiling zmij v1.0.23
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.230
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling cc v1.15.0
+   Compiling serde_json v1.0.157
+   Compiling autocfg v1.5.2
+   Compiling anstyle v1.0.15
+   Compiling num-traits v0.2.19
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling memchr v2.8.4
+   Compiling itoa v1.0.19
+   Compiling regex-syntax v0.8.12
+   Compiling uuid v1.29.3
+   Compiling ciborium-io v0.2.2
+   Compiling either v1.19.0
+   Compiling clap_lex v1.1.2
+   Compiling itertools v0.13.0
+   Compiling alloca v0.4.0
+   Compiling clap_builder v4.6.10
+   Compiling regex-automata v0.4.19
+   Compiling serde_derive v1.0.230
+   Compiling same-file v1.0.6
+   Compiling cast v0.3.0
+   Compiling criterion-plot v0.8.2
+   Compiling walkdir v2.5.1
+   Compiling pearlite-syn v0.16.0
+   Compiling clap v4.6.10
+   Compiling page_size v0.6.0
+   Compiling regex v1.13.2
+   Compiling zerocopy-derive v0.8.66
+   Compiling creusot-std-proc v0.16.0
+   Compiling oorandom v11.1.5
+   Compiling anes v0.1.6
+   Compiling creusot-std v0.16.0
+   Compiling tinytemplate v1.2.1
+   Compiling atome-kernel v0.2.0 (/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel)
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.8.2
+    Finished `bench` profile [optimized] target(s) in 13.68s
+     Running benches/kernel_bench.rs (target/release/build/atome-kernel/95d1287f53bb0759/out/kernel_bench-95d1287f53bb0759)
+Benchmarking csr_transpose
+Benchmarking csr_transpose: Warming up for 3.0000 s
+Benchmarking csr_transpose: Collecting 100 samples in estimated 5.0082 s (369k iterations)
+Benchmarking csr_transpose: Analyzing
+csr_transpose           time:   [13.032 µs 13.051 µs 13.070 µs]
+                        change: [−0.9625% +0.0270% +1.5701%] (p = 0.97 > 0.05)
+                        No change in performance detected.
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high severe
+
+Benchmarking tdma_solve
+Benchmarking tdma_solve: Warming up for 3.0000 s
+Benchmarking tdma_solve: Collecting 100 samples in estimated 5.0102 s (2.1M iterations)
+Benchmarking tdma_solve: Analyzing
+tdma_solve              time:   [2.3680 µs 2.3703 µs 2.3728 µs]
+                        change: [+4.0877% +4.6076% +5.1099%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) high mild
+  4 (4.00%) high severe
+
+Benchmarking hex_ring_coords
+Benchmarking hex_ring_coords: Warming up for 3.0000 s
+Benchmarking hex_ring_coords: Collecting 100 samples in estimated 5.0054 s (1.4M iterations)
+Benchmarking hex_ring_coords: Analyzing
+hex_ring_coords         time:   [3.6389 µs 3.6425 µs 3.6464 µs]
+                        change: [−1.1879% −0.1240% +0.7747%] (p = 0.84 > 0.05)
+                        No change in performance detected.
+Found 7 outliers among 100 measurements (7.00%)
+  3 (3.00%) high mild
+  4 (4.00%) high severe
+
+Benchmarking pav_increasing_f64
+Benchmarking pav_increasing_f64: Warming up for 3.0000 s
+Benchmarking pav_increasing_f64: Collecting 100 samples in estimated 5.0013 s (1.1M iterations)
+Benchmarking pav_increasing_f64: Analyzing
+pav_increasing_f64      time:   [4.6269 µs 4.6408 µs 4.6582 µs]
+                        change: [−7.0977% −4.5586% −0.7430%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 10 outliers among 100 measurements (10.00%)
+  4 (4.00%) high mild
+  6 (6.00%) high severe
+

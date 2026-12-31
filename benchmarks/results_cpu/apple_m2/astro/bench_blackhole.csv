@@ -1,0 +1,7 @@
+name,backend,width,height,spp,max_steps,wall_ms,throughput,unit
+schwarzschild_grrt,cpu,256,144,4,512,198.524,0.7428,mrays/s
+kerr_grrt,cpu,256,144,4,512,712.009,0.2071,mrays/s
+kerr_slowlight_flare,cpu,256,144,4,512,833.985,0.1768,mrays/s
+kerr_grmhd_mad,cpu,256,144,2,512,511.683,0.1441,mrays/s
+kerr_pol_230ghz,cpu,128,128,1,512,203.046,0.0807,mrays/s
+postproc_bloom_ppm,cpu,1280,720,1,0,79.013,11.6639,mpx/s

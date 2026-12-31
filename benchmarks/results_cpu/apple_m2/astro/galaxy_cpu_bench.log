@@ -1,0 +1,7 @@
+GAL_BENCH name=direct_nbody backend=cpu n=2048 steps=3 wall_ms=48.93 ms_step=16.31 lbvh=0.00 grav=16.31 dens=0.00 force=0.00 cool=0.00 thr=61.310 steps/s
+GAL_BENCH name=lbvh_gravity backend=cpu n=4096 steps=3 wall_ms=20.48 ms_step=6.83 lbvh=1.80 grav=5.02 dens=0.00 force=0.00 cool=0.00 thr=146.513 steps/s
+GAL_BENCH name=lbvh_quad_f32_gravity backend=cpu n=4096 steps=3 wall_ms=18.99 ms_step=6.33 lbvh=0.00 grav=6.33 dens=0.00 force=0.00 cool=0.00 thr=157.985 steps/s
+GAL_BENCH name=sph_coupled backend=cpu n=2048 steps=3 wall_ms=12.04 ms_step=4.01 lbvh=0.00 grav=0.00 dens=0.00 force=0.00 cool=0.00 thr=249.182 steps/s
+GAL_BENCH name=karras_build backend=cpu n=4096 steps=1 wall_ms=1.68 ms_step=1.68 lbvh=1.68 grav=0.00 dens=0.00 force=0.00 cool=0.00 thr=2442.334 kpart/s
+GAL_BENCH name=volrt_tiny_320x180 backend=cpu n=2048 steps=1 wall_ms=181.84 ms_step=178.04 lbvh=0.00 grav=0.00 dens=3.80 force=0.00 cool=0.00 thr=0.324 mrays/s
+GAL_BENCH name=hubble_splat_720p backend=cpu n=4096 steps=1 wall_ms=511.91 ms_step=511.91 lbvh=0.00 grav=0.00 dens=0.00 force=0.00 cool=0.00 thr=1.800 mpx/s

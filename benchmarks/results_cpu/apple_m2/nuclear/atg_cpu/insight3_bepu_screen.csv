@@ -1,0 +1,2 @@
+mode,regime,total_replicas,exact_solves,wall_s,peak_vram_gib,t_f95_upper_k,wilks_max_recall
+atg_screen_fast,synthetic_p60,93,59,0.001,0.00,3190.106,1

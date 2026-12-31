@@ -1,0 +1,7 @@
+deck,backend,order,histories_per_batch,active_histories,k_mean,se_pcm,wall_s,active_p_per_s,total_rounds,vram_est_mib
+icbep-godiva,cpu,stable,10000,20000,1.110600,1880.00,0.009480,2109714.0,8,1.83
+icbep-godiva,cpu,energy,10000,20000,1.110600,1880.00,0.009436,2119514.1,8,1.83
+icbep-godiva,cpu,stable,50000,100000,1.106040,1706.00,0.048017,2082584.9,8,9.16
+icbep-godiva,cpu,energy,50000,100000,1.106040,1706.00,0.047740,2094670.4,8,9.16
+icbep-godiva,cpu,stable,200000,400000,1.107665,1932.00,0.194436,2057227.8,8,36.62
+icbep-godiva,cpu,energy,200000,400000,1.107665,1932.00,0.193086,2071614.4,8,36.62

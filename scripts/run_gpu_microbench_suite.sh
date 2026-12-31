@@ -1,0 +1,509 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Dedicated full-stack NVIDIA GPU microbenchmark suite across all Atome CUDA layers:
+#   Stage 0: GPU / driver / clock / repo telemetry
+#   Stage 1: Hardened nvcc -cubin -Xptxas=-v 0-spill audit across ALL .cu kernels (nuclear + mc + astro)
+#   Stage 2: atome-nuclear GPU microbench (all kernels + precond ablation + optional ATG/NCU/NSYS)
+#   Stage 3: atome-mc (mc_cuda_bench) & atome-continuous-mc GPU scaling + tier throughput probe
+#   Stage 4: atome-astro GPU microbench (Stars 1080p/4K kernel-only + Black Hole + Galaxy)
+#   Stage 5: Unified gpu_microbench_master.csv, CPU<->GPU speedup report, SHA256SUMS, tarball
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
+
+RESULTS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+atome_resolve_repos "${RESULTS_ROOT}"
+MC_DIR="${ATOME_MC_DIR:-${ATOME_ORG_DIR}/atome-mc}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/run_gpu_microbench_suite.sh [options]
+
+Options:
+  --slot <auto|t4|l4|a100|g4|h100>  GPU slot label (default: auto)
+  --out-dir <dir>                   Output directory (default: export/gpu_microbench/<slot>_<UTC>)
+  --cpu-baseline <csv>              CPU master CSV for speedup ratios (auto-detects apple_m2 baseline)
+  --nuclear-iters <N>               Timed CUDA-Event iterations for nuclear microbench (default: 20)
+  --astro-iters <N>                 Timed kernel launches for astro microbench (default: 15)
+  --astro-warmup <N>                Warmup launches for astro microbench (default: 3)
+  --mc-bundle <path>                Optional real Schema 3.0.0-ce bundle.h5 for continuous-mc
+  --with-10m                        Include 10M histories/batch in continuous-mc scaling sweep
+  --with-atg                        Run atome-sfr-bench atg-bench --backend gpu --fast (Ozaki INT8 vs FP64)
+  --with-ncu                        Capture Nsight Compute counters (spmv,pcg,cram,th + MC 30-launch)
+  --with-nsys                       Capture Nsight Systems timeline for nuclear
+  --skip-ptx                        Skip Stage 1 ptxas 0-spill audit
+  --skip-nuclear                    Skip Stage 2 nuclear GPU microbench
+  --skip-precond                    Skip Stage 2 preconditioner ablation
+  --skip-mc                         Skip Stage 3 mc_cuda_bench & continuous-mc scaling
+  --skip-astro                      Skip Stage 4 astro GPU microbench
+  --skip-4k                         Skip 4K Stars microbench in Stage 4
+  --no-tar                          Skip final tarball packing
+  --dry-run                         Validate paths and print planned commands without GPU
+  -h, --help                        Show this help message
+EOF
+}
+
+SLOT="auto"
+OUT_DIR=""
+CPU_BASELINE=""
+NUCLEAR_ITERS=20
+ASTRO_ITERS=15
+ASTRO_WARMUP=3
+MC_BUNDLE=""
+WITH_10M=0
+WITH_ATG=0
+WITH_NCU=0
+WITH_NSYS=0
+SKIP_PTX=0
+SKIP_NUCLEAR=0
+SKIP_PRECOND=0
+SKIP_MC=0
+SKIP_ASTRO=0
+SKIP_4K=0
+NO_TAR=0
+DRY_RUN=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --slot) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; SLOT="$2"; shift 2 ;;
+    --out-dir) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; OUT_DIR="$2"; shift 2 ;;
+    --cpu-baseline) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; CPU_BASELINE="$2"; shift 2 ;;
+    --nuclear-iters) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; NUCLEAR_ITERS="$2"; shift 2 ;;
+    --astro-iters) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; ASTRO_ITERS="$2"; shift 2 ;;
+    --astro-warmup) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; ASTRO_WARMUP="$2"; shift 2 ;;
+    --mc-bundle) [[ $# -ge 2 ]] || { echo "error: $1 requires a value" >&2; exit 2; }; MC_BUNDLE="$2"; shift 2 ;;
+    --with-10m) WITH_10M=1; shift ;;
+    --with-atg) WITH_ATG=1; shift ;;
+    --with-ncu) WITH_NCU=1; shift ;;
+    --with-nsys) WITH_NSYS=1; shift ;;
+    --skip-ptx) SKIP_PTX=1; shift ;;
+    --skip-nuclear) SKIP_NUCLEAR=1; shift ;;
+    --skip-precond) SKIP_PRECOND=1; shift ;;
+    --skip-mc) SKIP_MC=1; shift ;;
+    --skip-astro) SKIP_ASTRO=1; shift ;;
+    --skip-4k) SKIP_4K=1; shift ;;
+    --no-tar) NO_TAR=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    *) echo "error: unknown flag '$1'" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ -z "${CPU_BASELINE}" && -f "${RESULTS_ROOT}/benchmarks/results_cpu/apple_m2/cpu_microbench_master.csv" ]]; then
+  CPU_BASELINE="${RESULTS_ROOT}/benchmarks/results_cpu/apple_m2/cpu_microbench_master.csv"
+fi
+
+STAMP="$(date -u +%Y%m%d_%H%M%S)"
+SLOT_LABEL="${SLOT}"
+SM_ARCH="sm_89"
+GPU_NAME="unknown"
+VRAM_MIB="0"
+DRIVER_VER="unknown"
+CLOCKS="unknown"
+POWER_LIMIT="unknown"
+
+if [[ "${DRY_RUN}" -eq 0 ]] && command -v nvidia-smi >/dev/null 2>&1; then
+  GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || echo unknown)"
+  CAP="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1 || echo 8.9)"
+  SM_ARCH="sm_${CAP//./}"
+  VRAM_MIB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -n 1 || echo 0)"
+  DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1 || echo unknown)"
+  CLOCKS="$(nvidia-smi --query-gpu=clocks.sm,clocks.mem --format=csv,noheader | head -n 1 || echo unknown)"
+  POWER_LIMIT="$(nvidia-smi --query-gpu=power.limit --format=csv,noheader | head -n 1 || echo unknown)"
+  if [[ "${SLOT}" == "auto" ]]; then
+    SLOT_LABEL="$(atome_resolve_slot_from_cc "${CAP}" || echo "sm_${CAP//./}")"
+  fi
+fi
+
+if [[ -z "${OUT_DIR}" ]]; then
+  OUT_DIR="${RESULTS_ROOT}/export/gpu_microbench/${SLOT_LABEL}_${STAMP}"
+fi
+OUT_DIR="$(atome_abs_path "${OUT_DIR}")"
+
+MC_COUNTS="10000,100000,1000000"
+if [[ "${WITH_10M}" -eq 1 ]]; then
+  MC_COUNTS="10000,100000,1000000,10000000"
+fi
+
+ASTRO_4K_FLAG=()
+if [[ "${SKIP_4K}" -eq 0 ]]; then
+  ASTRO_4K_FLAG=(--also-4k)
+fi
+
+if [[ "${DRY_RUN}" -eq 1 ]]; then
+  echo "=== DRY RUN: Atome Full GPU Microbenchmark Suite ==="
+  echo "slot=${SLOT_LABEL} arch=${SM_ARCH} out_dir=${OUT_DIR}"
+  echo "cpu_baseline=${CPU_BASELINE:-none}"
+  echo "repos: core=${ATOME_CORE_DIR} mc=${MC_DIR} nuclear=${ATOME_NUCLEAR_DIR} astro=${ATOME_ASTRO_DIR} results=${ATOME_RESULTS_DIR}"
+  if [[ "${SKIP_PTX}" -eq 0 ]]; then
+    echo "[Stage 1] nvcc -std=c++20 -cubin -Xptxas=-v -arch=${SM_ARCH} --fmad=false --ftz=false --prec-div=true --prec-sqrt=true (nuclear + mc + astro .cu)"
+  fi
+  if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
+    echo "[Stage 2] bash ${ATOME_NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode micro --kernels all --iters ${NUCLEAR_ITERS} --label full_gpu_micro"
+    if [[ "${SKIP_PRECOND}" -eq 0 ]]; then
+      echo "          bash ${ATOME_NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode micro --kernels precond_ablation --iters 10 --label full_gpu_precond"
+    fi
+    [[ "${WITH_ATG}" -eq 1 ]] && echo "          atome-sfr-bench atg-bench ${OUT_DIR}/nuclear/atg_gpu --backend gpu --fast"
+    [[ "${WITH_NCU}" -eq 1 ]] && echo "          bash ${ATOME_NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode counters --kernels spmv,pcg,cram,th --label full_gpu_ncu"
+    [[ "${WITH_NSYS}" -eq 1 ]] && echo "          bash ${ATOME_NUCLEAR_DIR}/scripts/gpu_bench ${SLOT} --mode timeline --label full_gpu_nsys"
+  fi
+  if [[ "${SKIP_MC}" -eq 0 ]]; then
+    echo "[Stage 3] cargo bench -p atome-mc-cuda --bench mc_cuda_bench"
+    echo "          atome-continuous-mc bench-scaling --deck spx-cmp-het ${MC_BUNDLE:+--bundle ${MC_BUNDLE}} --backend gpu --counts ${MC_COUNTS} --batches 8 --inactive 2 --order both"
+    echo "          atome-continuous-mc run on icbep-godiva, spx-cmp-het, fusion-dt-lipb (100k x 8 batches)"
+    [[ "${WITH_NCU}" -eq 1 ]] && echo "          ncu --launch-count 30 atome-continuous-mc run --deck spx-cmp-het"
+  fi
+  if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
+    echo "[Stage 4] bash ${ATOME_ASTRO_DIR}/scripts/gpu_microbench.sh --suite all --res 1920x1080 ${ASTRO_4K_FLAG[*]} --warmup ${ASTRO_WARMUP} --iters ${ASTRO_ITERS} --out-dir ${OUT_DIR}/astro"
+  fi
+  echo "[Stage 5] Aggregate gpu_microbench_master.csv + GPU_MICROBENCH_REPORT.md + SHA256SUMS + tarball"
+  exit 0
+fi
+
+for tool in nvidia-smi nvcc cargo python3 tar; do
+  if ! command -v "${tool}" >/dev/null 2>&1; then
+    echo "error: required tool '${tool}' not found in PATH" >&2
+    exit 1
+  fi
+done
+atome_export_ubuntu_hdf5_fallback || true
+
+mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
+
+# - Stage 0: GPU & Environment Telemetry - #
+{
+  echo "timestamp_utc=${STAMP}"
+  echo "gpu=${GPU_NAME}"
+  echo "arch=${SM_ARCH}"
+  echo "slot=${SLOT_LABEL}"
+  echo "vram_mib=${VRAM_MIB}"
+  echo "driver=${DRIVER_VER}"
+  echo "clocks=${CLOCKS}"
+  echo "power_limit=${POWER_LIMIT}"
+  echo "nvcc=$(nvcc --version | tail -n 1 || echo unknown)"
+  echo "rustc=$(rustc --version || echo unknown)"
+  for entry in \
+    "atome-core:${ATOME_CORE_DIR}" \
+    "atome-mc:${MC_DIR}" \
+    "atome-nuclear:${ATOME_NUCLEAR_DIR}" \
+    "atome-astro:${ATOME_ASTRO_DIR}" \
+    "atome-results:${ATOME_RESULTS_DIR}"; do
+    rname="${entry%%:*}"
+    rpath="${entry#*:}"
+    if [[ -d "${rpath}/.git" ]]; then
+      rbr="$(git -C "${rpath}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+      rsha="$(git -C "${rpath}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+      echo "repo_${rname//-/_}=${rbr}@${rsha}"
+    fi
+  done
+} > "${OUT_DIR}/env.txt"
+
+# - Stage 1: Hardened ptxas Audit Across All Atome CUDA Kernels - #
+if [[ "${SKIP_PTX}" -eq 0 ]]; then
+  atome_log_info "[Stage 1/5] Hardened nvcc -cubin -Xptxas=-v (${SM_ARCH}, strict 0-spill)"
+  PTX_TMP="$(mktemp -d)"
+  PTX_LOG="${OUT_DIR}/ptxas_raw.log"
+  : > "${PTX_LOG}"
+  for cu in \
+    "${ATOME_NUCLEAR_DIR}"/crates/atome-cuda/kernels/*.cu \
+    "${ATOME_NUCLEAR_DIR}"/crates/atome-continuous-mc/kernels/*.cu \
+    "${MC_DIR}"/crates/atome-mc-cuda/kernels/*.cu \
+    "${ATOME_ASTRO_DIR}"/crates/atome-astro-*/kernels/*.cu; do
+    [[ -f "${cu}" ]] || continue
+    inc_flags=(-I "${ATOME_NUCLEAR_DIR}/crates/atome-cuda/kernels" -I "${MC_DIR}/crates/atome-mc-cuda/kernels")
+    echo "--- nvcc ${cu} ---" | tee -a "${PTX_LOG}"
+    nvcc -std=c++20 -cubin -Xptxas=-v -arch="${SM_ARCH}" \
+      --fmad=false --ftz=false --prec-div=true --prec-sqrt=true \
+      "${inc_flags[@]}" \
+      "${cu}" -o "${PTX_TMP}/$(basename "${cu%.cu}").cubin" 2>&1 | tee -a "${PTX_LOG}"
+  done
+  rm -rf "${PTX_TMP}"
+  python3 - "${PTX_LOG}" "${OUT_DIR}/ptxas_all_kernels.csv" <<'PY'
+import csv, re, sys
+from pathlib import Path
+
+log_text = Path(sys.argv[1]).read_text()
+out_csv = Path(sys.argv[2])
+cur_file = ""
+cur_fn = ""
+rows = []
+spills = []
+for line in log_text.splitlines():
+    m_f = re.match(r"^--- nvcc (.+) ---$", line)
+    if m_f:
+        cur_file = Path(m_f.group(1)).name
+        cur_fn = ""
+        continue
+    m_fn = re.search(r"Compiling entry function '([^']+)'", line)
+    if m_fn:
+        cur_fn = m_fn.group(1)
+        continue
+    m_fp = re.search(r"Function properties for (\S+)", line)
+    if m_fp:
+        cur_fn = m_fp.group(1)
+        continue
+    m_sp = re.search(r"(\d+) bytes stack frame, (\d+) bytes spill stores, (\d+) bytes spill loads", line)
+    if m_sp:
+        stack_b, ss, sl = int(m_sp.group(1)), int(m_sp.group(2)), int(m_sp.group(3))
+        rows.append([cur_file, cur_fn, "", "0", stack_b, ss, sl])
+        if ss > 0 or sl > 0:
+            spills.append((cur_file, cur_fn, ss, sl))
+        continue
+    m_reg = re.search(r"Used (\d+) registers(?:,\s*(\d+) bytes smem)?", line)
+    if m_reg and rows and rows[-1][1] == cur_fn and rows[-1][2] == "":
+        rows[-1][2] = int(m_reg.group(1))
+        m_sm = re.search(r"(\d+) bytes smem", line)
+        rows[-1][3] = int(m_sm.group(1)) if m_sm else 0
+
+with out_csv.open("w", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(["file", "entry", "regs", "smem_bytes", "stack_bytes", "spill_stores", "spill_loads"])
+    w.writerows(rows)
+
+if spills:
+    print(f"PTXAS_SPILL_CHECK=FAIL ({spills})", file=sys.stderr)
+    sys.exit(1)
+print(f"PTXAS_SPILL_CHECK=PASS ({len(rows)} functions, 0 bytes spill)")
+PY
+fi
+
+# - Stage 2: atome-nuclear GPU Microbench - #
+if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
+  atome_log_info "[Stage 2/5] Running atome-nuclear GPU microbench (--kernels all --iters ${NUCLEAR_ITERS})"
+  bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+    --mode micro --kernels all --iters "${NUCLEAR_ITERS}" --label full_gpu_micro \
+    2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_micro.log"
+  if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_micro" ]]; then
+    cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_micro/." "${OUT_DIR}/nuclear/"
+  fi
+
+  if [[ "${SKIP_PRECOND}" -eq 0 ]]; then
+    atome_log_info "[Stage 2b/5] Preconditioner ablation (--kernels precond_ablation)"
+    bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+      --mode micro --kernels precond_ablation --iters 10 --label full_gpu_precond \
+      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_precond.log"
+    if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_precond" ]]; then
+      mkdir -p "${OUT_DIR}/nuclear/precond"
+      cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_precond/." "${OUT_DIR}/nuclear/precond/"
+    fi
+  fi
+
+  if [[ "${WITH_ATG}" -eq 1 ]]; then
+    atome_log_info "[Stage 2c/5] ATG 5-insight GPU benchmark (Ozaki INT8 vs FP64)"
+    (cd "${ATOME_RESULTS_DIR}" && cargo build --release -p atome-sfr-bench --no-default-features --features cuda)
+    "${ATOME_RESULTS_DIR}/target/release/atome-sfr-bench" atg-bench "${OUT_DIR}/nuclear/atg_gpu" \
+      --backend gpu --fast 2>&1 | tee "${OUT_DIR}/logs/stage2_atg_gpu.log"
+  fi
+
+  if [[ "${WITH_NCU}" -eq 1 ]] && command -v ncu >/dev/null 2>&1; then
+    atome_log_info "[Stage 2d/5] Nsight Compute counters (spmv,pcg,cram,th)"
+    bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+      --mode counters --kernels spmv,pcg,cram,th --label full_gpu_ncu \
+      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_ncu.log"
+    if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu" ]]; then
+      mkdir -p "${OUT_DIR}/nuclear/ncu"
+      cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu/." "${OUT_DIR}/nuclear/ncu/"
+    fi
+  fi
+
+  if [[ "${WITH_NSYS}" -eq 1 ]] && command -v nsys >/dev/null 2>&1; then
+    atome_log_info "[Stage 2e/5] Nsight Systems timeline"
+    bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+      --mode timeline --label full_gpu_nsys \
+      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_nsys.log"
+  fi
+fi
+
+# - Stage 3: atome-mc & atome-continuous-mc GPU Microbench - #
+if [[ "${SKIP_MC}" -eq 0 ]]; then
+  atome_log_info "[Stage 3a/5] Running atome-mc-cuda substrate bench (mc_cuda_bench)"
+  (cd "${MC_DIR}" && cargo bench -p atome-mc-cuda --bench mc_cuda_bench) \
+    2>&1 | tee "${OUT_DIR}/mc/mc_cuda_bench.log"
+
+  atome_log_info "[Stage 3b/5] Building & running atome-continuous-mc GPU scaling sweep"
+  (cd "${ATOME_NUCLEAR_DIR}" && cargo build -p atome-continuous-mc --features cuda --release --locked)
+  MC_BIN="${CARGO_TARGET_DIR:-${ATOME_NUCLEAR_DIR}/target}/release/atome-continuous-mc"
+  BUNDLE_ARGS=()
+  if [[ -n "${MC_BUNDLE}" ]]; then
+    BUNDLE_ARGS=(--bundle "${MC_BUNDLE}")
+  fi
+
+  rm -f "${OUT_DIR}/mc/mc_gpu_scaling.csv"
+  "${MC_BIN}" bench-scaling --deck spx-cmp-het ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"} \
+    --backend gpu --counts "${MC_COUNTS}" --batches 8 --inactive 2 --seed 42 --order both \
+    --out-csv "${OUT_DIR}/mc/mc_gpu_scaling.csv" \
+    2>&1 | tee "${OUT_DIR}/logs/stage3_mc_scaling.log"
+
+  atome_log_info "[Stage 3c/5] Cross-tier GPU throughput probe (icbep-godiva, spx-cmp-het, fusion-dt-lipb)"
+  rm -f "${OUT_DIR}/mc/mc_gpu_tiers.csv"
+  for deck in icbep-godiva spx-cmp-het fusion-dt-lipb; do
+    "${MC_BIN}" run --deck "${deck}" --backend gpu \
+      --histories 100000 --batches 8 --inactive 2 --seed 42 \
+      --physics ce --order energy --out-csv "${OUT_DIR}/mc/mc_gpu_tiers.csv" \
+      2>&1 | tee "${OUT_DIR}/logs/stage3_mc_${deck}.log"
+  done
+
+  if [[ "${WITH_NCU}" -eq 1 ]] && command -v ncu >/dev/null 2>&1; then
+    atome_log_info "[Stage 3d/5] Nsight Compute MC 30-launch roofline"
+    ncu --csv --page raw --set basic --launch-skip 10 --launch-count 30 \
+      "${MC_BIN}" run --deck spx-cmp-het --backend gpu \
+      --histories 10000 --batches 2 --inactive 0 --seed 42 --physics ce --order energy \
+      > "${OUT_DIR}/mc/ncu_mc_roofline.csv" 2>&1 || true
+  fi
+fi
+
+# - Stage 4: atome-astro GPU Microbench - #
+if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
+  atome_log_info "[Stage 4/5] Running atome-astro GPU microbench (Stars + BH + Galaxy)"
+  bash "${ATOME_ASTRO_DIR}/scripts/gpu_microbench.sh" \
+    --suite all --res 1920x1080 ${ASTRO_4K_FLAG[@]+"${ASTRO_4K_FLAG[@]}"} \
+    --warmup "${ASTRO_WARMUP}" --iters "${ASTRO_ITERS}" \
+    --out-dir "${OUT_DIR}/astro" \
+    2>&1 | tee "${OUT_DIR}/logs/stage4_astro_microbench.log"
+fi
+
+# - Stage 5: Aggregate Master CSV, CPU<->GPU Speedup Report, SHA256SUMS & Tarball - #
+atome_log_info "[Stage 5/5] Aggregating GPU master CSV & CPU<->GPU speedup report"
+python3 - "${OUT_DIR}" "${CPU_BASELINE}" <<'PY'
+import csv, sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+cpu_path = Path(sys.argv[2]) if sys.argv[2] else None
+env = {}
+if (out / "env.txt").exists():
+    for line in (out / "env.txt").read_text().splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            env[k] = v
+
+cpu_lookup = {}
+if cpu_path and cpu_path.exists():
+    for r in csv.DictReader(cpu_path.open()):
+        cpu_lookup[(r["layer"], r["kernel"], r["scale"])] = r
+        cpu_lookup.setdefault((r["layer"], r["kernel"]), r)
+
+rows = []
+md = [
+    "# Atome Ecosystem — Full GPU Microbenchmark Report",
+    "",
+    f"- **GPU:** `{env.get('gpu', 'unknown')}` (`{env.get('arch', 'unknown')}`, `{env.get('vram_mib', '?')} MiB` VRAM, driver `{env.get('driver', '?')}`)",
+    f"- **Clocks / Power:** `{env.get('clocks', '?')}` | `{env.get('power_limit', '?')}`",
+    f"- **CPU Baseline:** `{cpu_path}`" if (cpu_path and cpu_path.exists()) else "- **CPU Baseline:** _(none)_",
+    "",
+]
+
+ptx_csv = out / "ptxas_all_kernels.csv"
+if ptx_csv.exists():
+    md += ["## 1. `ptxas` All-Kernel Register & Spill Audit", "",
+           "| File | Entry | Regs | SMEM (B) | Stack (B) | Spill S/L |",
+           "| :--- | :--- | ---: | ---: | ---: | :---: |"]
+    for r in csv.DictReader(ptx_csv.open()):
+        if not r["regs"]:
+            continue
+        md.append(f"| `{r['file']}` | `{r['entry']}` | {r['regs']} | {r['smem_bytes']} | {r['stack_bytes']} | {r['spill_stores']}/{r['spill_loads']} |")
+    md.append("")
+
+nuc_csv = out / "nuclear" / "gpu_micro_bench.csv"
+if nuc_csv.exists():
+    md += ["## 2. `atome-nuclear` CUDA Microbenchmark (`gpu_micro_bench.csv`)", "",
+           "| Kernel | Scale | Min (ms) | Median (ms) | P95 (ms) | BW (GB/s) | Eff (%) | VRAM (MiB) | Gate |",
+           "| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |"]
+    for r in csv.DictReader(nuc_csv.open()):
+        rows.append(["nuclear", "gpu_micro", r["kernel"], r["scale"], r["median_ms"], r["bw_gbps"], "GB/s", f"eff={r['bw_eff_pct']}% gate={r['gate_status']}"])
+        md.append(f"| `{r['kernel']}` | `{r['scale']}` | {float(r['min_ms']):.3f} | {float(r['median_ms']):.3f} | {float(r['p95_ms']):.3f} | {float(r['bw_gbps']):.2f} | {float(r['bw_eff_pct']):.1f} | {float(r['vram_mib']):.1f} | **{r['gate_status']}** |")
+    md.append("")
+
+mc_csv = out / "mc" / "mc_gpu_scaling.csv"
+if mc_csv.exists():
+    md += ["## 3. `atome-continuous-mc` GPU Weak Scaling & Sort Ablation", "",
+           "| Order | Histories/batch | Active h | Rate (p/s) | Wall (s) | Speedup vs CPU |",
+           "| :--- | ---: | ---: | ---: | ---: | :---: |"]
+    for r in csv.DictReader(mc_csv.open()):
+        order = r.get("order", "")
+        n = r.get("histories_per_batch", r.get("histories", r.get("n", "")))
+        act = r.get("active_histories", "")
+        rate = float(r.get("active_p_per_s", r.get("rate_p_s", r.get("rate", "0"))) or 0.0)
+        wall = float(r.get("wall_s", r.get("wall", "0")) or 0.0)
+        base = (
+            cpu_lookup.get(("nuclear", f"icbep-godiva_{order}", f"n={n}"))
+            or cpu_lookup.get(("nuclear", f"icbep-godiva_{order}", "n=200000"))
+        )
+        spd = f"{rate / float(base['throughput']):.2f}x" if base and float(base.get("throughput", 0) or 0) > 0 else "—"
+        rows.append(["mc", "continuous_mc_gpu", f"spx-cmp-het_{order}", f"n={n}", f"{wall*1e3:.2f}", f"{rate:.1f}", "p/s", f"active={act} vs_cpu={spd}"])
+        md.append(f"| `{order}` | {n} | {act} | {rate:.1f} | {wall:.4f} | {spd} |")
+    md.append("")
+
+for label, csv_p, layer_k in [
+    ("4a. `atome-astro` Stars (1080p Kernel-Only)", out / "astro" / "stars_gpu_microbench.csv", "stars_gpu"),
+    ("4b. `atome-astro` Stars (4K Kernel-Only)", out / "astro" / "stars_4k" / "stars_gpu_microbench.csv", "stars_gpu_4k"),
+]:
+    if not csv_p.exists():
+        continue
+    md += [f"## {label}", "",
+           "| Workload | Dims | Min (ms) | Median (ms) | P95 (ms) | mrays/s | D2H (ms) | Est 18K (s) |",
+           "| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in csv.DictReader(csv_p.open()):
+        dims = f"{r['width']}x{r['height']}"
+        rows.append(["astro", layer_k, r["name"], dims, r["median_ms"], r["thr_mrays_s"], "mrays/s", f"d2h={r['d2h_ms']}ms est18k={r['est_18k_s']}s"])
+        md.append(f"| `{r['name']}` | {dims} | {float(r['min_ms']):.3f} | {float(r['median_ms']):.3f} | {float(r['p95_ms']):.3f} | {float(r['thr_mrays_s']):.4f} | {float(r['d2h_ms']):.3f} | {float(r['est_18k_s']):.2f} |")
+    md.append("")
+
+bh_csv = out / "astro" / "bench_blackhole.csv"
+if bh_csv.exists():
+    md += ["## 4c. `atome-astro` Black Hole GPU Suite", "",
+           "| Benchmark | Backend | Dims | Wall (ms) | Throughput | Speedup vs CPU |",
+           "| :--- | :---: | :---: | ---: | ---: | :---: |"]
+    for r in csv.DictReader(bh_csv.open()):
+        dims = f"{r['width']}x{r['height']}"
+        base = cpu_lookup.get(("astro", r["name"], dims))
+        spd = f"{float(r['throughput']) / float(base['throughput']):.1f}x" if base and float(base.get("throughput", 0) or 0) > 0 else "—"
+        rows.append(["astro", "bh_gpu", r["name"], dims, r["wall_ms"], r["throughput"], r["unit"], f"vs_cpu={spd}"])
+        md.append(f"| `{r['name']}` | {r['backend']} | {dims} | {float(r['wall_ms']):.2f} | {float(r['throughput']):.4f} {r['unit']} | {spd} |")
+    md.append("")
+
+gal_csv = out / "astro" / "bench_galaxy.csv"
+if gal_csv.exists():
+    md += ["## 4d. `atome-astro` Galaxy GPU Suite", "",
+           "| Benchmark | Backend | N | ms/step | Throughput | Speedup vs CPU |",
+           "| :--- | :---: | ---: | ---: | ---: | :---: |"]
+    for r in csv.DictReader(gal_csv.open()):
+        sc = f"n={r['particles']}"
+        base = cpu_lookup.get(("astro", r["name"], sc))
+        spd = f"{float(r['throughput']) / float(base['throughput']):.1f}x" if base and float(base.get("throughput", 0) or 0) > 0 else "—"
+        rows.append(["astro", "galaxy_gpu", r["name"], sc, r["ms_per_step"], r["throughput"], r["unit"], f"vs_cpu={spd}"])
+        md.append(f"| `{r['name']}` | {r['backend']} | {r['particles']} | {float(r['ms_per_step']):.2f} | {float(r['throughput']):.3f} {r['unit']} | {spd} |")
+    md.append("")
+
+with (out / "gpu_microbench_master.csv").open("w", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(["layer", "suite", "kernel", "scale", "median_ms", "throughput", "unit", "detail"])
+    w.writerows(rows)
+
+(out / "GPU_MICROBENCH_REPORT.md").write_text("\n".join(md) + "\n")
+print(f"Wrote {len(rows)} master GPU rows -> {out / 'gpu_microbench_master.csv'}")
+PY
+
+(
+  cd "${OUT_DIR}"
+  find . -type f ! -name 'SHA256SUMS' | sort | while IFS= read -r rel; do
+    printf '%s  %s\n' "$(atome_sha256_file "${rel}")" "${rel}"
+  done > SHA256SUMS
+)
+
+if [[ "${NO_TAR}" -eq 0 ]]; then
+  TAR_OUT="${RESULTS_ROOT}/export/atome_gpu_microbench_${SLOT_LABEL}_${STAMP}.tar.gz"
+  mkdir -p "$(dirname "${TAR_OUT}")"
+  COPYFILE_DISABLE=1 tar -czf "${TAR_OUT}" -C "$(dirname "${OUT_DIR}")" "$(basename "${OUT_DIR}")"
+  if [[ -d "/content/drive/MyDrive/atome/results" ]]; then
+    cp "${TAR_OUT}" "/content/drive/MyDrive/atome/results/$(basename "${TAR_OUT}")"
+    atome_log_info "Archived tarball to Google Drive: /content/drive/MyDrive/atome/results/$(basename "${TAR_OUT}")"
+  fi
+  atome_log_info "GPU microbench tarball ready: ${TAR_OUT}"
+fi
+
+cat "${OUT_DIR}/GPU_MICROBENCH_REPORT.md"

@@ -1,0 +1,6 @@
+workload,scale,iters,min_ms,median_ms,p95_ms,max_ms,peak_rss_mib
+reconr-check,endf_builtin,7,6.71,6.99,7.22,7.91,11.09
+emit-synthetic-ecco33,33G_synth,7,13.96,14.42,14.79,15.45,16.81
+emit-synthetic-spx-v15,spx_v15_33G,7,17.59,17.85,19.06,20.73,17.61
+inspect-errorr,4G_errorr,7,6.61,6.83,7.61,7.69,10.77
+atg-analyze-bundle,33G_bundle,7,16.45,17.13,17.39,18.54,20.09
