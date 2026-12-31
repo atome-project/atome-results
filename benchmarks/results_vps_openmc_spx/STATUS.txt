@@ -1,0 +1,13 @@
+ATOME VPS OpenMC Reference Run Status — updated 2026-12-27 10:07:54 UTC
+Profile: publication | Layout: 1w x 6t
+
+state         mode  seeds    act_hist    k_mean    se_cons   act_p/s   wall_h    status 
+cmp           hom   8/8      648000000   1.037985  2.52      12878.6   24.93   done   
+c1d           hom   8/8      648000000   1.004978  2.61      12574.8   24.04   done   
+nominal       hom   8/8      648000000   1.057156  2.57      13772.7   21.95   done   
+cmp_void      hom   4/4      260000000   1.057727  3.94      14828.6   8.16    done   
+cmp_ari       hom   4/4      184000000   0.946462  5.33      15164.0   6.63    done   
+cmp_dop600    hom   4/4      184000000   1.042940  5.74      13768.9   7.20    done   
+cmp_dop2500   hom   4/4      184000000   1.026313  5.26      14010.4   7.10    done   
+cmp_het       het   4/4      132000000   1.035760  6.27      3534.7    15.94   done   
+cmp_het_ari   het   4/4      132000000   0.949917  5.96      3617.7    15.55   done   

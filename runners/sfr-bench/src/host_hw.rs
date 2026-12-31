@@ -6,6 +6,7 @@
 //! metadata; `ATOME_*` environment variables override auto-detected fields for CI/Colab runs.
 
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use atome_viz::telemetry::RunMetadataRow;
@@ -154,7 +155,7 @@ fn parse_cuda_version_from_smi(out: &str) -> Option<String> {
     }
 }
 
-// - structures section                                                               - //
+// - cuda probe structures section                                                    - //
 /// Optional GPU fields gathered by shelling out to `nvidia-smi`.
 #[cfg(feature = "cuda")]
 struct CudaHostProbe {
@@ -165,7 +166,7 @@ struct CudaHostProbe {
     ecc_enabled: Option<bool>,
 }
 
-// - functions section                                                                - //
+// - hardware detection section                                                       - //
 /// Queries GPU name/memory, compute capability, driver version, ECC state, and CUDA version via `nvidia-smi`.
 #[cfg(feature = "cuda")]
 fn probe_cuda_host() -> CudaHostProbe {
@@ -224,7 +225,16 @@ fn probe_cuda_host() -> CudaHostProbe {
 }
 
 /// Detects host hardware and active compute backend, applying `ATOME_*` env overrides when set.
+///
+/// Results are cached process-wide via [`OnceLock`] so repeated telemetry writes avoid spawning
+/// redundant `sysctl` or `nvidia-smi` subprocesses.
 pub(crate) fn detect_host_hardware() -> HostHardware {
+    static CACHED_HW: OnceLock<HostHardware> = OnceLock::new();
+    CACHED_HW.get_or_init(detect_host_hardware_uncached).clone()
+}
+
+/// Performs the uncached host CPU, RAM, platform, and optional GPU probe once per process.
+fn detect_host_hardware_uncached() -> HostHardware {
     let arch = std::env::consts::ARCH;
     let is_colab = std::env::var_os("COLAB_RELEASE_TAG").is_some()
         || std::env::var_os("COLAB_GPU").is_some()

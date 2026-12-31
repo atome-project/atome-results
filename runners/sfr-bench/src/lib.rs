@@ -1,9 +1,37 @@
 // SPDX-License-Identifier: MIT
 
-//! Library CLI driver for Atome (outer IO boundary wiring `atome-io` & `atome-viz` to pure solver crates).
+//! Library CLI driver for `atome-sfr-bench` (outer IO boundary wiring `atome-io` & `atome-viz`
+//! to pure solver crates in `atome-core` and `atome-nuclear`).
 //!
 //! Owns top-level subcommand routing across domain submodules (`verify`, `demos`, `benchmarks`,
-//! `bepu`, `validation`, `gpu`, `profiling`) and `report-assets` artifact orchestration.
+//! `bepu`, `validation`, `gpu`, `profiling`, `oracle`, `studies_m25`, `studies_m35`) and
+//! `report-assets` artifact orchestration.
+//!
+//! # Examples
+//!
+//! Build the canonical 919-assembly Superphénix core map and inspect precision presets:
+//!
+//! ```
+//! use atome_sfr_bench::{PrecisionTier, SimPrecision, superphenix_919};
+//!
+//! let core_map = superphenix_919().expect("canonical Superphenix-919 map");
+//! assert_eq!(core_map.assemblies.len(), 919);
+//!
+//! let tier = PrecisionTier::parse("standard").expect("valid precision tier");
+//! let prec = SimPrecision::from_tier(tier);
+//! assert_eq!(prec.tier, PrecisionTier::Standard);
+//! assert!(prec.eigen_tol.k_tol <= 1.0e-12);
+//! ```
+//!
+//! Parse dual-oracle selection modes (`openmc`, `atome-mc`, `dual`):
+//!
+//! ```
+//! use atome_sfr_bench::OracleKind;
+//!
+//! assert_eq!(OracleKind::parse("openmc").ok(), Some(OracleKind::OpenMc));
+//! assert_eq!(OracleKind::parse("atome-mc").ok(), Some(OracleKind::AtomeMc));
+//! assert_eq!(OracleKind::parse("dual").ok(), Some(OracleKind::DualShadow));
+//! ```
 #![allow(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -24,20 +52,28 @@ pub mod error;
 mod gpu;
 mod host_hw;
 pub mod logging;
+mod oracle;
 mod pin_tilt;
 mod precision;
 mod profiling;
 mod spx_presets;
-pub use spx_presets::superphenix_919;
+pub use spx_presets::{
+    BenchmarkScorecard, CrwTransientResult, OecdBurnupResult, ScorecardProvenance,
+    SpxCorePreset, SpxStartupResult, superphenix_919,
+};
+mod studies_m25;
+mod studies_m35;
+mod studies_thermal;
 mod validation;
 mod verify;
 
 use crate::backend::ComputeBackend;
 pub use benchmarks::{
-    CutoutClusterSel, CutoutClusterSummary, NemCmfdSummary, PinCutoutOpts,
-    PinCutoutSummary, SpxBenchOpts, SubchannelBenchSummary, run_nem_cmfd_bench,
-    run_oecd_sfr_bench, run_phenix_crw_bench, run_pin_cutout_bench, run_spx_bench,
-    run_spx_scorecard, run_subchannel_bench,
+    C5g7BenchOpts, C5g7BenchSummary, CutoutClusterSel, CutoutClusterSummary,
+    NemCmfdSummary, PinCutoutOpts, PinCutoutSummary, SpxBenchOpts,
+    SubchannelBenchSummary, run_c5g7_bench, run_nem_cmfd_bench, run_oecd_sfr_bench,
+    run_phenix_crw_bench, run_pin_cutout_bench, run_spx_bench, run_spx_scorecard,
+    run_subchannel_bench,
 };
 pub(crate) use demos::{
     DemoScale, ThDemoMesh, ThScaleSpec, build_th_cell_state, build_th_demo_channels,
@@ -61,8 +97,24 @@ pub use demos::{
 pub use error::{CliError, Result as CliResult};
 pub use gpu::run_dump_oracle;
 pub(crate) use host_hw::detect_host_hardware;
+pub use oracle::{
+    DEFAULT_MIN_CONSECUTIVE_RELEASES, DomainPromotionStatus, DualOracleDashboard,
+    OracleComparisonRow, OracleKind, TWO_SIGMA_THRESHOLD, check_promotion_gate,
+    default_shadow_rows, parse_oracle_flag, run_oracle_dashboard,
+};
 pub use precision::{PrecisionTier, SimPrecision};
 pub(crate) use profiling::build_deplete_prof_mesh as build_deplete_rz_mesh;
+pub use studies_m25::{
+    Lattice2d1dRow, LatticeBurnupSummary, MultiCycle180Row, run_lattice_burnup_study,
+};
+pub use studies_m35::{
+    GllsAssimilationRow, LibraryEval, MultiLibCeRow, MultilibGllsSummary,
+    run_multilib_glls_study,
+};
+pub use studies_thermal::{
+    SpxHetSphSummary, ThermalDepletionSummary, run_emit_openmc_pwr, run_spx_het_sph,
+    run_thermal_depletion_study,
+};
 pub use verify::{ContractsSummary, run_verify_contracts};
 
 // - functions section                                                                - //
@@ -106,14 +158,15 @@ fn strip_non_report_artifacts(dir: &Path) -> CliResult<()> {
 }
 
 /// Generates clean lightweight `.svg`, `.csv`, `precision_config.csv`, and scorecard `.json`
-/// report assets across `m0_m1` and `viz_demo`–`m7b_validation` into `out_dir` using `prec`.
+/// report assets across kernel/bundle verification, physics demos, SFR scorecards, and nodal
+/// `SP3`/`odCMFD` benchmarks into `out_dir` using `prec`.
 ///
 /// # Errors
 /// Returns an error if any demo/benchmark run fails or if stripping non-report artifacts fails.
 pub fn run_report_assets_with_config(
     out_dir: &Path,
     prec_in: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut prec = prec_in.clone();
     prec.skip_vtk = true;
     let m0_dir = out_dir.join("m0_m1");
@@ -146,18 +199,18 @@ pub fn run_report_assets_with_config(
     for d in [
         &viz_dir, &eig_dir, &dep_dir, &th_dir, &trans_dir, &kgh_dir, &m7a_dir, &m7b_dir,
     ] {
-        strip_non_report_artifacts(d).map_err(|e| e.to_string())?;
+        strip_non_report_artifacts(d)?;
     }
     Ok(())
 }
 
-/// Generates clean lightweight `.svg`, `.csv`, and scorecard `.json` report assets across
-/// `m0_m1`, `viz_demo`–`m7b_validation` into `out_dir` for `docs/main_results.typ` and
-/// `docs/main_guide.typ` using the verified `Standard` preset.
+/// Generates clean lightweight `.svg`, `.csv`, and scorecard `.json` report assets into
+/// `out_dir` for `studies/nuclear/sfr/superphenix/report/main_superphenix.typ` and
+/// `guide/main_guide.typ` using the verified `Standard` preset.
 ///
 /// # Errors
 /// Returns an error if any demo/benchmark run fails or if stripping non-report artifacts fails.
-pub fn run_report_assets(out_dir: &Path) -> Result<(), String> {
+pub fn run_report_assets(out_dir: &Path) -> CliResult<()> {
     run_report_assets_with_config(out_dir, &SimPrecision::standard())
 }
 
@@ -185,17 +238,20 @@ fn dispatch_inspect_or_kinf(cmd: &str, dir: &str) -> CliResult<()> {
     Ok(())
 }
 
-/// Parses `--precision` and granular override flags starting at `args[3]`.
+/// Parses `--precision`, granular override flags, and optional `--oracle` starting at `args[3]`.
 fn parse_demo_prec(args: &[String]) -> CliResult<SimPrecision> {
     let mut prec = SimPrecision::standard();
+    let mut oracle_mode = OracleKind::default();
     let mut i = 3_usize;
     while i < args.len() {
-        let matched = precision::parse_precision_flag(args, &mut i, &mut prec)
-            .map_err(CliError::Usage)?;
-        if !matched {
+        if precision::parse_precision_flag(args, &mut i, &mut prec)? {
+            continue;
+        }
+        if !oracle::parse_oracle_flag(args, &mut i, &mut oracle_mode)? {
             return Err(CliError::Usage(format!("unknown flag '{}'", args[i])));
         }
     }
+    let _ = oracle_mode;
     Ok(prec)
 }
 
@@ -293,7 +349,7 @@ fn dispatch_nem_cmfd_command(args: &[String]) -> CliResult<()> {
 
 /// Converts a [`CliResult`] from a top-level command into a process [`ExitCode`], logging
 /// runtime errors via `tracing` and printing usage errors to `stderr`.
-fn finish_cli_result(cmd: &str, res: CliResult<()>) -> ExitCode {
+pub(crate) fn finish_cli_result(cmd: &str, res: CliResult<()>) -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err @ CliError::Usage(_)) => {
@@ -314,9 +370,9 @@ pub fn run() -> ExitCode {
     let (log_cfg, stripped) =
         match logging::parse_global_log_args(raw_args.get(1..).unwrap_or(&[])) {
             Ok(parsed) => parsed,
-            Err(msg) => {
-                eprintln!("logging flag error: {msg}");
-                return ExitCode::from(2);
+            Err(err) => {
+                eprintln!("{err}");
+                return err.exit_code();
             }
         };
     logging::init_logging(&log_cfg);
@@ -338,6 +394,24 @@ pub fn run() -> ExitCode {
 
     let cmd = args[1].as_str();
     match cmd {
+        "-h" | "--help" | "help" => {
+            println!(
+                "usage: atome-sfr-bench [--log-level <trace|debug|info|warn|error|off>] \
+                 [--log-format <text|json>] [--quiet|-q] [--log-no-time] <command> [args...]\n\
+                 commands: verify-contracts | inspect-bundle | verify-2g-kinf | viz-demo | \
+                 solve-eigen-demo | deplete-demo | th-demo | transient-demo | kgh-bench | \
+                 report-assets | profile | emit-core-map | emit-openmc-core | spx-bench | \
+                 spx-ce-bench | accuracy-pass | deplete-3d-bench | transient-3d-bench | \
+                 oecd-sfr-bench | phenix-crw-bench | spx-scorecard | nem-cmfd-bench | \
+                 subchannel-bench | pin-cutout-bench | pin-cutout-replot | uq-ensemble | \
+                 bepu-bench | bepu-hero | bepu-multiseed-report | atg-bench | bepu-replot | \
+                 dump-oracle | lattice-burnup-study | c5g7-bench | thermal-depletion-study | \
+                 emit-openmc-pwr | spx-het-sph | oracle-dashboard | multilib-glls-study | \
+                 cuda-probe | cuda-verify-oracle | gpu-kernels-bench | profile-gpu | \
+                 report-assets-gpu"
+            );
+            ExitCode::SUCCESS
+        }
         "verify-contracts" => verify::contracts::dispatch_verify_contracts(&args),
         "inspect-bundle" | "verify-2g-kinf" => {
             let res = args
@@ -379,9 +453,17 @@ pub fn run() -> ExitCode {
         "uq-ensemble" => bepu::ensemble::dispatch_uq_ensemble(&args),
         "bepu-bench" => bepu::suite::dispatch_bepu_bench(&args),
         "bepu-hero" => bepu::hero_80gb::dispatch_bepu_hero(&args),
+        "bepu-multiseed-report" => bepu::multiseed::dispatch_multiseed_report(&args),
         "atg-bench" => benchmarks::atg_bench::dispatch_atg_bench(&args),
         "bepu-replot" => bepu::figures::dispatch_bepu_replot(&args),
         "dump-oracle" => gpu::oracle::dispatch_dump_oracle(&args),
+        "lattice-burnup-study" => studies_m25::dispatch_lattice_burnup_study(&args),
+        "c5g7-bench" => benchmarks::c5g7::dispatch_c5g7_bench(&args),
+        "thermal-depletion-study" => studies_thermal::dispatch_thermal_depletion(&args),
+        "emit-openmc-pwr" => studies_thermal::dispatch_emit_openmc_pwr(&args),
+        "spx-het-sph" => studies_thermal::dispatch_spx_het_sph(&args),
+        "oracle-dashboard" => oracle::dispatch_oracle_dashboard(&args),
+        "multilib-glls-study" => studies_m35::dispatch_multilib_glls_study(&args),
         "cuda-probe" => dispatch_cuda_only_cmd("cuda-probe", &args),
         "cuda-verify-oracle" => dispatch_cuda_only_cmd("cuda-verify-oracle", &args),
         "gpu-kernels-bench" => dispatch_cuda_only_cmd("gpu-kernels-bench", &args),
@@ -389,7 +471,7 @@ pub fn run() -> ExitCode {
         "report-assets-gpu" => dispatch_cuda_only_cmd("report-assets-gpu", &args),
         other => {
             eprintln!(
-                "unknown command '{other}' (expected: verify-contracts | inspect-bundle | verify-2g-kinf | viz-demo | solve-eigen-demo | deplete-demo | th-demo | transient-demo | kgh-bench | report-assets | profile | emit-core-map | emit-openmc-core | spx-bench | spx-ce-bench | accuracy-pass | deplete-3d-bench | transient-3d-bench | oecd-sfr-bench | phenix-crw-bench | spx-scorecard | nem-cmfd-bench | subchannel-bench | pin-cutout-bench | pin-cutout-replot | uq-ensemble | bepu-bench | bepu-hero | bepu-replot | dump-oracle | cuda-probe | cuda-verify-oracle | gpu-kernels-bench | profile-gpu | report-assets-gpu)"
+                "unknown command '{other}' (expected: verify-contracts | inspect-bundle | verify-2g-kinf | viz-demo | solve-eigen-demo | deplete-demo | th-demo | transient-demo | kgh-bench | report-assets | profile | emit-core-map | emit-openmc-core | spx-bench | spx-ce-bench | accuracy-pass | deplete-3d-bench | transient-3d-bench | oecd-sfr-bench | phenix-crw-bench | spx-scorecard | nem-cmfd-bench | subchannel-bench | pin-cutout-bench | pin-cutout-replot | uq-ensemble | bepu-bench | bepu-hero | bepu-replot | dump-oracle | lattice-burnup-study | oracle-dashboard | multilib-glls-study | cuda-probe | cuda-verify-oracle | gpu-kernels-bench | profile-gpu | report-assets-gpu)"
             );
             ExitCode::from(2)
         }

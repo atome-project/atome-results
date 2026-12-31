@@ -82,6 +82,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 atome_resolve_repos "${ROOT_DIR}"
 OUT_DIR="${OUT_DIR:-${ROOT_DIR}/export/colab_g4_hero}"
 

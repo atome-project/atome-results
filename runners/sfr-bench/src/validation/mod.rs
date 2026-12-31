@@ -2,6 +2,8 @@
 
 //! Continuous-energy `OpenMC` validation, tally condensation, and accuracy attribution.
 
+// - modules section                                                                  - //
+
 pub(crate) mod ce_accuracy;
 pub(crate) mod ce_condense;
 pub(crate) mod ce_diagnostics;

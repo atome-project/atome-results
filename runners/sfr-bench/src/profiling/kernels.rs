@@ -27,6 +27,7 @@ use atome_th::{
     solve_pin_steady,
 };
 
+use crate::error::{CliError, CliResult};
 use crate::{
     DemoScale, build_deplete_rz_mesh, demo_deplete_bundle, demo_th_bundle,
     demo_two_group_hexz_xs, deplete_demo_dims, detect_host_hardware, eigen_demo_dims,
@@ -50,40 +51,41 @@ pub(crate) struct KernelBenchRow {
 /// Assembles a within-group `SP3` 2x2-block matrix on a 1-ring `HexZMesh` at `scale`, returning `(mat, rhs, n_cells)`.
 fn build_hexz_sp3_matrix(
     scale: DemoScale,
-) -> Result<(Bsr2x2MatrixF64, Vec<f64>, usize), String> {
+) -> CliResult<(Bsr2x2MatrixF64, Vec<f64>, usize)> {
     let (tri_k, nz) = eigen_demo_dims(scale);
     let coords = hex_ring_coords(1);
     let hex_regs: Vec<usize> = coords
         .iter()
         .map(|c| usize::from(!(c.q == 0 && c.r == 0)))
         .collect();
-    let bc = BoundaryCond::Vacuum;
     let base_2d = Hex2dMesh::new(
         &coords,
         &hex_regs,
         18.0,
         HexSubdivision::Tri(tri_k),
         None,
-        bc.clone(),
-    )
-    .map_err(|e| format!("Hex2dMesh: {e:?}"))?;
-    let mesh = HexZMesh::new(base_2d, uniform_edges(120.0, nz), None, bc)
-        .map_err(|e| format!("HexZMesh: {e:?}"))?;
+        BoundaryCond::Vacuum,
+    )?;
+    let mesh = HexZMesh::new(
+        base_2d,
+        uniform_edges(120.0, nz),
+        None,
+        BoundaryCond::Vacuum,
+    )?;
     let xs = demo_two_group_hexz_xs(mesh.cell_regions());
-    let (mat, rhs) = assemble_within_group_sp3(&mesh, &xs, 0)
-        .map_err(|e| format!("SP3 asm: {e:?}"))?;
+    let (mat, rhs) = assemble_within_group_sp3(&mesh, &xs, 0)?;
     let nc = mesh.num_cells();
     Ok((mat, rhs, nc))
 }
 
 /// Executes `body` for a fixed iteration count or adaptive doubling batches until `min_ms` elapses.
 /// Returns `(total_calls, elapsed_ns)`.
-fn bench_loop<F: FnMut() -> Result<(), String>>(
+fn bench_loop<F: FnMut() -> CliResult<()>>(
     base_calls: usize,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
     mut body: F,
-) -> Result<(usize, u64), String> {
+) -> CliResult<(usize, u64)> {
     let fixed = iters_override.unwrap_or(base_calls).max(1);
     let t0 = Instant::now();
     if iters_override.is_some() || min_ms.is_none_or(|m| m == 0) {
@@ -115,7 +117,7 @@ fn bench_spmv(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let (mat, rhs, nc) = build_hexz_sp3_matrix(scale)?;
     let base_calls = match scale {
         DemoScale::Fast => 200,
@@ -146,10 +148,9 @@ fn bench_ic0(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let (mat, rhs, nc) = build_hexz_sp3_matrix(scale)?;
-    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)
-        .map_err(|e| format!("IC0 build: {e:?}"))?;
+    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)?;
     let base_calls = match scale {
         DemoScale::Fast => 100,
         DemoScale::Fine => 500,
@@ -187,7 +188,7 @@ fn bench_pcg(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let (nr, nz, _) = deplete_demo_dims(scale);
     let bundle = demo_deplete_bundle()?;
     let provider = BondarenkoXsProvider::new(&bundle);
@@ -195,13 +196,11 @@ fn bench_pcg(
     let chain = [922_380_u32, 942_390_u32, 942_400_u32];
     let dens = vec![vec![0.008, 0.0022, 0.0004], vec![0.010, 0.0001, 0.0]];
     let xs = pack_zone_macro_xs(&provider, &mesh, &chain, &dens, &[900.0, 700.0])?;
-    let (mat, mut rhs) = assemble_within_group_sp3(&mesh, &xs, 0)
-        .map_err(|e| format!("RZ SP3 asm: {e:?}"))?;
+    let (mat, mut rhs) = assemble_within_group_sp3(&mesh, &xs, 0)?;
     for (i, &v) in mesh.cell_volumes().iter().enumerate() {
         rhs[2 * i] += v;
     }
-    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)
-        .map_err(|e| format!("RZ IC0: {e:?}"))?;
+    let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0)?;
     let base_calls = match scale {
         DemoScale::Fast => 10,
         DemoScale::Fine => 40,
@@ -210,8 +209,7 @@ fn bench_pcg(
     let mut acc = KrylovProfile::default();
     let (calls, total_ns) = bench_loop(base_calls, iters_override, min_ms, || {
         let (_, _, kp) =
-            solve_sp3_pcg_profiled(&mat, &precond, black_box(&rhs), None, 1e-10, 5_000)
-                .map_err(|e| format!("RZ PCG: {e:?}"))?;
+            solve_sp3_pcg_profiled(&mat, &precond, black_box(&rhs), None, 1e-10, 5_000)?;
         acc.add_assign(kp);
         Ok(())
     })?;
@@ -240,13 +238,12 @@ fn bench_tdma(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let (nf, nc_sh, base_calls) = match scale {
         DemoScale::Fast => (12, 4, 200),
         DemoScale::Fine => (24, 8, 2_000),
     };
-    let mesh = RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc_sh))
-        .map_err(|e| format!("RadialMesh: {e:?}"))?;
+    let mesh = RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc_sh))?;
     let fuel = MoxFuelSpec::oxide_sfr_inner();
     let clad = Clad316TiSpec::default();
     let gap = GapModel::default();
@@ -264,8 +261,7 @@ fn bench_tdma(
             &clad,
             &gap,
             &cfg,
-        )
-        .map_err(|e| format!("solve_pin_steady: {e:?}"))?;
+        )?;
         let _ = black_box(sol.t_eff_k);
         picard_sum =
             picard_sum.saturating_add(u64::try_from(sol.picard_iters).unwrap_or(0));
@@ -292,7 +288,7 @@ fn bench_bondarenko(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let (bundle, zais) = demo_th_bundle()?;
     let provider = BondarenkoXsProvider::new(&bundle);
     let dens = [0.0080, 0.00155, 0.0079, 0.0145];
@@ -303,9 +299,13 @@ fn bench_bondarenko(
     };
 
     let (calls, total_ns) = bench_loop(base_calls, iters_override, min_ms, || {
-        let cx = provider
-            .evaluate_cell_macro_xs(0, &zais, black_box(&dens), black_box(&temps), None)
-            .map_err(|e| format!("bondarenko eval: {e:?}"))?;
+        let cx = provider.evaluate_cell_macro_xs(
+            0,
+            &zais,
+            black_box(&dens),
+            black_box(&temps),
+            None,
+        )?;
         let _ = black_box(cx.sig_t(0, 0));
         Ok(())
     })?;
@@ -326,7 +326,7 @@ fn bench_cram(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<KernelBenchRow, String> {
+) -> CliResult<KernelBenchRow> {
     let bundle = demo_deplete_bundle()?;
     let chain = vec![922_380_u32, 942_390_u32, 942_400_u32];
     let builder = BundleBatemanBuilder::new(
@@ -335,8 +335,7 @@ fn bench_cram(
         vec![0, 1],
         vec![0, 1],
         BatemanOptions::default(),
-    )
-    .map_err(|e| format!("BatemanBuilder: {e:?}"))?;
+    )?;
     let cfg = BurnupConfig {
         cram: CramConfig {
             order: CramOrder::Cram16,
@@ -347,8 +346,7 @@ fn bench_cram(
         coupling: DepletionCoupling::CeLi,
         ..BurnupConfig::default()
     };
-    let mut stepper = BurnupStepper::new(&builder, vec![8.4e5, 2.3e6], cfg)
-        .map_err(|e| format!("BurnupStepper: {e:?}"))?;
+    let mut stepper = BurnupStepper::new(&builder, vec![8.4e5, 2.3e6], cfg)?;
     let temps = [900.0_f64, 700.0_f64];
     let boc_eval = FluxEvaluation {
         zone_fluxes: vec![vec![2.0e15, 1.5e14], vec![4.0e14, 5.0e13]],
@@ -364,15 +362,13 @@ fn bench_cram(
     let (calls, total_ns) = bench_loop(base_calls, iters_override, min_ms, || {
         let mut dens = vec![vec![0.008, 0.0022, 0.0004], vec![0.010, 0.0001, 0.0]];
         let mut cb = |_d: &[Vec<f64>]| Ok(boc_eval.clone());
-        let stats = stepper
-            .step_with_boc_eval(
-                &temps,
-                &mut dens,
-                2.5 * 86_400.0,
-                Some(boc_eval.clone()),
-                &mut cb,
-            )
-            .map_err(|e| format!("cram step: {e:?}"))?;
+        let stats = stepper.step_with_boc_eval(
+            &temps,
+            &mut dens,
+            2.5 * 86_400.0,
+            Some(boc_eval.clone()),
+            &mut cb,
+        )?;
         let _ = black_box(stats.max_rel_clamped);
         Ok(())
     })?;
@@ -393,9 +389,9 @@ pub(crate) fn run_kernel_bench(
     scale: DemoScale,
     iters_override: Option<usize>,
     min_ms: Option<u64>,
-) -> Result<Vec<KernelBenchRow>, String> {
+) -> CliResult<Vec<KernelBenchRow>> {
     let all = kernel == "all";
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(if all { 6 } else { 1 });
     let selected = [
         ("spmv", all || kernel == "spmv"),
         ("ic0", all || kernel == "ic0"),
@@ -405,9 +401,9 @@ pub(crate) fn run_kernel_bench(
         ("cram", all || kernel == "cram"),
     ];
     if !selected.iter().any(|&(_, hit)| hit) {
-        return Err(format!(
+        return Err(CliError::Usage(format!(
             "unknown kernel '{kernel}' (expected: all | spmv | ic0 | pcg | tdma | bondarenko | cram)"
-        ));
+        )));
     }
     for &(name, hit) in &selected {
         if !hit {
@@ -428,69 +424,66 @@ pub(crate) fn run_kernel_bench(
 
 /// CLI entrypoint for `atome-cli profile kernel [name] [--fast|--fine] [--iters N] [--min-ms MS]`.
 pub(crate) fn dispatch_kernel_command(args: &[String]) -> ExitCode {
-    let mut kernel = "all";
-    let mut scale = DemoScale::Fine;
-    let mut iters_override: Option<usize> = None;
-    let mut min_ms: Option<u64> = None;
-    let mut i = 3usize;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--fast" => scale = DemoScale::Fast,
-            "--fine" => scale = DemoScale::Fine,
-            "--iters" => {
-                let Some(val) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok())
-                else {
-                    eprintln!("usage: --iters <positive_usize>");
-                    return ExitCode::from(2);
-                };
-                iters_override = Some(val.max(1));
-                i += 1;
+    let res = (|| -> CliResult<()> {
+        let mut kernel = "all";
+        let mut scale = DemoScale::Fine;
+        let mut iters_override: Option<usize> = None;
+        let mut min_ms: Option<u64> = None;
+        let mut i = 3usize;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--fast" => scale = DemoScale::Fast,
+                "--fine" => scale = DemoScale::Fine,
+                "--iters" => {
+                    let val = args
+                        .get(i + 1)
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .ok_or_else(|| {
+                            CliError::Usage("usage: --iters <positive_usize>".to_owned())
+                        })?;
+                    iters_override = Some(val.max(1));
+                    i += 1;
+                }
+                "--min-ms" => {
+                    let val = args
+                        .get(i + 1)
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .ok_or_else(|| {
+                            CliError::Usage("usage: --min-ms <u64_ms>".to_owned())
+                        })?;
+                    min_ms = Some(val);
+                    i += 1;
+                }
+                val if !val.starts_with('-') => kernel = val,
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "unknown kernel flag '{other}' (expected: [all|spmv|ic0|pcg|tdma|bondarenko|cram] [--fast|--fine] [--iters N] [--min-ms MS])"
+                    )));
+                }
             }
-            "--min-ms" => {
-                let Some(val) = args.get(i + 1).and_then(|s| s.parse::<u64>().ok())
-                else {
-                    eprintln!("usage: --min-ms <u64_ms>");
-                    return ExitCode::from(2);
-                };
-                min_ms = Some(val);
-                i += 1;
-            }
-            val if !val.starts_with('-') => kernel = val,
-            other => {
-                eprintln!(
-                    "unknown kernel flag '{other}' (expected: [all|spmv|ic0|pcg|tdma|bondarenko|cram] [--fast|--fine] [--iters N] [--min-ms MS])"
-                );
-                return ExitCode::from(2);
-            }
+            i += 1;
         }
-        i += 1;
-    }
 
-    let hw = detect_host_hardware();
-    println!(
-        "Atome micro-kernel benchmark (scale={scale:?}, host={}, cpu={}, build={})",
-        hw.platform, hw.cpu_model, hw.build_profile
-    );
-    match run_kernel_bench(kernel, scale, iters_override, min_ms) {
-        Ok(rows) => {
+        let hw = detect_host_hardware();
+        println!(
+            "Atome micro-kernel benchmark (scale={scale:?}, host={}, cpu={}, build={})",
+            hw.platform, hw.cpu_model, hw.build_profile
+        );
+        let rows = run_kernel_bench(kernel, scale, iters_override, min_ms)?;
+        println!(
+            "{:<12} {:>7} {:>10} {:>11}   breakdown",
+            "kernel", "calls", "total_ms", "us/call"
+        );
+        println!("{}", "-".repeat(92));
+        for r in &rows {
             println!(
-                "{:<12} {:>7} {:>10} {:>11}   breakdown",
-                "kernel", "calls", "total_ms", "us/call"
+                "{:<12} {:>7} {:>10.2} {:>11.2}   {}",
+                r.kernel, r.calls, r.total_ms, r.us_per_call, r.detail
             );
-            println!("{}", "-".repeat(92));
-            for r in &rows {
-                println!(
-                    "{:<12} {:>7} {:>10.2} {:>11.2}   {}",
-                    r.kernel, r.calls, r.total_ms, r.us_per_call, r.detail
-                );
-            }
-            ExitCode::SUCCESS
         }
-        Err(e) => {
-            eprintln!("kernel benchmark error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("profile kernel", res)
 }
 
 // ------------------------------------------------------------------------------------ //

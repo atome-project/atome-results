@@ -1,0 +1,3 @@
+precond,pcg_1g_iters,pcg_1g_median_ms,pcg_1g_eff_bw_gbs,fullcore33g_cmfd_cycles,fullcore33g_pcg_iters,fullcore33g_total_s,fullcore33g_fine_pcg_s,fullcore33g_eff_bw_gbs,fullcore33g_peak_vram_mib,keff,dk_vs_f64_pcm
+f32,49.00,6.968832,514.67,31,3170,2.673596,1.005445,291.23,2310.00,0.9751504937,0.000000
+f64,49.00,10.617344,354.10,31,3170,2.863146,1.232571,246.64,2406.00,0.9751504937,0.000000

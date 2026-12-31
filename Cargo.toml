@@ -4,16 +4,36 @@
 # - workspace section                                                                  - #
 
 [workspace]
-members = ["runners/sfr-bench", "studies/sfr/superphenix/model"]
+members = [
+    "runners/sfr-bench",
+    "runners/study-cli",
+    "studies/astro/black_hole/kerr/model",
+    "studies/astro/black_hole/schwarzschild/model",
+    "studies/astro/galaxy/model",
+    "studies/astro/stars/model",
+    "studies/nuclear/mc/model",
+    "studies/nuclear/msr/msre/model",
+    "studies/nuclear/pwr/beavrs/model",
+    "studies/nuclear/pwr/vera/model",
+    "studies/nuclear/sfr/astrid/model",
+    "studies/nuclear/sfr/ebr2/model",
+    "studies/nuclear/sfr/phenix/model",
+    "studies/nuclear/sfr/superphenix/model",
+]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 authors = ["atome-project <contact@buzzybis.com>", "BuzzY_ <contact@buzzybis.com>"]
 license = "MIT"
 repository = "https://github.com/atome-project/atome-results"
+
+[workspace.dependencies]
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
 
 # - lints section                                                                      - #
@@ -38,7 +58,7 @@ cargo = { level = "warn", priority = 0 }
 # - `multiple_crate_versions`: transitive upstream crates (`creusot-std`, `plotters`, `rayon`)
 #   pull duplicate versions of `syn`, `bitflags`, `miniz_oxide`, and `windows-sys`.
 # - `similar_names` & `many_single_char_names`: physics and linear-algebra equations preserve
-#   `ATOME-SPEC-01`/`02` mathematical notation (`h00/h01`, `t_in/t_na`, `d0/d2`, `a/b/c/d`, `r/z`).
+#   canonical mathematical notation (`h00/h01`, `t_in/t_na`, `d0/d2`, `a/b/c/d`, `r/z`).
 # - `suboptimal_flops` is intentionally NOT enabled globally because `f64::mul_add` emits slow
 #   software `libm::fma()` calls on default x86_64 builds without `+fma` and obscures equations;
 #   `imprecise_flops` IS enabled below to catch genuine catastrophic-cancellation patterns.

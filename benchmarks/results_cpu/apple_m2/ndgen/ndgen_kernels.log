@@ -1,0 +1,32 @@
+atome-ndgen in-process OxCaml microbench (Pu-241: 316.7 KiB, 4267 cards, reconr=12353 knots, broadr=13453 knots)
+  -----------------------------------------------------------------------------------------------------
+  endf_read_tape_pu241         med=  654.4832 us  min=  652.3207  p95=  655.1500  thr=      495.49 MB/s       alloc=9.19/20006.44 w
+  endf_parse_float_into_4096   med=  107.8066 us  min=  107.5934  p95=  108.5061  thr=       37.99 Mfloat/s   alloc=1.50/0.00 w
+  endf_parse_mf2_pu241         med=   69.6809 us  min=   69.3847  p95=   69.7537  thr=    14351.14 ops/s      alloc=4672.02/1554.90 w
+  endf_parse_mf3_pu241         med=  147.3264 us  min=  146.5292  p95=  147.8065  thr=     6787.65 ops/s      alloc=50289.05/73.25 w
+  mf2_eval_prepared_u_256      med=  968.5457 us  min=  964.1275  p95=  972.1555  thr=        0.26 Meval/s    alloc=1.50/0.00 w
+  reconr_eval_linear_u_1024    med=   19.4919 us  min=   19.1912  p95=   19.5359  thr=       52.53 Mlookup/s  alloc=0.41/0.00 w
+  purr_uniform_draw_u_4096     med=    6.6626 us  min=    6.6301  p95=    6.6780  thr=      614.78 Mdraw/s    alloc=0.41/0.00 w
+  mf7_eval_sab_u_1024          med=   87.7753 us  min=   87.5294  p95=   87.8749  thr=       11.67 Meval/s    alloc=0.81/0.00 w
+  mf4_legendre_p_u_4096        med=   21.3744 us  min=   21.2827  p95=   21.4287  thr=      191.63 Meval/s    alloc=0.41/0.00 w
+  reconr_pu241_d1              med=96986.0554 us  min=96939.8022  p95=97061.1572  thr=      127.37 kknot/s    alloc=1240739.00/344136.00 w
+  reconr_pu241_d2              med=52254.9152 us  min=51836.0138  p95=52832.8419  thr=      236.40 kknot/s    alloc=753727.00/148643.00 w
+  reconr_pu241_d4              med=27040.0047 us  min=26986.1221  p95=27151.1078  thr=      456.84 kknot/s    alloc=479811.00/74022.00 w
+  reconr_pu241_d8              med=20814.8956 us  min=20385.0269  p95=21422.1478  thr=      593.47 kknot/s    alloc=294508.00/0.00 w
+  broadr_point_sigma1_64       med=  101.7051 us  min=  101.3516  p95=  102.0487  thr=   629270.42 pt/s       alloc=264.00/0.00 w
+  broadr_pu241_d1              med=102686.8820 us  min=102378.1300  p95=102864.9807  thr=      131.01 kknot/s    alloc=53724.00/211617.00 w
+  broadr_pu241_d2              med=52834.9876 us  min=52693.1286  p95=52863.8363  thr=      254.62 kknot/s    alloc=27031.00/453881.00 w
+  broadr_pu241_d4              med=29372.9305 us  min=29237.9856  p95=29493.0935  thr=      458.01 kknot/s    alloc=14743.00/427235.00 w
+  broadr_pu241_d8              med=22957.8018 us  min=22632.1220  p95=23427.0096  thr=      585.99 kknot/s    alloc=6243.00/377569.00 w
+  purr_generate_urr_tables     med=123983.8600 us  min=123756.8855  p95=124057.0545  thr=      193.57 tbl/s      alloc=61929.00/95273.00 w
+  purr_bondarenko_u_4096       med=   83.2949 us  min=   82.7743  p95=   83.3320  thr=       49.17 Meval/s    alloc=0.41/0.00 w
+  groupr_collapse_ecco33_pu241 med= 4007.1011 us  min= 3908.8726  p95= 4206.8958  thr=      249.56 nucl/s     alloc=1930972.00/1796.00 w
+  thermr_h2o_xmas172           med= 3371.9540 us  min= 3324.9855  p95= 3427.0287  thr=      296.56 mat/s      alloc=168084.00/0.00 w
+  heatr_kerma_dpa_1024         med=   51.5215 us  min=   51.1738  p95=   51.6202  thr=       19.88 Meval/s    alloc=2.75/0.00 w
+  tone_pincell_10ring          med=31701.9224 us  min=31575.0837  p95=31774.5209  thr=       31.54 grp/s      alloc=56039.00/0.00 w
+  atg_pav_increasing_1024      med=    9.6879 us  min=    9.6049  p95=    9.8280  thr=   103221.76 ops/s      alloc=0.38/3283.58 w
+  atg_jacobi_eigen_33x33       med=  321.6406 us  min=  319.5042  p95=  322.3168  thr=     3109.06 solves/s   alloc=108.00/0.00 w
+  atg_bondarenko_4d_compress   med=  306.0233 us  min=  304.7688  p95=  306.0782  thr=     3267.73 nucl/s     alloc=1963.00/52577.25 w
+  cov_psd_clip_factor_33x33    med=  136.5645 us  min=  136.1617  p95=  136.9398  thr=     7322.55 mats/s     alloc=189.00/0.00 w
+  errorr_parse_4g              med=   26.4253 us  min=   26.3072  p95=   26.4975  thr=      288.13 MB/s       alloc=3716.50/0.00 w
+Wrote 29 kernel rows and 8 domain-scaling rows.

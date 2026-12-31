@@ -43,6 +43,7 @@ use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::build_builtin_spx_ecco33_bundle;
 use crate::bepu::atg_screen::{fit_screened_ridge_honest_loo, select_extreme_candidates};
 use crate::bepu::hero_80gb::{G4HeroOpts, G4HeroRegime, run_bepu_hero_with_backend};
+use crate::error::{CliError, CliResult};
 use crate::precision::SimPrecision;
 
 // - constants section                                                                - //
@@ -97,21 +98,19 @@ struct SummaryRow {
 
 // - functions section                                                                - //
 
-fn next_val<'a>(
-    args: &'a [String],
-    i: &mut usize,
-    flag: &str,
-) -> Result<&'a str, String> {
+fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> CliResult<&'a str> {
     let val = args
         .get(*i + 1)
         .map(String::as_str)
-        .ok_or_else(|| format!("{flag} requires a value\n{USAGE}"))?;
+        .ok_or_else(|| CliError::Usage(format!("{flag} requires a value\n{USAGE}")))?;
     *i += 2;
     Ok(val)
 }
 
-fn parse_opts(args: &[String]) -> Result<AtgBenchOpts, String> {
-    let out = args.get(2).ok_or_else(|| USAGE.to_owned())?;
+fn parse_opts(args: &[String]) -> CliResult<AtgBenchOpts> {
+    let out = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(USAGE.to_owned()))?;
     let mut opts = AtgBenchOpts::new(Path::new(out));
     let mut i = 3_usize;
     while i < args.len() {
@@ -123,13 +122,17 @@ fn parse_opts(args: &[String]) -> Result<AtgBenchOpts, String> {
             "--backend" => {
                 let v = next_val(args, &mut i, flag)?.to_ascii_lowercase();
                 if !matches!(v.as_str(), "cpu" | "gpu") {
-                    return Err(format!("--backend must be cpu|gpu, got '{v}'\n{USAGE}"));
+                    return Err(CliError::Usage(format!(
+                        "--backend must be cpu|gpu, got '{v}'\n{USAGE}"
+                    )));
                 }
                 opts.backend = v;
             }
             "--device" => {
                 let v = next_val(args, &mut i, flag)?;
-                opts.device = v.parse::<usize>().map_err(|e| format!("{flag}: {e}"))?;
+                opts.device = v
+                    .parse::<usize>()
+                    .map_err(|e| CliError::Usage(format!("{flag}: {e}")))?;
             }
             "--ptx-cache" => {
                 opts.ptx_cache = Some(PathBuf::from(next_val(args, &mut i, flag)?));
@@ -140,28 +143,41 @@ fn parse_opts(args: &[String]) -> Result<AtgBenchOpts, String> {
                     "a" | "regime_a" => vec![G4HeroRegime::RegimeA],
                     "b" | "regime_b" => vec![G4HeroRegime::RegimeB],
                     "both" => vec![G4HeroRegime::RegimeA, G4HeroRegime::RegimeB],
-                    _ => return Err(format!("invalid --regime '{v}'\n{USAGE}")),
+                    _ => {
+                        return Err(CliError::Usage(format!(
+                            "invalid --regime '{v}'\n{USAGE}"
+                        )));
+                    }
                 };
             }
             "--replicas" => {
                 let v = next_val(args, &mut i, flag)?;
-                opts.replicas = v.parse::<usize>().map_err(|e| format!("{flag}: {e}"))?;
+                opts.replicas = v
+                    .parse::<usize>()
+                    .map_err(|e| CliError::Usage(format!("{flag}: {e}")))?;
             }
             "--pilot" => {
                 let v = next_val(args, &mut i, flag)?;
-                opts.pilot = v.parse::<usize>().map_err(|e| format!("{flag}: {e}"))?;
+                opts.pilot = v
+                    .parse::<usize>()
+                    .map_err(|e| CliError::Usage(format!("{flag}: {e}")))?;
             }
             "--verify-margin" => {
                 let v = next_val(args, &mut i, flag)?;
-                opts.verify_margin =
-                    v.parse::<usize>().map_err(|e| format!("{flag}: {e}"))?;
+                opts.verify_margin = v
+                    .parse::<usize>()
+                    .map_err(|e| CliError::Usage(format!("{flag}: {e}")))?;
             }
             "--fast" => {
                 opts.fast = true;
                 "cpu".clone_into(&mut opts.backend);
                 i += 1;
             }
-            other => return Err(format!("unknown atg-bench flag '{other}'\n{USAGE}")),
+            other => {
+                return Err(CliError::Usage(format!(
+                    "unknown atg-bench flag '{other}'\n{USAGE}"
+                )));
+            }
         }
     }
     Ok(opts)
@@ -172,18 +188,18 @@ fn run_insight1(
     out_dir: &Path,
     backend: &ComputeBackend,
     summary: &mut Vec<SummaryRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     #[cfg(feature = "cuda")]
     if let ComputeBackend::Cuda(ctx) = backend {
         let eng = atome_cuda::GpuAtgInt8Engine::new(&ctx.rt, &ctx.lib);
         let rows = eng
             .benchmark_atg_int8_vs_fp64(3, 15)
-            .map_err(|e| format!("insight1 GPU: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("insight1 GPU: {e}")))?;
         atome_cuda::write_atg_int8_csv(
             &out_dir.join("insight1_int8_blackwell.csv"),
             &rows,
         )
-        .map_err(|e| format!("write insight1 CSV: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write insight1 CSV: {e}")))?;
         if let Some(r6) = rows
             .iter()
             .find(|r| r.case_name == "cram_64x64" && r.mode == "atg_s6_tc")
@@ -235,19 +251,15 @@ fn run_insight1(
             ref_c[r * n + c] = sum;
         }
     }
-    let pa =
-        PackedOzakiMatrix::from_row_major_f64(&a, m, k, 8).map_err(|e| e.to_string())?;
-    let pb = PackedOzakiMatrix::from_row_major_f64(&b_t, n, k, 8)
-        .map_err(|e| e.to_string())?;
+    let pa = PackedOzakiMatrix::from_row_major_f64(&a, m, k, 8)?;
+    let pb = PackedOzakiMatrix::from_row_major_f64(&b_t, n, k, 8)?;
     let mut csv = String::from(
         "mode,n_slices,eff_bits,q_guard_bits,rel_l2_err,max_abs_i64_acc,wraparound_free\n",
     );
     let mut err_s8 = 0.0_f64;
     for s in 1..=8_usize {
-        let budget =
-            AtgDyadicCertifier::certify_slices(s, k).map_err(|e| e.to_string())?;
-        let (c_s, acc) =
-            ozaki_gemm_packed_cpu_ref(&pa, &pb, s).map_err(|e| e.to_string())?;
+        let budget = AtgDyadicCertifier::certify_slices(s, k)?;
+        let (c_s, acc) = ozaki_gemm_packed_cpu_ref(&pa, &pb, s)?;
         let err = rel_l2_err(&ref_c, &c_s);
         if s == 8 {
             err_s8 = err;
@@ -258,8 +270,7 @@ fn run_insight1(
             budget.b_frac_bits, budget.q_guard_bits, budget.wraparound_free
         );
     }
-    fs::write(out_dir.join("insight1_int8_blackwell.csv"), csv)
-        .map_err(|e| format!("write insight1 CSV: {e}"))?;
+    fs::write(out_dir.join("insight1_int8_blackwell.csv"), csv)?;
     summary.push(SummaryRow {
         insight: "Insight 1 (INT8->i64->FP64)",
         metric: "CPU Ozaki S=8 parity".to_owned(),
@@ -277,7 +288,7 @@ fn run_insight1(
 /// Builds a small 4-group SFR `HexZ` problem with `P_0..P_3` scattering for `S_N` `ATG-TT`.
 fn build_sn_p3_fixture(
     fast: bool,
-) -> Result<(HexZMesh, MacroXsField, SnAnisoScatter), String> {
+) -> CliResult<(HexZMesh, MacroXsField, SnAnisoScatter)> {
     let rings = if fast { 1 } else { 2 };
     let nz = if fast { 3 } else { 4 };
     let ng = 4_usize;
@@ -290,11 +301,9 @@ fn build_sn_p3_fixture(
         HexSubdivision::Hex1,
         None,
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("Hex2dMesh: {e:?}"))?;
+    )?;
     let z_edges: Vec<f64> = (0..=nz).map(|i| usize_to_f64(i) * 25.0).collect();
-    let mesh = HexZMesh::new(hex2d, z_edges, None, BoundaryCond::Vacuum)
-        .map_err(|e| format!("HexZMesh: {e:?}"))?;
+    let mesh = HexZMesh::new(hex2d, z_edges, None, BoundaryCond::Vacuum)?;
     let nc = mesh.num_cells();
     let n_ent = nc * ng;
     let mut sig_t = vec![0.0_f64; n_ent];
@@ -333,8 +342,8 @@ fn build_sn_p3_fixture(
     for cell in 0..nc {
         let base = cell * ng;
         let mut indptr = Vec::with_capacity(ng + 1);
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
+        let mut indices = Vec::with_capacity(2 * ng - 1);
+        let mut values = Vec::with_capacity(2 * ng - 1);
         indptr.push(0_u32);
         for g in 0..ng {
             if g > 0 {
@@ -389,11 +398,10 @@ fn build_sn_p3_fixture(
             sig_s0,
         },
     )
-    .map_err(|e| format!("MacroXsField: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("MacroXsField: {e:?}")))?;
     let mut reg_map = BTreeMap::new();
     reg_map.insert(0_usize, s_l);
-    let aniso = SnAnisoScatter::from_region_tables(&vec![0_usize; nc], &reg_map, ng, 3)
-        .map_err(|e| format!("SnAnisoScatter: {e:?}"))?;
+    let aniso = SnAnisoScatter::from_region_tables(&vec![0_usize; nc], &reg_map, ng, 3)?;
     Ok((mesh, xs, aniso))
 }
 
@@ -402,7 +410,7 @@ fn run_insight2(
     out_dir: &Path,
     fast: bool,
     summary: &mut Vec<SummaryRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let (mesh, xs, aniso) = build_sn_p3_fixture(fast)?;
     let cfg = SnConfig {
         quadrature: SnQuadrature::LevelSymmetric(if fast { 2 } else { 4 }),
@@ -418,9 +426,12 @@ fn run_insight2(
         fiss_tol: 1.0e-6,
         inner_floor: 1.0e-9,
     };
-    let (sol, psi, angles) = SnPrismSolver::new(cfg)
-        .solve_eigenvalue_with_angular_flux(&mesh, &xs, Some(&aniso), &tol)
-        .map_err(|e| format!("SnPrismSolver: {e}"))?;
+    let (sol, psi, angles) = SnPrismSolver::new(cfg).solve_eigenvalue_with_angular_flux(
+        &mesh,
+        &xs,
+        Some(&aniso),
+        &tol,
+    )?;
     let rows = analyze_sn_angular_flux_atg(
         &mesh,
         &xs,
@@ -428,23 +439,20 @@ fn run_insight2(
         &psi,
         &angles,
         &[1.0e-3, 1.0e-5, 1.0e-6, 1.0e-8],
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
 
     let mut csv = String::from(
         "rel_eps,weighted,accepted,best_perm,ranks,dense_params,compressed_params,ratio,ey_bound,phi0_rel_l2_err,delta_keff_pcm,proj_220k_96ang_33g_dense_gib,proj_220k_96ang_33g_tt_gib\n",
     );
     for r in &rows {
-        let perm_s: Vec<String> = r.best_perm.iter().map(ToString::to_string).collect();
-        let rank_s: Vec<String> = r.ranks.iter().map(ToString::to_string).collect();
+        let perm_s = fmt_space_sep(&r.best_perm);
+        let rank_s = fmt_space_sep(&r.ranks);
         let _ = writeln!(
             csv,
-            "{:.1e},{},{},\"[{}]\",\"[{}]\",{},{},{:.3},{:.3e},{:.3e},{:.4},{:.3},{:.3}",
+            "{:.1e},{},{},\"[{perm_s}]\",\"[{rank_s}]\",{},{},{:.3},{:.3e},{:.3e},{:.4},{:.3},{:.3}",
             r.rel_eps,
             r.weighted,
             r.accepted,
-            perm_s.join(" "),
-            rank_s.join(" "),
             r.dense_params,
             r.compressed_params,
             r.compression_ratio,
@@ -455,8 +463,7 @@ fn run_insight2(
             r.proj_220k_96ang_33g_tt_gib
         );
     }
-    fs::write(out_dir.join("insight2_sn_p3_tt.csv"), csv)
-        .map_err(|e| format!("write insight2 CSV: {e}"))?;
+    fs::write(out_dir.join("insight2_sn_p3_tt.csv"), csv)?;
     if let Some(best) = rows
         .iter()
         .find(|r| (r.rel_eps - 1.0e-5).abs() < 1.0e-7 && r.weighted)
@@ -494,7 +501,7 @@ fn run_insight3(
     opts: &AtgBenchOpts,
     backend: &mut ComputeBackend,
     summary: &mut Vec<SummaryRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if opts.fast || opts.bundle_dir.is_none() {
         // Fast CPU recall validation on synthetic high-dimensional design (p > pilot).
         let (n_tot, n_pilot, p_dim) = (93_usize, 32_usize, 60_usize);
@@ -537,7 +544,7 @@ fn run_insight3(
             .iter()
             .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
-            .ok_or_else(|| "empty synthetic y_t".to_owned())?;
+            .ok_or_else(|| CliError::Runtime("empty synthetic y_t".to_owned()))?;
         let recall = usize::from(max_i < n_pilot || cands.contains(&max_i));
         let total_exact = n_pilot + cands.len();
         let csv = format!(
@@ -545,8 +552,7 @@ fn run_insight3(
              atg_screen_fast,synthetic_p60,{n_tot},{total_exact},0.001,0.00,{:.3},{recall}\n",
             y_t[max_i]
         );
-        fs::write(out_dir.join("insight3_bepu_screen.csv"), csv)
-            .map_err(|e| format!("write insight3 CSV: {e}"))?;
+        fs::write(out_dir.join("insight3_bepu_screen.csv"), csv)?;
         summary.push(SummaryRow {
             insight: "Insight 3 (ATG-Screened BEPU)",
             metric: "Wilks max recall (N=93, p=60)".to_owned(),
@@ -578,7 +584,7 @@ fn run_insight3(
         let w4_sum = run_bepu_hero_with_backend(&w4, backend)?;
         let s_w4 = &w4_sum[0];
 
-        let mut atg = w4.clone();
+        let mut atg = w4;
         atg.out_dir = out_dir.join(format!("atg_screen_{}", regime.as_str()));
         atg.atg_screen = true;
         atg.atg_pilot = Some(opts.pilot.min(opts.replicas));
@@ -642,19 +648,40 @@ fn run_insight3(
             },
         });
     }
-    fs::write(out_dir.join("insight3_bepu_screen.csv"), csv)
-        .map_err(|e| format!("write insight3 CSV: {e}"))
+    fs::write(out_dir.join("insight3_bepu_screen.csv"), csv)?;
+    Ok(())
 }
 
-/// Exact `L2`-optimal non-decreasing Pool Adjacent Violators (`PAV`) projection.
-fn pav_non_decreasing(y: &[f64]) -> Vec<f64> {
+/// Formats slice elements separated by single spaces without intermediate `Vec<String>` allocations.
+fn fmt_space_sep<T: std::fmt::Display>(vals: &[T]) -> String {
+    let mut s = String::with_capacity(vals.len().saturating_mul(3));
+    for (i, v) in vals.iter().enumerate() {
+        if i > 0 {
+            s.push(' ');
+        }
+        let _ = write!(s, "{v}");
+    }
+    s
+}
+
+/// Exact `L2`-optimal non-decreasing Pool Adjacent Violators (`PAV`) projection into `out`,
+/// reusing caller-provided scratch buffers.
+fn pav_non_decreasing_into(
+    y: &[f64],
+    out: &mut Vec<f64>,
+    vals: &mut Vec<f64>,
+    wts: &mut Vec<f64>,
+    cnts: &mut Vec<usize>,
+) {
+    out.clear();
     let n = y.len();
     if n <= 1 {
-        return y.to_vec();
+        out.extend_from_slice(y);
+        return;
     }
-    let mut vals: Vec<f64> = Vec::with_capacity(n);
-    let mut wts: Vec<f64> = Vec::with_capacity(n);
-    let mut cnts: Vec<usize> = Vec::with_capacity(n);
+    vals.clear();
+    wts.clear();
+    cnts.clear();
     for &yi in y {
         vals.push(yi);
         wts.push(1.0);
@@ -670,11 +697,9 @@ fn pav_non_decreasing(y: &[f64]) -> Vec<f64> {
             cnts[idx] += last_c;
         }
     }
-    let mut out = Vec::with_capacity(n);
-    for (v, c) in vals.into_iter().zip(cnts) {
+    for (&v, &c) in vals.iter().zip(cnts.iter()) {
         out.extend(std::iter::repeat_n(v, c));
     }
-    out
 }
 
 /// Projects every monotone `(rx, T, g)` slice of `rec` along ascending `sigma0` onto the
@@ -688,6 +713,11 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
         |rx: usize, t: usize, s0: usize, g: usize| ((rx * n_t + t) * n_s0 + s0) * n_g + g;
     let mut slice_o = vec![0.0_f64; n_s0];
     let mut slice_r = vec![0.0_f64; n_s0];
+    let mut neg = vec![0.0_f64; n_s0];
+    let mut proj = Vec::with_capacity(n_s0);
+    let mut vals = Vec::with_capacity(n_s0);
+    let mut wts = Vec::with_capacity(n_s0);
+    let mut cnts = Vec::with_capacity(n_s0);
     let mut violations = 0_usize;
     for rx in 0..n_rx {
         for t in 0..n_t {
@@ -713,7 +743,9 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
                     }
                 }
                 if inc {
-                    let proj = pav_non_decreasing(&slice_r);
+                    pav_non_decreasing_into(
+                        &slice_r, &mut proj, &mut vals, &mut wts, &mut cnts,
+                    );
                     for (s0, &pv) in proj.iter().enumerate() {
                         rec[idx4(rx, t, s0, g)] = pv.clamp(lo_o, hi_o);
                     }
@@ -724,8 +756,12 @@ fn pav_project_bondarenko_4d(orig: &[f64], rec: &mut [f64], dims: [usize; 4]) ->
                         }
                     }
                 } else if dec {
-                    let neg: Vec<f64> = slice_r.iter().map(|&v| -v).collect();
-                    let proj = pav_non_decreasing(&neg);
+                    for (dst, &v) in neg.iter_mut().zip(slice_r.iter()) {
+                        *dst = -v;
+                    }
+                    pav_non_decreasing_into(
+                        &neg, &mut proj, &mut vals, &mut wts, &mut cnts,
+                    );
                     for (s0, &pv) in proj.iter().enumerate() {
                         rec[idx4(rx, t, s0, g)] = (-pv).clamp(lo_o, hi_o);
                     }
@@ -749,7 +785,7 @@ fn run_insight4(
     out_dir: &Path,
     bundle: &NuclearDataBundle,
     summary: &mut Vec<SummaryRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let m = bundle.manifest();
     let n_rx = m.rx_ss_names.len().max(1);
     let n_t = m.temperature_grid_k.len().max(1);
@@ -768,11 +804,9 @@ fn run_insight4(
     for nuc in bundle.nuclides() {
         for rel_eps in [1.0e-3_f64, 1.0e-6] {
             if nuc.f_factors.len() == dense_f && dense_f > 0 {
-                let dec = AtgLayoutOptimizer::analyze(&nuc.f_factors, &dims, rel_eps)
-                    .map_err(|e| e.to_string())?;
+                let dec = AtgLayoutOptimizer::analyze(&nuc.f_factors, &dims, rel_eps)?;
                 let tt =
-                    TtTensor::compress(&nuc.f_factors, &dims, &dec.best_perm, rel_eps)
-                        .map_err(|e| e.to_string())?;
+                    TtTensor::compress(&nuc.f_factors, &dims, &dec.best_perm, rel_eps)?;
                 let mut rec = tt.reconstruct();
                 let violations =
                     pav_project_bondarenko_4d(&nuc.f_factors, &mut rec, dims);
@@ -783,15 +817,12 @@ fn run_insight4(
                     best_ratio = best_ratio.max(tt.compression_ratio());
                     total_violations += violations;
                 }
-                let ps: Vec<String> =
-                    dec.best_perm.iter().map(ToString::to_string).collect();
-                let rs: Vec<String> = tt.ranks.iter().map(ToString::to_string).collect();
+                let ps = fmt_space_sep(&dec.best_perm);
+                let rs = fmt_space_sep(&tt.ranks);
                 let _ = writeln!(
                     csv,
-                    "bondarenko_4d,{},{rel_eps:.1e},\"[{}]\",\"[{}]\",{},{},{:.3},{ok},{err:.3e},{violations}",
+                    "bondarenko_4d,{},{rel_eps:.1e},\"[{ps}]\",\"[{rs}]\",{},{},{:.3},{ok},{err:.3e},{violations}",
                     nuc.zai,
-                    ps.join(" "),
-                    rs.join(" "),
                     tt.dense_params(),
                     tt.num_params(),
                     tt.compression_ratio()
@@ -799,8 +830,7 @@ fn run_insight4(
             }
         }
     }
-    fs::write(out_dir.join("insight4_bondarenko_4d.csv"), csv)
-        .map_err(|e| format!("write insight4 CSV: {e}"))?;
+    fs::write(out_dir.join("insight4_bondarenko_4d.csv"), csv)?;
     summary.push(SummaryRow {
         insight: "Insight 4 (Bondarenko 4D PAV-TT)",
         metric: format!("{} nuclides, {ng}G (CSR scatter kept)", bundle.nuclides().len()),
@@ -822,7 +852,7 @@ fn run_insight4(
     clippy::too_many_lines,
     reason = "builds 12-step SP3 burnup flux trajectory and runs ATG-TT compression across tolerances"
 )]
-fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), String> {
+fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> CliResult<()> {
     let (nr, nz, ng, nt) = (6_usize, 8_usize, 6_usize, 12_usize);
     let r_edges: Vec<f64> = (0..=nr).map(|i| usize_to_f64(i) * 15.0).collect();
     let z_edges: Vec<f64> = (0..=nz).map(|j| usize_to_f64(j) * 14.0).collect();
@@ -831,8 +861,7 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
         z_edges,
         vec![0_usize; nr * nz],
         BoundaryCond::Vacuum,
-    )
-    .map_err(|e| format!("RzMesh: {e:?}"))?;
+    )?;
     let solver =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol = EigenTol {
@@ -863,9 +892,10 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
         let mut chi = vec![0.0_f64; nc * ng];
         let mut sig_s0 = Vec::with_capacity(nc);
         for c in 0..nc {
-            let mut indptr = vec![0_u32];
-            let mut indices = Vec::new();
-            let mut values = Vec::new();
+            let mut indptr = Vec::with_capacity(ng + 1);
+            indptr.push(0_u32);
+            let mut indices = Vec::with_capacity(2 * ng - 1);
+            let mut values = Vec::with_capacity(2 * ng - 1);
             for g in 0..ng {
                 if g > 0 {
                     indices.push(u32::try_from(g - 1).unwrap_or(0));
@@ -919,19 +949,19 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
                 sig_s0,
             },
         )
-        .map_err(|e| format!("traj xs: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("traj xs: {e:?}")))?;
         let op = MultiGroupOperator::assemble(
             TransportMode::TransportSp3,
             &mesh,
             &xs,
             PrecondKind::Ic0,
-        )
-        .map_err(|e| format!("traj op: {e}"))?;
-        let sol = solver
-            .solve_eigenvalue_with_guess(&op, &tol, guess.as_ref().map(|(f, k)| (f, *k)))
-            .map_err(|e| format!("traj solve: {e}"))?;
-        let p_norm = normalize_power(&op, &sol.flux, 2.0e7)
-            .map_err(|e| format!("traj norm: {e}"))?;
+        )?;
+        let sol = solver.solve_eigenvalue_with_guess(
+            &op,
+            &tol,
+            guess.as_ref().map(|(f, k)| (f, *k)),
+        )?;
+        let p_norm = normalize_power(&op, &sol.flux, 2.0e7)?;
         for iz in 0..nz {
             for ir in 0..nr {
                 let cell = iz * nr + ir;
@@ -953,21 +983,18 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
         (1.0e-6, Some(23)),
         (1.0e-9, None),
     ] {
-        let c = compress_flux_trajectory_atg(&traj, &[nr, nz, ng, nt], eps, bits)
-            .map_err(|e| e.to_string())?;
+        let c = compress_flux_trajectory_atg(&traj, &[nr, nz, ng, nt], eps, bits)?;
         let m = c.manifest();
         if (eps - 1.0e-6).abs() < 1.0e-9 {
             r_1e6 = m.compression_ratio;
         }
-        let ps: Vec<String> = m.perm.iter().map(ToString::to_string).collect();
-        let rs: Vec<String> = m.ranks.iter().map(ToString::to_string).collect();
+        let ps = fmt_space_sep(&m.perm);
+        let rs = fmt_space_sep(&m.ranks);
         let _ = writeln!(
             csv,
-            "{eps:.1e},{},{},\"[{}]\",\"[{}]\",{},{},{:.3},{:.3e},{:.3e}",
+            "{eps:.1e},{},{},\"[{ps}]\",\"[{rs}]\",{},{},{:.3},{:.3e},{:.3e}",
             bits.map_or_else(|| "f64".to_owned(), |b| b.to_string()),
             m.accepted_tt,
-            ps.join(" "),
-            rs.join(" "),
             m.dense_bytes,
             m.compressed_bytes,
             m.compression_ratio,
@@ -975,8 +1002,7 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
             m.peak_rel_err
         );
     }
-    fs::write(out_dir.join("insight5_trajectory_tt.csv"), csv)
-        .map_err(|e| format!("write insight5 CSV: {e}"))?;
+    fs::write(out_dir.join("insight5_trajectory_tt.csv"), csv)?;
     summary.push(SummaryRow {
         insight: "Insight 5 (Trajectory ATG-TT)",
         metric: "eps=1e-6, b=23 burnup flux".to_owned(),
@@ -995,10 +1021,9 @@ fn run_insight5(out_dir: &Path, summary: &mut Vec<SummaryRow>) -> Result<(), Str
 ///
 /// # Errors
 /// Returns an explanatory error on invalid options, bundle load, solver failure, or I/O.
-pub(crate) fn run_atg_bench(opts: &AtgBenchOpts) -> Result<(), String> {
+pub(crate) fn run_atg_bench(opts: &AtgBenchOpts) -> CliResult<()> {
     let t0 = Instant::now();
-    fs::create_dir_all(&opts.out_dir)
-        .map_err(|e| format!("mkdir {}: {e}", opts.out_dir.display()))?;
+    fs::create_dir_all(&opts.out_dir)?;
     let mut backend = match opts.backend.as_str() {
         "cpu" => ComputeBackend::Cpu,
         #[cfg(feature = "cuda")]
@@ -1008,16 +1033,16 @@ pub(crate) fn run_atg_bench(opts: &AtgBenchOpts) -> Result<(), String> {
         )
         .map(ComputeBackend::Cuda)?,
         other => {
-            return Err(format!("backend '{other}' unavailable in this build"));
+            return Err(CliError::Usage(format!(
+                "backend '{other}' unavailable in this build"
+            )));
         }
     };
     let bundle = match &opts.bundle_dir {
-        Some(dir) => {
-            atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e}"))?
-        }
+        Some(dir) => atome_io::load_bundle(dir)?,
         None => build_builtin_spx_ecco33_bundle()?,
     };
-    let mut summary = Vec::new();
+    let mut summary = Vec::with_capacity(5);
     run_insight1(&opts.out_dir, &backend, &mut summary)?;
     run_insight2(&opts.out_dir, opts.fast, &mut summary)?;
     run_insight3(&opts.out_dir, opts, &mut backend, &mut summary)?;
@@ -1042,30 +1067,16 @@ pub(crate) fn run_atg_bench(opts: &AtgBenchOpts) -> Result<(), String> {
             r.insight, r.metric, r.wave4_baseline, r.atg_result, r.verdict
         );
     }
-    fs::write(opts.out_dir.join("atg_vs_wave4_summary.csv"), csv)
-        .map_err(|e| format!("write summary CSV: {e}"))?;
-    fs::write(opts.out_dir.join("atg_vs_wave4_report.txt"), &rep)
-        .map_err(|e| format!("write report txt: {e}"))?;
+    fs::write(opts.out_dir.join("atg_vs_wave4_summary.csv"), csv)?;
+    fs::write(opts.out_dir.join("atg_vs_wave4_report.txt"), &rep)?;
     println!("{rep}");
     Ok(())
 }
 
 /// CLI entrypoint for `atome-cli atg-bench <out_dir> [options]`.
 pub(crate) fn dispatch_atg_bench(args: &[String]) -> ExitCode {
-    let opts = match parse_opts(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_atg_bench(&opts) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("atg-bench error: {e}");
-            ExitCode::from(1)
-        }
-    }
+    let res = parse_opts(args).and_then(|opts| run_atg_bench(&opts));
+    crate::finish_cli_result("atg-bench", res)
 }
 
 // ------------------------------------------------------------------------------------ //

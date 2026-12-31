@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 8a flat-`SoA` + `i32` CSR 546-/186-subchannel Cheng–Todreas wire-wrap mixing
-//! benchmark and full 919-SA Superphénix Tier 2a hot-assembly zoom driver (`subchannel-bench`).
+//! Flat-`SoA` + `i32` CSR 546-/186-subchannel Cheng–Todreas wire-wrap mixing benchmark and
+//! full 919-SA Superphénix Tier 2a hot-assembly zoom driver (`subchannel-bench`).
 
 use crate::spx_presets::spx_orifice_loss_k;
 use std::fs;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+
+use rayon::prelude::*;
 
 use atome_data::AssemblyZone;
 use atome_kernel::cast::usize_to_f64;
@@ -28,6 +30,7 @@ use crate::backend::ComputeBackend;
 use crate::benchmarks::spx_core::{
     SpxSubchannelBaseState, solve_spx_subchannel_base_state_with_config,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{
     PrecisionTier, SimPrecision, clamp_gpu_shells, parse_precision_flag,
 };
@@ -40,7 +43,7 @@ use atome_th::{CoolantEos, SodiumFinkLeibowitz, compute_subchannel_flow_split};
 
 // - structures section                                                               - //
 
-/// Quantitative Milestone 8a summary returned by [`run_subchannel_bench`].
+/// Quantitative subchannel benchmark summary returned by [`run_subchannel_bench`].
 #[derive(Clone, Debug)]
 pub struct SubchannelBenchSummary {
     /// Standalone 271-pin MOX Cheng–Todreas interior/edge/corner flow splits `[X_1, X_2, X_3]`.
@@ -67,7 +70,7 @@ pub struct SubchannelBenchSummary {
     pub total_explicit_pins: usize,
     /// Total explicit wire-wrapped subchannels solved (`n_hot * 546`).
     pub total_explicit_subchannels: usize,
-    /// Maximum relative enthalpy conservation error across all M8a standalone & zoom solves.
+    /// Maximum relative enthalpy conservation error across all standalone & zoom solves.
     pub max_energy_balance_rel_err: f64,
     /// Tier 1 peak MOX centerline fuel temperature on zoomed SAs `[K]`.
     pub tier1_zoom_t_fuel_max_k: f64,
@@ -150,19 +153,19 @@ fn build_bundle_power(
 fn run_standalone_dassh_cases(
     nz_sa: usize,
     pin_shells: (usize, usize),
-) -> Result<StandaloneDasshOut, String> {
+) -> CliResult<StandaloneDasshOut> {
     let nz_sa = nz_sa.max(4);
     let (nf, nc) = (pin_shells.0.max(4), pin_shells.1.max(2));
     let dz_sa = vec![1.0_f64 / usize_to_f64(nz_sa); nz_sa];
 
     let mox_spec = SubchannelAssemblySpec {
         graph: SubchannelGraph::hex_271_pin()
-            .map_err(|e| format!("m8a mox graph: {e:?}"))?,
+            .map_err(|e| CliError::Runtime(format!("m8a mox graph: {e:?}")))?,
         dz_m: dz_sa.clone(),
         k_orif_inlet: 16.5,
         boiling_margin_k: 10.0,
         pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))
-            .map_err(|e| format!("m8a mox pin mesh: {e:?}"))?,
+            .map_err(|e| CliError::Runtime(format!("m8a mox pin mesh: {e:?}")))?,
         fuel: MoxFuelSpec::oxide_sfr_inner(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -183,47 +186,61 @@ fn run_standalone_dassh_cases(
         ..full_cfg
     };
 
-    let mox_unif = solve_subchannel_assembly_steady(
-        &mox_spec,
-        &mox_unif_pwr,
-        42.7,
-        668.15,
-        2.0e5,
-        &full_cfg,
-    )
-    .map_err(|e| format!("m8a mox uniform: {e:?}"))?;
-    let mox_unmix = solve_subchannel_assembly_steady(
-        &mox_spec,
-        &mox_tilt_pwr,
-        42.7,
-        668.15,
-        2.0e5,
-        &nomix_cfg,
-    )
-    .map_err(|e| format!("m8a mox unmixed: {e:?}"))?;
-    let mox_mix_only = solve_subchannel_assembly_steady(
-        &mox_spec,
-        &mox_tilt_pwr,
-        42.7,
-        668.15,
-        2.0e5,
-        &noswirl_cfg,
-    )
-    .map_err(|e| format!("m8a mox mix-only: {e:?}"))?;
-    let mox_full = solve_subchannel_assembly_steady(
-        &mox_spec,
-        &mox_tilt_pwr,
-        42.7,
-        668.15,
-        2.0e5,
-        &full_cfg,
-    )
-    .map_err(|e| format!("m8a mox full: {e:?}"))?;
+    let rb_spec = SubchannelAssemblySpec {
+        graph: SubchannelGraph::hex_91_pin()
+            .map_err(|e| CliError::Runtime(format!("m8a rb graph: {e:?}")))?,
+        dz_m: dz_sa,
+        k_orif_inlet: 260.0,
+        boiling_margin_k: 10.0,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))
+            .map_err(|e| CliError::Runtime(format!("m8a rb pin mesh: {e:?}")))?,
+        fuel: MoxFuelSpec::oxide_sfr_blanket(),
+        clad: Clad316TiSpec::default(),
+        gap: GapModel::default(),
+        nusselt: NusseltModel::ConstantH(8.5e4),
+    };
+    let rb_pwr = build_bundle_power(&rb_spec.graph, nz_sa, 4.5e5, 0.20);
+
+    let cases: [(
+        &SubchannelAssemblySpec,
+        &[f64],
+        f64,
+        &SubchannelConfig,
+        &str,
+    ); 5] = [
+        (&mox_spec, &mox_unif_pwr, 42.7, &full_cfg, "mox uniform"),
+        (&mox_spec, &mox_tilt_pwr, 42.7, &nomix_cfg, "mox unmixed"),
+        (&mox_spec, &mox_tilt_pwr, 42.7, &noswirl_cfg, "mox mix-only"),
+        (&mox_spec, &mox_tilt_pwr, 42.7, &full_cfg, "mox full"),
+        (&rb_spec, &rb_pwr, 9.2, &full_cfg, "rb full"),
+    ];
+    let mut sols: Vec<SubchannelAssemblySolution> = cases
+        .par_iter()
+        .map(|&(spec, pwr, mdot, cfg, label)| {
+            solve_subchannel_assembly_steady(spec, pwr, mdot, 668.15, 2.0e5, cfg)
+                .map_err(|e| CliError::Runtime(format!("m8a {label}: {e:?}")))
+        })
+        .collect::<CliResult<Vec<_>>>()?;
+    let rb_full = sols
+        .pop()
+        .ok_or_else(|| CliError::Runtime("m8a missing rb_full".to_owned()))?;
+    let mox_full = sols
+        .pop()
+        .ok_or_else(|| CliError::Runtime("m8a missing mox_full".to_owned()))?;
+    let mox_mix_only = sols
+        .pop()
+        .ok_or_else(|| CliError::Runtime("m8a missing mox_mix_only".to_owned()))?;
+    let mox_unmix = sols
+        .pop()
+        .ok_or_else(|| CliError::Runtime("m8a missing mox_unmix".to_owned()))?;
+    let mox_unif = sols
+        .pop()
+        .ok_or_else(|| CliError::Runtime("m8a missing mox_unif".to_owned()))?;
 
     if mox_full.intra_bundle_dt_out_k >= mox_unmix.intra_bundle_dt_out_k {
-        return Err(
+        return Err(CliError::GateFailed(
             "m8a wire-wrap mixing did not reduce intra-bundle outlet tilt".to_owned(),
-        );
+        ));
     }
 
     let swirl_perim_shift_k: f64 = (mox_spec.graph.n_interior..mox_spec.graph.n_sub)
@@ -232,25 +249,6 @@ fn run_standalone_dassh_cases(
             (mox_full.t_na_sub_k[idx] - mox_mix_only.t_na_sub_k[idx]).abs()
         })
         .fold(0.0_f64, f64::max);
-
-    let rb_spec = SubchannelAssemblySpec {
-        graph: SubchannelGraph::hex_91_pin()
-            .map_err(|e| format!("m8a rb graph: {e:?}"))?,
-        dz_m: dz_sa,
-        k_orif_inlet: 260.0,
-        boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(nf, nc))
-            .map_err(|e| format!("m8a rb pin mesh: {e:?}"))?,
-        fuel: MoxFuelSpec::oxide_sfr_blanket(),
-        clad: Clad316TiSpec::default(),
-        gap: GapModel::default(),
-        nusselt: NusseltModel::ConstantH(8.5e4),
-    };
-    let rb_pwr = build_bundle_power(&rb_spec.graph, nz_sa, 4.5e5, 0.20);
-    let rb_full = solve_subchannel_assembly_steady(
-        &rb_spec, &rb_pwr, 9.2, 668.15, 2.0e5, &full_cfg,
-    )
-    .map_err(|e| format!("m8a rb full: {e:?}"))?;
 
     let max_err = [
         mox_unif.energy_balance_rel_err,
@@ -262,9 +260,9 @@ fn run_standalone_dassh_cases(
     .into_iter()
     .fold(0.0_f64, f64::max);
     if max_err >= 1.0e-12 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "m8a standalone enthalpy balance error {max_err:.3e} >= 1e-12"
-        ));
+        )));
     }
 
     Ok(StandaloneDasshOut {
@@ -283,7 +281,7 @@ fn run_standalone_dassh_cases(
 fn select_top_mox_sas(
     base: &SpxSubchannelBaseState,
     n_hot: usize,
-) -> Result<Vec<usize>, String> {
+) -> CliResult<Vec<usize>> {
     let mut ranked: Vec<(usize, f64)> = base
         .map
         .assemblies
@@ -302,10 +300,10 @@ fn select_top_mox_sas(
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     if ranked.len() < n_hot {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "only {} fissile MOX assemblies available for n_hot={n_hot}",
             ranked.len()
-        ));
+        )));
     }
     Ok(ranked.into_iter().take(n_hot).map(|(c, _)| c).collect())
 }
@@ -316,12 +314,12 @@ fn build_zoom_specs_and_factors(
     base: &SpxSubchannelBaseState,
     zoom_indices: &[usize],
     pin_shells: (usize, usize),
-) -> Result<(Vec<SubchannelAssemblySpec>, Vec<Vec<f64>>), String> {
-    let graph =
-        SubchannelGraph::hex_271_pin().map_err(|e| format!("m8a zoom graph: {e:?}"))?;
+) -> CliResult<(Vec<SubchannelAssemblySpec>, Vec<Vec<f64>>)> {
+    let graph = SubchannelGraph::hex_271_pin()
+        .map_err(|e| CliError::Runtime(format!("m8a zoom graph: {e:?}")))?;
     let (nf, nc) = (pin_shells.0.max(4), pin_shells.1.max(2));
     let pin_mesh = RadialMesh::try_new(PinGeometry::sfr_mox_pin(nf, nc))
-        .map_err(|e| format!("m8a zoom pin mesh: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m8a zoom pin mesh: {e:?}")))?;
     let qr_map = crate::pin_tilt::build_qr_map(&base.map);
 
     let mut specs = Vec::with_capacity(zoom_indices.len());
@@ -420,14 +418,12 @@ fn write_m8a_csvs(
     zoom_rows: &[ZoomSaRow],
     hot_graph: &SubchannelGraph,
     hot_sol: &SubchannelAssemblySolution,
-) -> Result<Vec<f64>, String> {
-    let mut f_sum =
-        fs::File::create(out_dir.join("m8a_summary.csv")).map_err(|e| format!("{e}"))?;
+) -> CliResult<Vec<f64>> {
+    let mut f_sum = fs::File::create(out_dir.join("m8a_summary.csv"))?;
     writeln!(
         f_sum,
         "x1,x2,x3,eps_1_star,c_1l,kappa_s,dt_out_unmixed_k,dt_out_mix_only_k,dt_out_full_k,swirl_perim_shift_k,rb_dt_out_full_k,n_hot_zoomed,total_explicit_pins,total_explicit_subchannels,max_energy_balance_rel_err,tier1_zoom_t_fuel_max_k,tier2a_zoom_t_fuel_max_k,tier1_zoom_t_clad_in_k,tier2a_zoom_t_clad_in_k,tier2a_zoom_t_na_out_max_k,tier2a_min_boil_margin_k,wall_time_s"
-    )
-    .map_err(|e| format!("{e}"))?;
+    )?;
     writeln!(
         f_sum,
         "{:.8},{:.8},{:.8},{:.8e},{:.8e},{:.8},{:.6},{:.6},{:.6},{:.6},{:.6},{},{},{},{:.4e},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4}",
@@ -453,16 +449,14 @@ fn write_m8a_csvs(
         summary.tier2a_zoom_t_na_out_max_k,
         summary.tier2a_min_boil_margin_k,
         summary.wall_time_s
-    )
-    .map_err(|e| format!("{e}"))?;
+    )?;
 
-    let mut f_zoom = fs::File::create(out_dir.join("m8a_zoom_assemblies.csv"))
-        .map_err(|e| format!("{e}"))?;
+    let mut f_zoom =
+        BufWriter::new(fs::File::create(out_dir.join("m8a_zoom_assemblies.csv"))?);
     writeln!(
         f_zoom,
         "rank,sa_index,q,r,zone,power_mw,fq_sa,mdot_kg_s,tier1_t_fuel_max_k,tier2a_t_fuel_max_k,tier1_t_clad_in_k,tier2a_t_clad_in_k,t_na_out_mean_k,t_na_out_max_k,intra_dt_out_k,energy_balance_rel_err"
-    )
-    .map_err(|e| format!("{e}"))?;
+    )?;
     // Limiting first: the hottest Tier 2a pin need not sit in the highest-power assembly (an
     // outer-core edge assembly with a steep intra-assembly tilt can top them), so the rows are
     // sorted by Tier 2a peak fuel temperature, ties by power `rank`, which the rows keep.
@@ -492,17 +486,15 @@ fn write_m8a_csvs(
             r.t_na_out_max_k,
             r.intra_dt_out_k,
             r.energy_bal_err
-        )
-        .map_err(|e| format!("{e}"))?;
+        )?;
     }
 
-    let mut f_sub = fs::File::create(out_dir.join("m8a_subchannel_outlet.csv"))
-        .map_err(|e| format!("{e}"))?;
+    let mut f_sub =
+        BufWriter::new(fs::File::create(out_dir.join("m8a_subchannel_outlet.csv"))?);
     writeln!(
         f_sub,
         "sub_id,kind,x_cm,y_cm,area_mm2,d_h_mm,mdot_kg_s,t_na_out_k"
-    )
-    .map_err(|e| format!("{e}"))?;
+    )?;
     let nz = hot_sol.n_axial;
     let mut t_out_sub = Vec::with_capacity(hot_sol.n_sub);
     for sc in 0..hot_sol.n_sub {
@@ -519,10 +511,11 @@ fn write_m8a_csvs(
             hot_graph.d_h_m[sc] * 1.0e3,
             hot_sol.mdot_sub_kg_s[sc],
             t_out
-        )
-        .map_err(|e| format!("{e}"))?;
+        )?;
     }
 
+    f_zoom.flush()?;
+    f_sub.flush()?;
     Ok(t_out_sub)
 }
 
@@ -533,13 +526,13 @@ fn write_m8a_svgs(
     sa0: &ZoomSaRow,
     hot_graph: &SubchannelGraph,
     t_out_sub: &[f64],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let (pts, vpc, cv) = hot_graph
         .export_viz_polygons_cm()
-        .map_err(|e| format!("m8a viz polys: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("m8a viz polys: {e:?}")))?;
     let t_min = t_out_sub.iter().copied().fold(f64::INFINITY, f64::min);
     let v_range = quantile_lower_range(t_out_sub, 0.20)
-        .map_err(|e| format!("m8a subchannel range: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("m8a subchannel range: {e}")))?;
     let sub_subtitle = format!(
         "Hot MOX SA #{} (q={}, r={}) · T = {:.1}–{:.1} K (ΔT_{{out}} = {:.1} K)",
         sa0.sa_index, sa0.q, sa0.r, t_min, sa0.t_na_out_max_k, sa0.intra_dt_out_k
@@ -549,60 +542,67 @@ fn write_m8a_svgs(
         verts_per_cell: vpc,
         cell_vertices: &cv,
     };
-    write_polygon_heatmap_svg_range(
-        &out_dir.join("m8a_hot_sa_subchannels.svg"),
-        &mesh_2d,
-        t_out_sub,
-        None,
-        Some(v_range),
-        &HeatmapSpec {
-            title: "546-Subchannel Outlet Sodium Temperature",
-            subtitle: &sub_subtitle,
-            x_label: "x [cm]",
-            y_label: "y [cm]",
-            colorbar_label: "T_{Na,out} [K]",
-            colormap: ColorMap::Inferno,
-            show_cell_edges: true,
+    let (r_sub, r_mix) = rayon::join(
+        || {
+            write_polygon_heatmap_svg_range(
+                &out_dir.join("m8a_hot_sa_subchannels.svg"),
+                &mesh_2d,
+                t_out_sub,
+                None,
+                Some(v_range),
+                &HeatmapSpec {
+                    title: "546-Subchannel Outlet Sodium Temperature",
+                    subtitle: &sub_subtitle,
+                    x_label: "x [cm]",
+                    y_label: "y [cm]",
+                    colorbar_label: "T_{Na,out} [K]",
+                    colormap: ColorMap::Inferno,
+                    show_cell_edges: true,
+                },
+            )
+            .map_err(|e| CliError::Runtime(format!("m8a subchannel svg: {e}")))
         },
-    )
-    .map_err(|e| format!("m8a subchannel svg: {e}"))?;
-
-    let c_unmix = axial_dt_spread_curve(&dassh.mox_unmix);
-    let c_mix = axial_dt_spread_curve(&dassh.mox_mix_only);
-    let c_full = axial_dt_spread_curve(&dassh.mox_full);
-    let c_unif = axial_dt_spread_curve(&dassh.mox_unif);
-    write_multi_line_chart_svg(
-        &out_dir.join("m8a_mixing_comparison.svg"),
-        "Cheng–Todreas Wire-Wrap Attenuation Across 271-Pin MOX Bundle",
-        "Axial Height z [cm]",
-        "Intra-Bundle Spread ΔT_{Na}(z) [K]",
-        &[
-            LineSeriesSpec {
-                label: "20% Tilt — Unmixed",
-                color: SERIES_COLORS[1],
-                points: &c_unmix,
-            },
-            LineSeriesSpec {
-                label: "20% Tilt — Mix + Cond",
-                color: SERIES_COLORS[2],
-                points: &c_mix,
-            },
-            LineSeriesSpec {
-                label: "20% Tilt — Mix + Cond + Swirl",
-                color: SERIES_COLORS[0],
-                points: &c_full,
-            },
-            LineSeriesSpec {
-                label: "Uniform Power — Full",
-                color: SERIES_COLORS[4],
-                points: &c_unif,
-            },
-        ],
-    )
-    .map_err(|e| format!("m8a mixing svg: {e}"))
+        || {
+            let c_unmix = axial_dt_spread_curve(&dassh.mox_unmix);
+            let c_mix = axial_dt_spread_curve(&dassh.mox_mix_only);
+            let c_full = axial_dt_spread_curve(&dassh.mox_full);
+            let c_unif = axial_dt_spread_curve(&dassh.mox_unif);
+            write_multi_line_chart_svg(
+                &out_dir.join("m8a_mixing_comparison.svg"),
+                "Cheng–Todreas Wire-Wrap Attenuation Across 271-Pin MOX Bundle",
+                "Axial Height z [cm]",
+                "Intra-Bundle Spread ΔT_{Na}(z) [K]",
+                &[
+                    LineSeriesSpec {
+                        label: "20% Tilt — Unmixed",
+                        color: SERIES_COLORS[1],
+                        points: &c_unmix,
+                    },
+                    LineSeriesSpec {
+                        label: "20% Tilt — Mix + Cond",
+                        color: SERIES_COLORS[2],
+                        points: &c_mix,
+                    },
+                    LineSeriesSpec {
+                        label: "20% Tilt — Mix + Cond + Swirl",
+                        color: SERIES_COLORS[0],
+                        points: &c_full,
+                    },
+                    LineSeriesSpec {
+                        label: "Uniform Power — Full",
+                        color: SERIES_COLORS[4],
+                        points: &c_unif,
+                    },
+                ],
+            )
+            .map_err(|e| CliError::Runtime(format!("m8a mixing svg: {e}")))
+        },
+    );
+    r_sub?;
+    r_mix
 }
 
-/// Creates `out_dir` and exports all `M8a` CSVs, SVGs, and `run_meta.csv` telemetry.
+/// Creates `out_dir` and exports all subchannel CSVs, SVGs, and `run_meta.csv` telemetry.
 #[allow(
     clippy::too_many_arguments,
     reason = "exports CSVs, SVGs, and run_meta telemetry at end of subchannel-bench"
@@ -617,8 +617,8 @@ fn export_m8a_artifacts(
     hot_sol: &SubchannelAssemblySolution,
     solve_dur: Duration,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir m8a: {e}"))?;
+) -> CliResult<()> {
+    fs::create_dir_all(out_dir)?;
     let t_out_sub = write_m8a_csvs(out_dir, summary, zoom_rows, hot_graph, hot_sol)?;
     write_m8a_svgs(out_dir, dassh, hot_row, hot_graph, &t_out_sub)?;
     backend.write_stage_run_meta(
@@ -630,7 +630,27 @@ fn export_m8a_artifacts(
     )
 }
 
-/// Packs nodal axial powers `[W]` into `[pin * nz + iz]` layout for assembly `sa`, weighted by
+/// Appends nodal axial powers `[W]` in `[pin * nz + iz]` layout for assembly `sa`, weighted by
+/// normalized `pin_factors`, directly into `out`.
+#[cfg(feature = "cuda")]
+fn append_zoom_pin_power_flat(
+    base: &SpxSubchannelBaseState,
+    sa: usize,
+    n_pins: usize,
+    pin_factors: &[f64],
+    out: &mut Vec<f64>,
+) {
+    let nz = base.dz_m.len();
+    let ff_mean = pin_factors.iter().sum::<f64>() / usize_to_f64(n_pins);
+    for &ff in pin_factors {
+        let w_pin = (ff / ff_mean) / usize_to_f64(n_pins);
+        for iz in 0..nz {
+            out.push(base.p_nodes_w[sa * nz + iz] * w_pin);
+        }
+    }
+}
+
+/// Builds nodal axial powers `[W]` into `[pin * nz + iz]` layout for assembly `sa`, weighted by
 /// normalized `pin_factors`.
 #[cfg(feature = "cuda")]
 fn build_zoom_pin_power_flat(
@@ -639,15 +659,8 @@ fn build_zoom_pin_power_flat(
     n_pins: usize,
     pin_factors: &[f64],
 ) -> Vec<f64> {
-    let nz = base.dz_m.len();
-    let ff_mean = pin_factors.iter().sum::<f64>() / usize_to_f64(n_pins);
-    let mut out = vec![0.0_f64; n_pins * nz];
-    for (pin, &ff) in pin_factors.iter().enumerate() {
-        let w_pin = (ff / ff_mean) / usize_to_f64(n_pins);
-        for iz in 0..nz {
-            out[pin * nz + iz] = base.p_nodes_w[sa * nz + iz] * w_pin;
-        }
-    }
+    let mut out = Vec::with_capacity(n_pins * base.dz_m.len());
+    append_zoom_pin_power_flat(base, sa, n_pins, pin_factors, &mut out);
     out
 }
 
@@ -662,7 +675,7 @@ fn extract_sa_solution_from_batch(
     t_in_k: f64,
     p_out_pa: f64,
     total_power_w: f64,
-) -> Result<SubchannelAssemblySolution, String> {
+) -> CliResult<SubchannelAssemblySolution> {
     let g = &spec.graph;
     let nz = spec.dz_m.len();
     let sub_len = g.n_sub * nz;
@@ -681,13 +694,17 @@ fn extract_sa_solution_from_batch(
     let p_pa = Pascal::new(p_out_pa);
     let h_in = eos
         .enthalpy_from_tp(tk, p_pa)
-        .map_err(|e| format!("{e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("{e:?}")))?
         .get();
-    let rho_in = eos.density(tk, p_pa).map_err(|e| format!("{e:?}"))?;
-    let mu_in = eos.viscosity(tk, p_pa).map_err(|e| format!("{e:?}"))?;
+    let rho_in = eos
+        .density(tk, p_pa)
+        .map_err(|e| CliError::Runtime(format!("{e:?}")))?;
+    let mu_in = eos
+        .viscosity(tk, p_pa)
+        .map_err(|e| CliError::Runtime(format!("{e:?}")))?;
     let (splits, mdot_sub) =
         compute_subchannel_flow_split(g, mdot_sa_kg_s, rho_in, mu_in)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("{e:?}")))?;
 
     let mut adv_w = 0.0_f64;
     let mut t_na_out_min = f64::INFINITY;
@@ -712,7 +729,7 @@ fn extract_sa_solution_from_batch(
     };
     let t_boil = eos
         .saturation_temp(p_pa)
-        .map_err(|e| format!("{e:?}"))?
+        .map_err(|e| CliError::Runtime(format!("{e:?}")))?
         .get();
     let mut t_fuel_peak_k = f64::NEG_INFINITY;
     let mut peak_pin_index = 0_usize;
@@ -774,7 +791,7 @@ fn solve_zoom_gpu(
     zoom_specs: &[SubchannelAssemblySpec],
     zoom_factors: &[Vec<f64>],
     sub_cfg: &SubchannelConfig,
-) -> Result<Vec<(usize, SubchannelAssemblySolution)>, String> {
+) -> CliResult<Vec<(usize, SubchannelAssemblySolution)>> {
     let nz = base.dz_m.len();
     let n_pins = zoom_specs[0].graph.n_pins;
     let mut slots: Vec<Option<SubchannelAssemblySolution>> =
@@ -797,12 +814,13 @@ fn solve_zoom_gpu(
         let mut tin = Vec::with_capacity(positions.len());
         for &pos in &positions {
             let sa = zoom_indices[pos];
-            pwr_flat.extend_from_slice(&build_zoom_pin_power_flat(
+            append_zoom_pin_power_flat(
                 base,
                 sa,
                 n_pins,
                 &zoom_factors[pos],
-            ));
+                &mut pwr_flat,
+            );
             mdot.push(base.th.mdot_ch[sa].get());
             tin.push(base.bc.t_in[sa].get());
         }
@@ -812,7 +830,7 @@ fn solve_zoom_gpu(
             eng.solve_homogeneous_batch_steady(
                 spec, &pwr_flat, &mdot, &tin, p_out_pa, sub_cfg,
             )
-            .map_err(|e| format!("m8a gpu batch: {e:?}"))?
+            .map_err(|e| CliError::Runtime(format!("m8a gpu batch: {e:?}")))?
         };
         ctx.record_bytes(out.bytes_moved);
         for (bi, &pos) in positions.iter().enumerate() {
@@ -826,7 +844,8 @@ fn solve_zoom_gpu(
     }
     let mut sols = Vec::with_capacity(zoom_indices.len());
     for (pos, maybe_sol) in slots.into_iter().enumerate() {
-        let sol = maybe_sol.ok_or_else(|| "missing m8a gpu batch slot".to_owned())?;
+        let sol = maybe_sol
+            .ok_or_else(|| CliError::Runtime("missing m8a gpu batch slot".to_owned()))?;
         sols.push((zoom_indices[pos], sol));
     }
     let hot_cpu = solve_subchannel_assembly_steady(
@@ -837,31 +856,31 @@ fn solve_zoom_gpu(
         base.bc.p_out.get(),
         sub_cfg,
     )
-    .map_err(|e| format!("m8a cpu parity check: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("m8a cpu parity check: {e:?}")))?;
     let dt_k = (sols[0].1.t_na_out_max_k - hot_cpu.t_na_out_max_k).abs();
     if dt_k > 1.0e-7 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "m8a GPU/CPU parity |Delta T_na| = {dt_k:.3e} K > 1e-7"
-        ));
+        )));
     }
     Ok(sols)
 }
 
-/// Runs Milestone 8a standalone mixing checks and Tier 2a hot-assembly zoom with explicit
+/// Runs standalone mixing checks and Tier 2a hot-assembly zoom with explicit
 /// [`SimPrecision`] and [`ComputeBackend`].
 ///
 /// # Errors
-/// Returns `Err(String)` if `m8a_nhot` is out of `1..=358`, physics validation fails, or I/O fails.
+/// Returns [`CliError`] if `m8a_nhot` is out of `1..=358`, physics validation fails, or I/O fails.
 pub(crate) fn run_subchannel_bench_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<SubchannelBenchSummary, String> {
+) -> CliResult<SubchannelBenchSummary> {
     let n_hot = prec.m8a_nhot;
     if !(1..=358).contains(&n_hot) {
-        return Err(format!(
+        return Err(CliError::Usage(format!(
             "subchannel-bench n_hot={n_hot} must be within 1..=358"
-        ));
+        )));
     }
     let t_start = Instant::now();
     backend.begin_stage();
@@ -884,6 +903,7 @@ pub(crate) fn run_subchannel_bench_with_config(
     let (zoom_specs, zoom_factors) =
         build_zoom_specs_and_factors(&base, &zoom_indices, pin_shells)?;
     let sub_cfg = SubchannelConfig::default();
+    let hot_graph = zoom_specs[0].graph.clone();
 
     let zoom_sols = {
         #[cfg(feature = "cuda")]
@@ -901,14 +921,16 @@ pub(crate) fn run_subchannel_bench_with_config(
                 let zoom_model = SubchannelThModel::try_new(
                     base.th_model.clone(),
                     zoom_indices,
-                    zoom_specs.clone(),
+                    zoom_specs,
                     zoom_factors,
                     sub_cfg,
                 )
-                .map_err(|e| format!("m8a SubchannelThModel: {e:?}"))?;
+                .map_err(|e| {
+                    CliError::Runtime(format!("m8a SubchannelThModel: {e:?}"))
+                })?;
                 zoom_model
                     .solve_zoom_detailed(&base.th, &base.p_nodes_w, &base.bc)
-                    .map_err(|e| format!("m8a zoom detailed: {e:?}"))?
+                    .map_err(|e| CliError::Runtime(format!("m8a zoom detailed: {e:?}")))?
             }
         }
         #[cfg(not(feature = "cuda"))]
@@ -916,26 +938,19 @@ pub(crate) fn run_subchannel_bench_with_config(
             let zoom_model = SubchannelThModel::try_new(
                 base.th_model.clone(),
                 zoom_indices,
-                zoom_specs.clone(),
+                zoom_specs,
                 zoom_factors,
                 sub_cfg,
             )
-            .map_err(|e| format!("m8a SubchannelThModel: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("m8a SubchannelThModel: {e:?}")))?;
             zoom_model
                 .solve_zoom_detailed(&base.th, &base.p_nodes_w, &base.bc)
-                .map_err(|e| format!("m8a zoom detailed: {e:?}"))?
+                .map_err(|e| CliError::Runtime(format!("m8a zoom detailed: {e:?}")))?
         }
     };
 
     finish_m8a_summary_and_export(
-        out_dir,
-        n_hot,
-        &dassh,
-        &base,
-        &zoom_sols,
-        &zoom_specs[0].graph,
-        t_start,
-        backend,
+        out_dir, n_hot, &dassh, &base, &zoom_sols, &hot_graph, t_start, backend,
     )
 }
 
@@ -943,7 +958,7 @@ pub(crate) fn run_subchannel_bench_with_config(
 /// artifacts for the actual Tier 2a thermal-limiting assembly.
 #[allow(
     clippy::too_many_arguments,
-    reason = "computes final M8a summary gates and writes CSV/SVG/run_meta artifacts"
+    reason = "computes final Tier 2a subchannel summary gates and writes CSV/SVG/run_meta artifacts"
 )]
 fn finish_m8a_summary_and_export(
     out_dir: &Path,
@@ -954,7 +969,7 @@ fn finish_m8a_summary_and_export(
     hot_graph: &SubchannelGraph,
     t_start: Instant,
     backend: &mut ComputeBackend,
-) -> Result<SubchannelBenchSummary, String> {
+) -> CliResult<SubchannelBenchSummary> {
     let zoom_rows = collect_zoom_rows(base, zoom_sols);
     let max_zoom_err = zoom_rows
         .iter()
@@ -962,9 +977,9 @@ fn finish_m8a_summary_and_export(
         .fold(0.0_f64, f64::max);
     let max_energy_balance_rel_err = dassh.max_err.max(max_zoom_err);
     if max_energy_balance_rel_err >= 1.0e-12 {
-        return Err(format!(
+        return Err(CliError::GateFailed(format!(
             "m8a zoom enthalpy balance error {max_energy_balance_rel_err:.3e} >= 1e-12"
-        ));
+        )));
     }
 
     let summary = SubchannelBenchSummary {
@@ -1035,16 +1050,16 @@ fn finish_m8a_summary_and_export(
     Ok(summary)
 }
 
-/// Runs Milestone 8a standalone 546-/186-subchannel `DASSH` mixing checks and full 919-SA
-/// Superphénix Tier 2a hot-assembly zoom (`n_hot` in `1..=358`), exporting CSV & SVG artifacts.
+/// Runs standalone 546-/186-subchannel `DASSH` mixing checks and full 919-SA Superphénix
+/// Tier 2a hot-assembly zoom (`n_hot` in `1..=358`), exporting CSV & SVG artifacts.
 ///
 /// # Errors
-/// Returns `Err(String)` if `n_hot` is out of `1..=358`, physics validation fails, or I/O fails.
+/// Returns [`CliError`] if `n_hot` is out of `1..=358`, physics validation fails, or I/O fails.
 pub fn run_subchannel_bench(
     out_dir: &Path,
     n_hot: usize,
     fast: bool,
-) -> Result<SubchannelBenchSummary, String> {
+) -> CliResult<SubchannelBenchSummary> {
     let mut prec = if fast {
         SimPrecision::fast()
     } else {
@@ -1056,52 +1071,42 @@ pub fn run_subchannel_bench(
 
 /// CLI entry point for `atome-cli subchannel-bench`.
 pub(crate) fn dispatch_subchannel_bench(args: &[String]) -> ExitCode {
-    let Some(dir) = args.get(2) else {
-        eprintln!(
-            "usage: atome-cli subchannel-bench <out_dir> [--precision fast|standard|fine|ultra|extreme] [--nhot <1..=358>] [--nz <N>] [--pin-shells NF,NC] [--fast]"
+    let res = (|| -> CliResult<()> {
+        let Some(dir) = args.get(2) else {
+            return Err(CliError::Usage(
+                "usage: atome-cli subchannel-bench <out_dir> [--precision fast|standard|fine|ultra|extreme] [--nhot <1..=358>] [--nz <N>] [--pin-shells NF,NC] [--fast]".to_owned(),
+            ));
+        };
+        let mut prec = SimPrecision::standard();
+        let mut i = 3_usize;
+        while i < args.len() {
+            if !parse_precision_flag(args, &mut i, &mut prec)? {
+                return Err(CliError::Usage(format!(
+                    "subchannel-bench: unknown flag '{}'",
+                    args[i]
+                )));
+            }
+        }
+        let s = run_subchannel_bench_with_config(
+            Path::new(dir),
+            &prec,
+            &mut ComputeBackend::Cpu,
+        )?;
+        println!(
+            "subchannel-bench ok: dt_out(unmix={:.2}K mix={:.2}K full={:.2}K) zoom={}x546={}sc explicit_pins={} t_fuel_tier2a={:.1}K bal={:.2e} ({:.2}s)",
+            s.mox_dt_out_unmixed_k,
+            s.mox_dt_out_mix_only_k,
+            s.mox_dt_out_full_k,
+            s.n_hot_zoomed,
+            s.total_explicit_subchannels,
+            s.total_explicit_pins,
+            s.tier2a_zoom_t_fuel_max_k,
+            s.max_energy_balance_rel_err,
+            s.wall_time_s
         );
-        return ExitCode::from(2);
-    };
-    let mut prec = SimPrecision::standard();
-    let mut i = 3_usize;
-    while i < args.len() {
-        match parse_precision_flag(args, &mut i, &mut prec) {
-            Ok(true) => {}
-            Ok(false) => {
-                eprintln!("subchannel-bench: unknown flag '{}'", args[i]);
-                return ExitCode::from(2);
-            }
-            Err(msg) => {
-                eprintln!("subchannel-bench option error: {msg}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    match run_subchannel_bench_with_config(
-        Path::new(dir),
-        &prec,
-        &mut ComputeBackend::Cpu,
-    ) {
-        Ok(s) => {
-            println!(
-                "subchannel-bench ok: dt_out(unmix={:.2}K mix={:.2}K full={:.2}K) zoom={}x546={}sc explicit_pins={} t_fuel_tier2a={:.1}K bal={:.2e} ({:.2}s)",
-                s.mox_dt_out_unmixed_k,
-                s.mox_dt_out_mix_only_k,
-                s.mox_dt_out_full_k,
-                s.n_hot_zoomed,
-                s.total_explicit_subchannels,
-                s.total_explicit_pins,
-                s.tier2a_zoom_t_fuel_max_k,
-                s.max_energy_balance_rel_err,
-                s.wall_time_s
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("subchannel-bench error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("subchannel-bench", res)
 }
 
 // ------------------------------------------------------------------------------------ //

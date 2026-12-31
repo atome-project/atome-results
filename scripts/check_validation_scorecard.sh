@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Automated M10/M15 multi-repo SQA & benchmark gate scorecard.
+# Automated multi-repo SQA & benchmark gate scorecard.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +39,7 @@ row() {
     FAIL) FAIL_CNT=$((FAIL_CNT + 1)) ;;
     G4-RERUN) G4_RERUN_CNT=$((G4_RERUN_CNT + 1)) ;;
     EXTERNAL) EXT_CNT=$((EXT_CNT + 1)) ;;
-    DEFERRED-M15) DEFER_CNT=$((DEFER_CNT + 1)) ;;
+    DEFERRED) DEFER_CNT=$((DEFER_CNT + 1)) ;;
   esac
 }
 
@@ -52,25 +52,25 @@ core_proofs="$(find "${ATOME_CORE_DIR}/why3find.proofs" -maxdepth 1 -name '*.jso
 nuc_proofs="$(find "${ATOME_NUCLEAR_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 proof_cnt="$((core_proofs + nuc_proofs))"
 if [ "$proof_cnt" -ge 344 ]; then
-  row PASS "Creusot proofs (C1-C47)" "${proof_cnt} proof files (${core_proofs} core + ${nuc_proofs} nuclear)"
+  row PASS "Creusot proofs" "${proof_cnt} proof files (${core_proofs} core + ${nuc_proofs} nuclear)"
 else
-  row FAIL "Creusot proofs (C1-C47)" "${proof_cnt} proof files (< 344)"
+  row FAIL "Creusot proofs" "${proof_cnt} proof files (< 344)"
 fi
 
 # 2. Kani harnesses (atome-core + atome-nuclear)
-core_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_CORE_DIR}/crates/atome-kernel/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
-nuc_kani="$((grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+core_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_CORE_DIR}/crates/atome-kernel/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+nuc_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_NUCLEAR_DIR}/crates/atome-nuclear-kernel/src" "${ATOME_NUCLEAR_DIR}/crates/atome-data/src" "${ATOME_NUCLEAR_DIR}/crates/atome-continuous-mc/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
 kani_cnt="$((core_kani + nuc_kani))"
-if [ "$kani_cnt" -ge 39 ]; then
+if [ "$kani_cnt" -ge 52 ]; then
   row PASS "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (${core_kani} core + ${nuc_kani} nuclear)"
 else
-  row FAIL "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (< 39)"
+  row FAIL "Kani symbolic f64 harnesses" "${kani_cnt} harnesses (< 52)"
 fi
 
 # 3. CheckedLaunch 100% routing (atome-nuclear/crates/atome-cuda)
-cl_cnt="$((grep -rn 'CheckedLaunch::new' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
-sig_cnt="$((grep -rn 'KernelSig {' "${ATOME_CUDA_DIR}/src/launch.rs" 2>/dev/null || true) | wc -l | tr -d ' ')"
-raw_cnt="$((grep -rn 'launch_builder' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | { grep -v 'launch.rs:' || true; } | wc -l | tr -d ' ')"
+cl_cnt="$( (grep -rn 'CheckedLaunch::new' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | wc -l | tr -d ' ')"
+sig_cnt="$( (grep -rn 'KernelSig {' "${ATOME_CUDA_DIR}/src/launch.rs" 2>/dev/null || true) | wc -l | tr -d ' ')"
+raw_cnt="$( (grep -rn 'launch_builder' "${ATOME_CUDA_DIR}/src" 2>/dev/null || true) | { grep -v 'launch.rs:' || true; } | wc -l | tr -d ' ')"
 if [ "$cl_cnt" -ge 104 ] && [ "$sig_cnt" -ge 70 ] && [ "$raw_cnt" -eq 0 ]; then
   row PASS "CUDA CheckedLaunch routing" "${cl_cnt}/${cl_cnt} sites, ${sig_cnt} KernelSig, ${raw_cnt} raw"
 else
@@ -164,13 +164,109 @@ else
   row FAIL "G4 ncu + f32/f64 ablation CSVs" "One or both CSVs missing"
 fi
 
+# 5a. Locked Apple M2 CPU Pass 3 PMU regression thresholds
+cpu_pmu_csv="${REPO_ROOT}/benchmarks/results_cpu/apple_m2/pmu/cpu_pmu_counters.csv"
+if cpu_pmu_res="$(python3 "${SCRIPT_DIR}/check_cpu_pmu_thresholds.py" --csv "${cpu_pmu_csv}" 2>&1)"; then
+  row PASS "CPU PMU Pass 3 thresholds" "$(echo "$cpu_pmu_res" | tail -n 1)"
+else
+  row FAIL "CPU PMU Pass 3 thresholds" "$(echo "$cpu_pmu_res" | tail -n 1)"
+fi
+
+# 5b. Astrophysics (atome-astro + studies/astro/)
+astro_proofs="$(find "${ATOME_ASTRO_DIR}/why3find.proofs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
+astro_kani="$( (grep -rn '#\[kani::proof\]' "${ATOME_ASTRO_DIR}/crates" 2>/dev/null || true) | wc -l | tr -d ' ')"
+astro_rocq="$(find "${ATOME_ASTRO_DIR}/rocq" -maxdepth 2 -name '*.v' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$astro_proofs" -ge 22 ] && [ "$astro_kani" -ge 26 ] && [ "$astro_rocq" -ge 8 ]; then
+  row PASS "atome-astro proofs (L1/L2/L3)" "${astro_rocq} Rocq, ${astro_proofs} Creusot, ${astro_kani} Kani"
+else
+  row FAIL "atome-astro proofs (L1/L2/L3)" "${astro_rocq} Rocq, ${astro_proofs} Creusot, ${astro_kani} Kani"
+fi
+if astro_ax="$("${ATOME_ASTRO_DIR}/scripts/check_rocq_axioms.sh" --strict 2>&1)"; then
+  row PASS "atome-astro Rocq strict axioms" "$(echo "$astro_ax" | tail -n 1)"
+else
+  row FAIL "atome-astro Rocq strict axioms" "$(echo "$astro_ax" | tail -n 1)"
+fi
+if astro_rstyle="$("${ATOME_ASTRO_DIR}/scripts/check_rust_style.sh" 2>&1)"; then
+  row PASS "atome-astro Rust 90-col style" "$(echo "$astro_rstyle" | tail -n 1)"
+else
+  row FAIL "atome-astro Rust 90-col style" "$(echo "$astro_rstyle" | tail -n 1)"
+fi
+if astro_cstyle="$("${ATOME_ASTRO_DIR}/scripts/check_cuda_style.sh" 2>&1)"; then
+  row PASS "atome-astro CUDA C++20 style" "$(echo "$astro_cstyle" | tail -n 1)"
+else
+  row FAIL "atome-astro CUDA C++20 style" "$(echo "$astro_cstyle" | tail -n 1)"
+fi
+if astro_sc="$("${ATOME_ASTRO_DIR}/scripts/check_status_claims.sh" 2>&1)"; then
+  row PASS "atome-astro status claims" "$(echo "$astro_sc" | tail -n 1)"
+else
+  row FAIL "atome-astro status claims" "$(echo "$astro_sc" | tail -n 1)"
+fi
+
+for pair in \
+  "schwarzschild:studies/astro/black_hole/schwarzschild/results/planck_render:oracle_schwarzschild_shadow.csv" \
+  "kerr:studies/astro/black_hole/kerr/results/kerr_a998_planck:oracle_bardeen_shadow.csv" \
+  "galaxy:studies/astro/galaxy/results/nbody_renders:oracle_gravity_cdf.csv" \
+  "stars:studies/astro/stars/results/track_e_verify:oracle_tov_eos.csv"; do
+  name="${pair%%:*}"
+  rest="${pair#*:}"
+  sdir="${rest%%:*}"
+  req="${rest#*:}"
+  if [ -f "${sdir}/${req}" ] && [ -f "${sdir}/SHA256SUMS" ]; then
+    row PASS "Astro study ${name} oracles" "${sdir}/${req} + SHA256SUMS present"
+  else
+    row FAIL "Astro study ${name} oracles" "Missing ${sdir}/${req} or SHA256SUMS"
+  fi
+done
+
+astro_gpu_cert="$(find benchmarks/results_gpu -path '*/astro/cert_summary.csv' 2>/dev/null | head -n 1 || true)"
+if [ -n "$astro_gpu_cert" ] && [ -f "$astro_gpu_cert" ]; then
+  if ! grep -q ',FAIL,' "$astro_gpu_cert"; then
+    row PASS "Astro live-GPU silicon cert" "Verified (${astro_gpu_cert})"
+  else
+    row FAIL "Astro live-GPU silicon cert" "FAIL row in ${astro_gpu_cert}"
+  fi
+else
+  row EXTERNAL "Astro live-GPU silicon cert" "Ready via atome-astro/scripts/gpu_silicon_cert.sh on Colab A100/L4/G4"
+fi
+
+# 5c. Continuous-energy MC study & completed VPS OpenMC 0.15.3 baseline
+mc_oracle_dir="studies/nuclear/mc/results/mc_verify"
+if [ -f "${mc_oracle_dir}/oracle_mc_cpu_parity.csv" ] && [ -f "${mc_oracle_dir}/SHA256SUMS" ]; then
+  row PASS "Continuous-MC study & CPU 0-ULP" "${mc_oracle_dir}/oracle_mc_cpu_parity.csv + SHA256SUMS"
+else
+  row FAIL "Continuous-MC study & CPU 0-ULP" "Missing ${mc_oracle_dir}/oracle_mc_cpu_parity.csv or SHA256SUMS"
+fi
+
+mc_gpu_cert="$(find benchmarks/results_gpu -path '*/mc/cert_summary.csv' 2>/dev/null | head -n 1 || true)"
+if [ -n "$mc_gpu_cert" ] && [ -f "$mc_gpu_cert" ]; then
+  if ! grep -q ',FAIL,' "$mc_gpu_cert"; then
+    row PASS "Continuous-MC live-GPU cert" "Verified (${mc_gpu_cert})"
+  else
+    row FAIL "Continuous-MC live-GPU cert" "FAIL row in ${mc_gpu_cert}"
+  fi
+else
+  row EXTERNAL "Continuous-MC live-GPU cert" "Ready via atome-nuclear/scripts/mc_gpu_cert.sh on Colab A100/L4/G4"
+fi
+
 # 6. External in-flight & post-split items
-row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "Running externally (scripts/vps_openmc_run.sh)"
+vps_csv="benchmarks/results_vps_openmc_spx/summary.csv"
+if [ -f "$vps_csv" ]; then
+  vps_res="$(awk -F, 'NR>1 && NF>=13 {tot++; if ($13=="done") ok++; hist+=$5} END {printf "%d/%d|%.2fB", ok+0, tot+0, hist/1e9}' "$vps_csv")"
+  vps_done="${vps_res%%|*}"
+  vps_hist="${vps_res#*|}"
+  if [ "$vps_done" = "9/9" ]; then
+    row PASS "VPS 9-state OpenMC 0.15.3 CE" "${vps_done} states done (${vps_hist} active histories)"
+  else
+    row EXTERNAL "VPS 9-state OpenMC 0.15.3 CE" "${vps_done} states done (${vps_csv})"
+  fi
+else
+  row FAIL "VPS 9-state OpenMC 0.15.3 CE" "Missing ${vps_csv}"
+fi
 row EXTERNAL "Hopper H100 sm_90 (80 GB) run" "Pending Colab H100 slot availability"
-row DEFERRED-M15 "ndgen 150-300 burnup + schema-v21" "Post-split atome-ndgen roadmap (M25)"
+row DEFERRED "ndgen 150-300 burnup + schema-v21" "Post-split atome-ndgen multi-cycle burnup roadmap"
 
 echo "--------------------------------------------------------------------------------"
-printf "SUMMARY: PASS=%d  FAIL=%d  G4-RERUN=%d  EXTERNAL=%d  DEFERRED-M15=%d\n" \
+printf "SUMMARY: PASS=%d  FAIL=%d  G4-RERUN=%d  EXTERNAL=%d  DEFERRED=%d\n" \
   "$PASS_CNT" "$FAIL_CNT" "$G4_RERUN_CNT" "$EXT_CNT" "$DEFER_CNT"
 echo "================================================================================"
 

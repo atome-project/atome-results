@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+[package]
+name = "galaxy-nbody-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Multi-population N-body galaxy dynamics study model consuming atome-astro"
+
+
+# - dependencies section                                                               - #
+# runtime
+[dependencies]
+atome-astro = "0.2.0"
+atome-study-cli = { version = "0.2.0", path = "../../../../runners/study-cli" }
+serde = { version = "1", features = ["derive"] }
+
+
+# - lints section                                                                      - #
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+mode,n_slices,eff_bits,q_guard_bits,rel_l2_err,max_abs_i64_acc,wraparound_free
+cpu_ozaki_s1,1,7,9,3.018e-2,15312,true
+cpu_ozaki_s2,2,14,16,1.609e-4,71780,true
+cpu_ozaki_s3,3,21,23,1.733e-6,71780,true
+cpu_ozaki_s4,4,28,30,1.444e-8,74714,true
+cpu_ozaki_s5,5,35,37,9.462e-11,82501,true
+cpu_ozaki_s6,6,42,44,9.193e-13,91939,true
+cpu_ozaki_s7,7,49,51,8.016e-15,91939,true
+cpu_ozaki_s8,8,56,58,4.432e-16,101492,true

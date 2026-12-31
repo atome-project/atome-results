@@ -9,10 +9,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use atome_data::{
-    CoreBoundaryInputs, CsrMatrixF64, DecayBranching, DecayHeatMetadata, EigenTol,
-    EscapeXsMetadata, FissionYields, FluxVec, Kelvin, KgPerS, MacroXsField, Manifest,
-    NuclearDataBundle, NuclideData, Pascal, TransmutationBranching,
-    encode_strictly_ascending_f64_keys,
+    CoreBoundaryInputs, DecayHeatMetadata, EigenTol, EscapeXsMetadata, FluxVec, Kelvin,
+    KgPerS, MacroXsField, Manifest, NuclearDataBundle, NuclideData, Pascal,
 };
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::{BoundaryCond, GeometryEngine, RzMesh};
@@ -37,11 +35,16 @@ use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 use atome_viz::vtk::{CellFieldView, PvdSeriesWriter};
 use rayon::prelude::*;
 
-use super::{DemoScale, uniform_edges, write_vtk_mesh};
+use super::{
+    Demo2gNuclideSpec, DemoScale, demo_2g_rx_names, demo_temp_s0_axes,
+    empty_transmutation_branching, make_demo_2g_f_factors, make_demo_2g_nuclide,
+    uniform_edges, write_vtk_mesh,
+};
 use crate::backend::ComputeBackend;
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
-// - structures section                                                               - //
+// - nuclide spec structures section                                                  - //
 #[derive(Clone, Copy)]
 struct DemoThNucSpec {
     zai: u32,
@@ -55,137 +58,35 @@ struct DemoThNucSpec {
     capt_grid: [f64; 4],
 }
 
-// - functions section                                                                - //
-fn demo_th_rx_names() -> (Vec<String>, Vec<String>) {
-    let rx_names = vec![
-        "total".to_string(),
-        "absorption".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "n2n".to_string(),
-        "np".to_string(),
-        "nalpha".to_string(),
-        "nu_fission".to_string(),
-        "dest".to_string(),
-    ];
-    let rx_ss_names = vec![
-        "total".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "elastic".to_string(),
-        "p1_transport".to_string(),
-    ];
-    (rx_names, rx_ss_names)
-}
-
-fn make_demo_th_flat_f(n_rx_ss: usize, capt_grid: [f64; 4]) -> Vec<f64> {
-    let g = 2_usize;
-    let mut out = Vec::with_capacity(n_rx_ss * 2 * 2 * g);
-    for rx in 0..n_rx_ss {
-        for t in 0..2 {
-            for s in 0..2 {
-                for grp in 0..g {
-                    let val = if rx == 1 && grp == 1 {
-                        capt_grid[t * 2 + s]
-                    } else {
-                        1.0
-                    };
-                    out.push(val);
-                }
-            }
-        }
-    }
-    out
-}
-
-fn make_demo_th_nuclide(n_rx: usize, n_rx_ss: usize, spec: DemoThNucSpec) -> NuclideData {
-    let g = 2_usize;
-    let sig_a = [spec.sig_c[0] + spec.sig_f[0], spec.sig_c[1] + spec.sig_f[1]];
-    let s0_diag = [spec.s0_col0[0], spec.s0_col1[1]];
-    let sig_t = [
-        sig_a[0] + spec.s0_col0[0] + spec.s0_col0[1],
-        sig_a[1] + s0_diag[1],
-    ];
-    let mut sigma_inf = vec![0.0_f64; n_rx * g];
-    for grp in 0..g {
-        sigma_inf[grp] = sig_t[grp];
-        sigma_inf[g + grp] = sig_a[grp];
-        sigma_inf[2 * g + grp] = spec.sig_c[grp];
-        sigma_inf[3 * g + grp] = spec.sig_f[grp];
-        sigma_inf[7 * g + grp] = spec.nu[grp] * spec.sig_f[grp];
-        sigma_inf[8 * g + grp] = sig_a[grp];
-    }
-    let s0 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 3],
-        indices: vec![0, 0, 1],
-        values: vec![s0_diag[0], spec.s0_col0[1], spec.s0_col1[1]],
-    };
-    let s1 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 2],
-        indices: vec![0, 1],
-        values: vec![0.15 * s0_diag[0], 0.10 * spec.s0_col1[1]],
-    };
-    NuclideData {
+// - bundle builders section                                                          - //
+fn make_demo_th_nuclide(n_rx_ss: usize, spec: DemoThNucSpec) -> NuclideData {
+    make_demo_2g_nuclide(Demo2gNuclideSpec {
         zai: spec.zai,
         atomic_mass_amu: spec.mass,
-        decay_lambda_s_inv: 0.0,
-        lambda_sf_s_inv: 0.0,
-        kappa_prompt_j: spec.kappa_f,
-        kappa_decay_j: 0.0,
-        kappa_capture_j: 0.0,
-        sigma_inf,
-        f_factors: make_demo_th_flat_f(n_rx_ss, spec.capt_grid).into(),
-        scatter_l: vec![s0, s1],
-        chi_prompt: vec![0.75, 0.25],
+        sig_c: spec.sig_c,
+        sig_f: spec.sig_f,
+        nu: spec.nu,
+        s0_col0: spec.s0_col0,
+        s0_col1: spec.s0_col1,
+        s1_diag_fracs: [0.15, 0.10],
+        kappas_j: [spec.kappa_f, 0.0, 0.0],
+        f_factors: make_demo_2g_f_factors(n_rx_ss, spec.capt_grid, true),
+        chi_prompt: [0.75, 0.25],
         chi_delayed: vec![0.65, 0.35],
-        nu_prompt: vec![0.9965 * spec.nu[0], 0.9965 * spec.nu[1]],
+        nu_prompt: [0.9965 * spec.nu[0], 0.9965 * spec.nu[1]],
         nu_delayed: vec![0.0035 * spec.nu[0], 0.0035 * spec.nu[1]],
-        decay_branching: DecayBranching {
-            mode_id: vec![],
-            target_zais: vec![],
-            branching_ratios: vec![],
-        },
-        transmutation_branching: TransmutationBranching {
-            rx_id: vec![],
-            target_zais: vec![],
-            isomeric_ratios: vec![],
-        },
-        fission_yields: FissionYields {
-            incident_energies_ev: vec![],
-            product_zais: vec![],
-            indep_yields: vec![],
-            cum_yields: vec![],
-            sf_product_zais: vec![],
-            sf_yields: vec![],
-        },
-    }
+        transmutation_branching: empty_transmutation_branching(),
+    })
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "synthetic TH demo bundle builder slightly exceeds 120 lines after 80-col wrapping"
-)]
-/// Builds the synthetic 2-group `M3` thermal-hydraulics `NuclearDataBundle` and ordered `ZAI` list.
-pub(crate) fn demo_th_bundle() -> Result<(NuclearDataBundle, Vec<u32>), String> {
-    let temps = vec![600.0_f64, 1500.0];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| format!("th bundle sqrt_t: {e:?}"))?;
-    let s0_grid = vec![10.0_f64, 1000.0];
-    let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| format!("th bundle ln_s0: {e:?}"))?;
-
-    let (rx_names, rx_ss_names) = demo_th_rx_names();
-    let n_rx = rx_names.len();
+/// Builds the synthetic 2-group thermal-hydraulics `NuclearDataBundle` and ordered `ZAI` list.
+pub(crate) fn demo_th_bundle() -> CliResult<(NuclearDataBundle, Vec<u32>)> {
+    let (temps, sqrt_t, sqrt_t_keys, s0_grid, ln_s0, ln_s0_keys) =
+        demo_temp_s0_axes([600.0, 1500.0], [10.0, 1000.0], "th bundle")?;
+    let (rx_names, rx_ss_names) = demo_2g_rx_names();
     let n_rx_ss = rx_ss_names.len();
     let make_nuc = |zai, mass, sig_c, sig_f, nu, s0_col0, s0_col1, kappa_f, capt_grid| {
         make_demo_th_nuclide(
-            n_rx,
             n_rx_ss,
             DemoThNucSpec {
                 zai,
@@ -290,7 +191,7 @@ pub(crate) fn demo_th_bundle() -> Result<(NuclearDataBundle, Vec<u32>), String> 
         None,
         vec![u238, pu239, na23, fe56],
     )
-    .map_err(|e| format!("demo_th_bundle: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("demo_th_bundle: {e:?}")))?;
     Ok((bundle, zais))
 }
 
@@ -301,7 +202,7 @@ pub(crate) fn pack_th_cell_macro_xs(
     zais: &[u32],
     cell_dens: &[Vec<f64>],
     cell_temps: &[Vec<f64>],
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let nc = mesh.num_cells();
     let cell_xs = (0..nc)
         .into_par_iter()
@@ -309,15 +210,20 @@ pub(crate) fn pack_th_cell_macro_xs(
             let reg = mesh.cell_regions()[c];
             provider
                 .evaluate_cell_macro_xs(reg, zais, &cell_dens[c], &cell_temps[c], None)
-                .map_err(|e| format!("evaluate_cell_macro_xs cell {c}: {e:?}"))
+                .map_err(|e| {
+                    CliError::Runtime(format!("evaluate_cell_macro_xs cell {c}: {e:?}"))
+                })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<CliResult<Vec<_>>>()?;
 
     let cell_to_state: Vec<u32> = (0..nc)
-        .map(|c| u32::try_from(c).map_err(|_| format!("cell index overflow: {c}")))
-        .collect::<Result<_, _>>()?;
+        .map(|c| {
+            u32::try_from(c)
+                .map_err(|_| CliError::Runtime(format!("cell index overflow: {c}")))
+        })
+        .collect::<CliResult<_>>()?;
     MacroXsField::from_one_cell_fields(cell_to_state, &cell_xs)
-        .map_err(|e| format!("assemble th macro xs: {e}"))
+        .map_err(|e| CliError::Runtime(format!("assemble th macro xs: {e}")))
 }
 
 // - types section                                                                    - //
@@ -326,7 +232,7 @@ type CellStateVecs = (Vec<Vec<f64>>, Vec<Vec<f64>>);
 /// Iteration snapshot `(k_eff, t_fuel_max_k, t_clad_max_k, t_na_out_k, rel_err)`.
 type IterSnap = (f64, f64, f64, f64, f64);
 
-// - structures section                                                               - //
+// - coupler context structures section                                               - //
 /// Shared mesh, EOS, XS, `TH`, mapper, expansion, and solver context for Anderson-Picard `TH` coupling.
 struct ThCouplerCtx<'a, 'b> {
     base_mesh: &'a RzMesh,
@@ -384,7 +290,7 @@ pub(crate) struct ThScaleSpec {
     pub(crate) show_cell_edges: bool,
 }
 
-// - functions section                                                                - //
+// - coupling solver helpers section                                                  - //
 /// Extracts `ThScaleSpec` directly from a `SimPrecision` tier configuration.
 fn th_scale_spec_from_prec(prec: &SimPrecision) -> ThScaleSpec {
     ThScaleSpec {
@@ -412,6 +318,7 @@ pub(crate) fn th_demo_scale_spec(scale: DemoScale) -> ThScaleSpec {
 /// 3-zone graded radial blanket inlet orifice loss coefficients (`K_orif`)
 /// matching Superphenix's inner-to-outer blanket flow grading
 /// (`9.2 -> 7.1 -> 2.9 kg/s/SA`, Garcia-Cervantes Table 8.1), smoothly generalized for `n_rb >= 3`.
+#[inline]
 pub(crate) fn rb_orifice_loss_k(rb_idx: usize, n_rb: usize) -> f64 {
     if n_rb <= 2 {
         if rb_idx == 0 { 280.0 } else { 1400.0 }
@@ -429,7 +336,7 @@ pub(crate) fn build_th_demo_channels_with_spec(
     ring_regs: &[usize],
     dz_m: &[f64],
     spec: ThScaleSpec,
-) -> Result<(Vec<ChannelSpec>, Vec<&'static str>), String> {
+) -> CliResult<(Vec<ChannelSpec>, Vec<&'static str>)> {
     let n_r = r_edges.len() - 1;
     let fissile = BundleGeometry::hex_271_pin_fissile();
     let blanket = BundleGeometry::hex_91_pin_blanket();
@@ -470,7 +377,7 @@ pub(crate) fn build_th_demo_channels_with_spec(
                     n_eq_sa,
                     1.0,
                 )
-                .map_err(|e| format!("ChannelSpec {ir}: {e:?}"))?,
+                .map_err(|e| CliError::Runtime(format!("ChannelSpec {ir}: {e:?}")))?,
             );
         } else {
             let rb_idx = ir.saturating_sub(spec.n_ic + spec.n_oc);
@@ -491,7 +398,9 @@ pub(crate) fn build_th_demo_channels_with_spec(
                     n_eq_sa,
                     1.0,
                 )
-                .map_err(|e| format!("Blanket ChannelSpec {ir}: {e:?}"))?,
+                .map_err(|e| {
+                    CliError::Runtime(format!("Blanket ChannelSpec {ir}: {e:?}"))
+                })?,
             );
         }
     }
@@ -503,7 +412,7 @@ pub(crate) fn build_th_demo_channels(
     ring_regs: &[usize],
     dz_m: &[f64],
     scale: DemoScale,
-) -> Result<(Vec<ChannelSpec>, Vec<&'static str>), String> {
+) -> CliResult<(Vec<ChannelSpec>, Vec<&'static str>)> {
     build_th_demo_channels_with_spec(r_edges, ring_regs, dz_m, th_demo_scale_spec(scale))
 }
 
@@ -567,8 +476,9 @@ pub(crate) fn extract_th_q_cells(
 fn run_th_coupler(
     ctx: &ThCouplerCtx<'_, '_>,
     m_aa: usize,
-) -> Result<(atome_th::CoupledSteadySolution, Vec<IterSnap>), String> {
+) -> CliResult<(atome_th::CoupledSteadySolution, Vec<IterSnap>)> {
     let mut work_mesh = ctx.base_mesh.clone();
+    let mut eps_z_buf = vec![0.0_f64; ctx.n_z];
     let mut iter_snaps: Vec<IterSnap> = Vec::new();
     let fine_th = ctx.n_z >= 20;
     let temp_tol = if fine_th {
@@ -630,7 +540,8 @@ fn run_th_coupler(
             )?;
 
             work_mesh.clone_from(ctx.base_mesh);
-            work_mesh.apply_expansion(strains.eps_r, &vec![strains.eps_z; ctx.n_z])?;
+            eps_z_buf.fill(strains.eps_z);
+            work_mesh.apply_expansion(strains.eps_r, &eps_z_buf)?;
 
             let (dens, temps) = build_th_cell_state(
                 ctx.regions,
@@ -642,7 +553,7 @@ fn run_th_coupler(
             )?;
             let xs =
                 pack_th_cell_macro_xs(ctx.provider, &work_mesh, ctx.zais, &dens, &temps)
-                    .map_err(atome_data::SolverErr::InvalidInput)?;
+                    .map_err(|e| atome_data::SolverErr::InvalidInput(e.to_string()))?;
             let precond = ctx.backend.borrow().precond_for_rz();
             let op = MultiGroupOperator::assemble_with_pattern(
                 ctx.neut.mode,
@@ -657,10 +568,10 @@ fn run_th_coupler(
                 .backend
                 .borrow_mut()
                 .solve_eigen_rz_op(&op, ctx.neut, ctx.tol, guess)
-                .map_err(atome_th::ThError::NonConverged)?;
-            last_eig = Some((flux.clone(), keff));
+                .map_err(|e| atome_th::ThError::NonConverged(e.to_string()))?;
             let phi = normalize_power(&op, &flux, ctx.p_th_w)
                 .map_err(|e| atome_th::ThError::InvalidInput(e.to_string()))?;
+            last_eig = Some((flux, keff));
             let q_cells = extract_th_q_cells(&op, &phi.0);
             let p_nodes = ctx
                 .mapper
@@ -683,7 +594,7 @@ fn run_th_coupler(
             ));
             Ok((keff, q_cells, th))
         })
-        .map_err(|e| format!("coupler m_aa={m_aa}: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("coupler m_aa={m_aa}: {e:?}")))?;
     Ok((sol, iter_snaps))
 }
 
@@ -694,10 +605,10 @@ fn export_th_telemetry_and_charts(
     aa_snaps: &[IterSnap],
     th_final: &atome_data::ThField,
     spec: ThScaleSpec,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n_z = spec.n_z;
     let mut ts = TelemetryWriter::create(out_dir.join("timeseries.csv"))
-        .map_err(|e| format!("timeseries create: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("timeseries create: {e}")))?;
     let mut aa_conv_pts = Vec::with_capacity(sol_aa.history.len());
     for (idx, rec) in sol_aa.history.iter().enumerate() {
         let dt_max = rec.max_dt_eff_k.max(rec.max_dt_na_k).max(1.0e-12);
@@ -714,9 +625,10 @@ fn export_th_telemetry_and_charts(
             min_boil_margin_k: Some(bm_m),
             z_cr_cm: Some(z_cr),
         })
-        .map_err(|e| format!("timeseries write: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("timeseries write: {e}")))?;
     }
-    ts.flush().map_err(|e| format!("timeseries flush: {e}"))?;
+    ts.flush()
+        .map_err(|e| CliError::Runtime(format!("timeseries flush: {e}")))?;
 
     let mut picard_conv_pts = Vec::with_capacity(sol_picard.history.len());
     for rec in &sol_picard.history {
@@ -742,21 +654,21 @@ fn export_th_telemetry_and_charts(
             },
         ],
     )
-    .map_err(|e| format!("picard_convergence SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("picard_convergence SVG error: {e}")))?;
 
     let (peak_node, _) = th_final
         .t_fuel_max
         .iter()
         .enumerate()
         .max_by(|a, b| a.1.get().total_cmp(&b.1.get()))
-        .ok_or_else(|| "empty t_fuel_max".to_string())?;
+        .ok_or_else(|| CliError::Runtime("empty t_fuel_max".to_string()))?;
     let peak_ch = peak_node / n_z;
     let nr = th_final.n_radial;
     let peak_rad_mesh = RadialMesh::try_new(PinGeometry::sfr_mox_pin(
         spec.n_fuel_shells,
         spec.n_clad_shells,
     ))
-    .map_err(|e| format!("peak_rad_mesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("peak_rad_mesh: {e:?}")))?;
     let mut pin_pts = Vec::with_capacity(nr + 1);
     for k in 0..nr {
         pin_pts.push((
@@ -775,7 +687,7 @@ fn export_th_telemetry_and_charts(
         "Temperature T [K]",
         &pin_pts,
     )
-    .map_err(|e| format!("pin_radial_temp SVG error: {e}"))
+    .map_err(|e| CliError::Runtime(format!("pin_radial_temp SVG error: {e}")))
 }
 
 fn export_th_heatmaps_and_vtk(
@@ -789,11 +701,11 @@ fn export_th_heatmaps_and_vtk(
     dims: (usize, usize),
     spec: ThScaleSpec,
     skip_vtk: bool,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let (n_r, n_z) = dims;
     let (t_eff_rz, t_na_rz, rho_na_rz) = mapper
         .th_to_neutronics_cells(th_final)
-        .map_err(|e| format!("th_to_neutronics_cells: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("th_to_neutronics_cells: {e:?}")))?;
     let mut t_clad_rz = Vec::with_capacity(n_r * n_z);
     for iz in 0..n_z {
         for ir in 0..n_r {
@@ -823,7 +735,7 @@ fn export_th_heatmaps_and_vtk(
             show_cell_edges: spec.show_cell_edges,
         },
     )
-    .map_err(|e| format!("rz_t_fuel_heatmap SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("rz_t_fuel_heatmap SVG error: {e}")))?;
 
     write_rz_heatmap_svg(
         &out_dir.join("rz_t_na_heatmap.svg"),
@@ -840,11 +752,11 @@ fn export_th_heatmaps_and_vtk(
             show_cell_edges: spec.show_cell_edges,
         },
     )
-    .map_err(|e| format!("rz_t_na_heatmap SVG error: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("rz_t_na_heatmap SVG error: {e}")))?;
 
     if !skip_vtk {
         let mut pvd = PvdSeriesWriter::new(out_dir.join("rz"), "th")
-            .map_err(|e| format!("pvd create: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("pvd create: {e}")))?;
         let geom = final_mesh.export_vtk_geometry();
         write_vtk_mesh(
             &mut pvd,
@@ -882,32 +794,32 @@ fn write_th_channels_csv(
     ch_zone_names: &[&str],
     p_final_nodes: &[f64],
     th_final: &atome_data::ThField,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n_z = th_final.n_axial;
     let mut ch_f = fs::File::create(out_dir.join("channels.csv"))
-        .map_err(|e| format!("create channels.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("create channels.csv: {e}")))?;
     writeln!(
         ch_f,
         "channel,zone,mdot_kg_s,power_mw,t_na_out_k,t_eff_max_k,t_fuel_max_k,t_clad_max_k,min_boil_margin_k"
     )
-    .map_err(|e| format!("write channels header: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("write channels header: {e}")))?;
     for (c, &zone_name) in ch_zone_names.iter().enumerate() {
-        let sl = c * n_z..(c + 1) * n_z;
-        let p_mw: f64 = p_final_nodes[sl.clone()].iter().sum::<f64>() * 1.0e-6;
+        let (start, end) = (c * n_z, (c + 1) * n_z);
+        let p_mw: f64 = p_final_nodes[start..end].iter().sum::<f64>() * 1.0e-6;
         let t_out_c = th_final.t_na[c * n_z + n_z - 1].get();
-        let te_max = th_final.t_eff[sl.clone()]
+        let te_max = th_final.t_eff[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let tf_max = th_final.t_fuel_max[sl.clone()]
+        let tf_max = th_final.t_fuel_max[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let tc_max = th_final.t_clad_outer[sl.clone()]
+        let tc_max = th_final.t_clad_outer[start..end]
             .iter()
             .map(|v| v.get())
             .fold(0.0, f64::max);
-        let mb = th_final.boiling_margin[sl]
+        let mb = th_final.boiling_margin[start..end]
             .iter()
             .map(|v| v.get())
             .fold(f64::INFINITY, f64::min);
@@ -922,7 +834,7 @@ fn write_th_channels_csv(
             tc_max,
             mb,
         )
-        .map_err(|e| format!("write channels row {c}: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write channels row {c}: {e}")))?;
     }
     Ok(())
 }
@@ -934,7 +846,7 @@ fn export_th_summary_and_channels(
     th_final: &atome_data::ThField,
     summary: &ThRunSummary,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n_r = ch_zone_names.len();
     let n_z = th_final.n_axial;
     let t_fuel_max = th_final
@@ -974,7 +886,7 @@ fn export_th_summary_and_channels(
         ((summary.k_hot - summary.k_cold) / (summary.k_hot * summary.k_cold)) * 1.0e5;
 
     let mut sum_f = fs::File::create(out_dir.join("th_summary.csv"))
-        .map_err(|e| format!("create th_summary.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("create th_summary.csv: {e}")))?;
     writeln!(
         sum_f,
         "k_cold,k_hot,delta_rho_pcm,aa_iters,picard_iters,energy_bal_rel_err,t_fuel_max_k,t_clad_max_k,t_na_out_mean_k,t_na_max_k,min_boil_margin_k,delta_p_core_kpa,eps_z_pct,eps_r_pct,delta_z_cr_cm,t_clad_inner_max_k,rb_flow_frac_pct,delta_rho_dopp_pcm,delta_rho_na_pcm,delta_rho_na_ic_pcm,delta_rho_exp_pcm"
@@ -1006,7 +918,7 @@ fn export_th_summary_and_channels(
             summary.feedbacks.expansion,
         )
     })
-    .map_err(|e| format!("write th_summary.csv: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("write th_summary.csv: {e}")))?;
 
     write_th_channels_csv(out_dir, ch_zone_names, p_final_nodes, th_final)?;
 
@@ -1019,7 +931,7 @@ fn export_th_summary_and_channels(
     )
 }
 
-// - structures section                                                               - //
+// - mesh structures section                                                          - //
 /// Cold `RZ` mesh plus its radial/axial edge arrays and region maps for the `TH` demo.
 pub(crate) struct ThDemoMesh {
     pub(crate) mesh: RzMesh,
@@ -1029,10 +941,8 @@ pub(crate) struct ThDemoMesh {
     pub(crate) z_edges: Vec<f64>,
 }
 
-// - functions section                                                                - //
-pub(crate) fn build_th_demo_mesh_with_spec(
-    spec: ThScaleSpec,
-) -> Result<ThDemoMesh, String> {
+// - mesh builders section                                                            - //
+pub(crate) fn build_th_demo_mesh_with_spec(spec: ThScaleSpec) -> CliResult<ThDemoMesh> {
     let (r_edges, ring_regs) = if spec.n_ic == 4 && spec.n_oc == 2 && spec.n_rb == 2 {
         (
             vec![0.0, 22.0, 44.0, 66.0, 88.0, 108.0, 128.0, 152.0, 178.0],
@@ -1067,7 +977,7 @@ pub(crate) fn build_th_demo_mesh_with_spec(
         regions.clone(),
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("RzMesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("RzMesh: {e:?}")))?;
     Ok(ThDemoMesh {
         mesh,
         regions,
@@ -1077,7 +987,7 @@ pub(crate) fn build_th_demo_mesh_with_spec(
     })
 }
 
-pub(crate) fn build_th_demo_mesh(scale: DemoScale) -> Result<ThDemoMesh, String> {
+pub(crate) fn build_th_demo_mesh(scale: DemoScale) -> CliResult<ThDemoMesh> {
     build_th_demo_mesh_with_spec(th_demo_scale_spec(scale))
 }
 
@@ -1088,10 +998,10 @@ fn eval_th_state_keff(
     t_na: &[f64],
     rho_na: &[f64],
     strains: (f64, f64),
-) -> Result<f64, String> {
+) -> CliResult<f64> {
     let (dens, temps) =
         build_th_cell_state(ctx.regions, t_eff, t_na, rho_na, ctx.f_na_cold, strains)
-            .map_err(|e| format!("th state cell build: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("th state cell build: {e:?}")))?;
     let xs = pack_th_cell_macro_xs(ctx.provider, mesh, ctx.zais, &dens, &temps)?;
     let precond = ctx.backend.borrow().precond_for_rz();
     let op = MultiGroupOperator::assemble_with_pattern(
@@ -1101,7 +1011,7 @@ fn eval_th_state_keff(
         precond,
         ctx.pattern,
     )
-    .map_err(|e| format!("th state assemble: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("th state assemble: {e:?}")))?;
     let (keff, _, _) = ctx
         .backend
         .borrow_mut()
@@ -1109,10 +1019,7 @@ fn eval_th_state_keff(
     Ok(keff)
 }
 
-fn solve_th_cold_eig(
-    ctx: &ThCouplerCtx<'_, '_>,
-    rho_na_cold: f64,
-) -> Result<f64, String> {
+fn solve_th_cold_eig(ctx: &ThCouplerCtx<'_, '_>, rho_na_cold: f64) -> CliResult<f64> {
     let n_cells = ctx.n_r * ctx.n_z;
     let t_cold = vec![ctx.t_in_k; n_cells];
     let rho_cold = vec![rho_na_cold; n_cells];
@@ -1126,14 +1033,14 @@ fn decompose_th_feedbacks(
     k_cold: f64,
     rho_na_cold: f64,
     strains: ExpansionStrains,
-) -> Result<ThFeedbackDecomp, String> {
+) -> CliResult<ThFeedbackDecomp> {
     let n_cells = ctx.n_r * ctx.n_z;
     let t_cold = vec![ctx.t_in_k; n_cells];
     let rho_cold = vec![rho_na_cold; n_cells];
     let (t_eff_hot, t_na_hot, rho_na_hot) =
         ctx.mapper
             .th_to_neutronics_cells(th_final)
-            .map_err(|e| format!("feedback map: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("feedback map: {e:?}")))?;
     let k_dopp = eval_th_state_keff(
         ctx,
         ctx.base_mesh,
@@ -1175,7 +1082,7 @@ fn decompose_th_feedbacks(
     })
 }
 
-// - structures section                                                               - //
+// - final state structures section                                                   - //
 struct ThFinalState {
     final_mesh: RzMesh,
     p_final_nodes: Vec<f64>,
@@ -1185,13 +1092,13 @@ struct ThFinalState {
     feedbacks: ThFeedbackDecomp,
 }
 
-// - functions section                                                                - //
+// - demo export and driver section                                                   - //
 fn finalize_th_demo_state(
     ctx: &ThCouplerCtx<'_, '_>,
     sol_aa: &atome_th::CoupledSteadySolution,
     k_cold: f64,
     rho_na_cold: f64,
-) -> Result<ThFinalState, String> {
+) -> CliResult<ThFinalState> {
     let t_fuel_bar =
         sol_aa.t_eff_k.iter().sum::<f64>() / usize_to_f64(sol_aa.t_eff_k.len());
     let t_out_bar = (0..ctx.n_r)
@@ -1206,21 +1113,21 @@ fn finalize_th_demo_state(
         &lag,
         ctx.exp_params,
     )
-    .map_err(|e| format!("strains: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("strains: {e:?}")))?;
     let mut final_mesh = ctx.base_mesh.clone();
     final_mesh
         .apply_expansion(strains.eps_r, &vec![strains.eps_z; ctx.n_z])
-        .map_err(|e| format!("final expand: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("final expand: {e:?}")))?;
     let p_final_nodes = ctx
         .mapper
         .neutronics_power_to_th(&sol_aa.q_w_cm3, final_mesh.cell_volumes())
-        .map_err(|e| format!("p_final_nodes: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("p_final_nodes: {e:?}")))?;
     let th_final = ctx
         .th_model
         .solve_steady_with_guess(&p_final_nodes, ctx.bc, Some(&sol_aa.th))
-        .map_err(|e| format!("final th: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("final th: {e:?}")))?;
     let energy_bal_rel = steady_energy_balance_rel_error(&th_final, &p_final_nodes)
-        .map_err(|e| format!("energy balance: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("energy balance: {e:?}")))?;
     let feedbacks = decompose_th_feedbacks(
         ctx,
         &final_mesh,
@@ -1243,9 +1150,10 @@ pub(crate) fn run_th_demo_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<(f64, usize, f64), String> {
+) -> CliResult<(f64, usize, f64)> {
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("create out_dir: {e}"))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| CliError::Runtime(format!("create out_dir: {e}")))?;
     let spec = th_scale_spec_from_prec(prec);
     let ThDemoMesh {
         mesh: base_mesh,
@@ -1261,17 +1169,17 @@ pub(crate) fn run_th_demo_with_config(
     let eos = SodiumFinkLeibowitz;
     let rho_na_cold = eos
         .density(Kelvin::new(t_in_k), p_out)
-        .map_err(|e| format!("eos density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("eos density: {e:?}")))?;
     let (bundle, zais) = demo_th_bundle()?;
     let provider = BondarenkoXsProvider::new(&bundle);
     let dz_m: Vec<f64> = z_edges.windows(2).map(|w| (w[1] - w[0]) * 1.0e-2).collect();
     let (ch_specs, ch_zone_names) =
         build_th_demo_channels_with_spec(&r_edges, &ring_regs, &dz_m, spec)?;
     let th_model =
-        MultiChannelThModel::try_new(ch_specs, vec![], ThModelConfig::verification())
-            .map_err(|e| format!("MultiChannelThModel: {e:?}"))?;
+        MultiChannelThModel::try_new(ch_specs, Vec::new(), ThModelConfig::verification())
+            .map_err(|e| CliError::Runtime(format!("MultiChannelThModel: {e:?}")))?;
     let mapper = ThSpatialMapper::from_rz_mesh(n_r, n_z)
-        .map_err(|e| format!("ThSpatialMapper: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("ThSpatialMapper: {e:?}")))?;
     let exp_params = ThermalExpansionParams {
         axial_mode: AxialExpansionMode::FreePellet,
         t_fuel_ref_k: t_in_k,
@@ -1296,7 +1204,7 @@ pub(crate) fn run_th_demo_with_config(
     );
     let tol = prec.eigen_tol;
     let pattern = MeshSparsityPattern::build(&base_mesh)
-        .map_err(|e| format!("th pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("th pattern: {e:?}")))?;
 
     let backend_cell = RefCell::new(backend);
     let (k_cold, sol_aa, aa_snaps, sol_picard, final_state, solve_dur) = {
@@ -1328,7 +1236,9 @@ pub(crate) fn run_th_demo_with_config(
         let solve_dur = t_solve.elapsed();
         let (sol_picard, _) = run_th_coupler(&ctx, 0)?;
         if !sol_aa.converged || !sol_picard.converged {
-            return Err("th-demo coupled solver did not converge".to_string());
+            return Err(CliError::Runtime(
+                "th-demo coupled solver did not converge".to_string(),
+            ));
         }
         let final_state = finalize_th_demo_state(&ctx, &sol_aa, k_cold, rho_na_cold)?;
         (k_cold, sol_aa, aa_snaps, sol_picard, final_state, solve_dur)
@@ -1373,7 +1283,7 @@ fn export_th_all_outputs(
         Duration,
     ),
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
+) -> CliResult<()> {
     export_th_telemetry_and_charts(
         out_dir,
         sol_aa,
@@ -1416,7 +1326,7 @@ fn export_th_all_outputs(
 pub(crate) fn run_th_demo_with_scale(
     out_dir: &Path,
     scale: DemoScale,
-) -> Result<(f64, usize, f64), String> {
+) -> CliResult<(f64, usize, f64)> {
     let mut prec = match scale {
         DemoScale::Fast => SimPrecision::fast(),
         DemoScale::Fine => SimPrecision::standard(),
@@ -1434,6 +1344,6 @@ pub(crate) fn run_th_demo_with_scale(
 ///
 /// # Errors
 /// Returns an error if bundle loading, TH/neutronics setup, coupled convergence, or output writing fails.
-pub fn run_th_demo(out_dir: &Path) -> Result<(f64, usize, f64), String> {
+pub fn run_th_demo(out_dir: &Path) -> CliResult<(f64, usize, f64)> {
     run_th_demo_with_scale(out_dir, DemoScale::Fine)
 }

@@ -1,0 +1,4 @@
+case,histories,cpu_leak,cmp_leak,max_ulp,pass
+slab_event_stable_vs_cpu_ref,2048,0.08349609,0.08349609,0,true
+slab_event_by_energy_vs_cpu_ref,2048,0.08349609,0.08349609,0,true
+slab_2reg_woodcock_vs_analog,2048,0.30468750,0.32177734,0,true

@@ -1,0 +1,15 @@
+deck,backend,order,physics,is_toy_xs,histories_per_batch,active_histories,k_mean,se_pcm,wall_s,active_p_per_s,total_rounds
+icbep-jezebel,gpu,energy,ce,true,10000,100000,1.054080,584.92,0.022847,4376902.8,167
+icbep-godiva,gpu,energy,ce,true,10000,100000,1.063650,893.39,0.034858,2868798.0,259
+icbep-flattop,gpu,energy,ce,true,10000,100000,1.006890,401.46,0.162885,613931.6,1254
+spx-cmp,gpu,energy,ce,true,10000,100000,1.849140,315.85,0.049630,2014921.5,375
+spx-c1d,gpu,energy,ce,true,10000,100000,1.849140,315.85,0.048675,2054462.4,375
+spx-nominal,gpu,energy,ce,true,10000,100000,1.849140,315.85,0.048581,2058403.1,375
+spx-cmp-void,gpu,energy,ce,true,10000,100000,1.859400,342.21,0.037423,2672143.6,278
+spx-cmp-ari,gpu,energy,ce,true,10000,100000,1.547630,403.58,0.043318,2308523.9,337
+spx-cmp-dop600,gpu,energy,ce,true,10000,100000,2.134360,257.81,0.055633,1797496.2,434
+spx-cmp-dop2500,gpu,energy,ce,true,10000,100000,1.669460,366.01,0.044948,2224805.2,348
+spx-cmp-het,gpu,energy,ce,true,10000,100000,1.995770,1154.57,0.868054,115200.2,9419
+spx-cmp-het-ari,gpu,energy,ce,true,10000,100000,1.838630,1149.22,0.850295,117606.3,9165
+fusion-dt-lipb,gpu,energy,ce,true,10000,100000,0.000000,0.00,0.085828,1165126.3,642
+fusion-dt-ceramic,gpu,energy,ce,true,10000,100000,0.000000,0.00,0.080189,1247054.7,612

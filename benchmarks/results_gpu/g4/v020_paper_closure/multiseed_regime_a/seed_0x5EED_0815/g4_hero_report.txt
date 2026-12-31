@@ -1,0 +1,8 @@
+Atome BEPU G4-Hero Simulation Report
+regime: regime_a
+mesh: Tri(1)x40L (220560 cells x 33 groups)
+backend: gpu | th_tier: tier2b_gpu_scaled
+replicas: 93 (failed: 0) | lanes: 32 | batches: 3
+vram: total=94.97 GiB | before=0.55 GiB | during=73.33 GiB | after=6.90 GiB | peak=73.33 GiB (78.74 GB) | th_chunk_cores=32
+physics: nominal k_hot=1.024581 (k_std=867.7 pcm) | nominal T_fuel,peak=2851.8 K | T_f95=3052.9 K | T_f95_two_sided=[2706.7, 3149.5] K
+timing: wall=295.79 s (neutronics=216.14 s, th=60.04 s) | picard_iters_total=10 | parity_abs_dk=NA | strict_g4=false

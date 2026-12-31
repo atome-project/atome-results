@@ -208,7 +208,7 @@ struct ProvenanceJson<'a> {
 }
 
 #[derive(Serialize)]
-struct SpxStartupJson {
+struct SpxStartupJson<'a> {
     n_assemblies: usize,
     n_cells_3d: usize,
     n_axial: usize,
@@ -232,7 +232,7 @@ struct SpxStartupJson {
     t_na_out_max_k: f64,
     pin_recon_cons_err: f64,
     wall_time_s: f64,
-    mesh_subdivision: String,
+    mesh_subdivision: &'a str,
     cells_per_hex: usize,
     n_groups: usize,
 }
@@ -267,7 +267,7 @@ struct CrwTransientJson {
 struct ScorecardJson<'a> {
     milestone: &'static str,
     provenance: ProvenanceJson<'a>,
-    spx_startup: SpxStartupJson,
+    spx_startup: SpxStartupJson<'a>,
     oecd_burnup: OecdBurnupJson,
     crw_transient: CrwTransientJson,
     total_wall_time_s: f64,
@@ -380,6 +380,18 @@ fn classify_spx_sector_coord(
 }
 
 /// Builds the canonical 919-assembly Superphénix CMP core map.
+///
+/// # Examples
+///
+/// ```
+/// let map = atome_sfr_bench::superphenix_919().expect("Superphenix-919 CMP map");
+/// let inv = map.validate().expect("valid inventory");
+/// assert_eq!(inv.n_total, 919);
+/// assert_eq!(inv.n_ic_mox, 190);
+/// assert_eq!(inv.n_oc_mox, 168);
+/// assert_eq!(inv.n_rb, 225);
+/// assert_eq!(inv.total_fuel_and_blanket_pins(), 117_493);
+/// ```
 ///
 /// # Errors
 /// Returns [`DataError`] if core-map construction or inventory validation fails.
@@ -616,7 +628,7 @@ pub(crate) fn write_scorecard_json(
             t_na_out_max_k: s.t_na_out_max_k,
             pin_recon_cons_err: s.pin_recon_cons_err,
             wall_time_s: s.wall_time_s,
-            mesh_subdivision: s.mesh_subdivision.clone(),
+            mesh_subdivision: &s.mesh_subdivision,
             cells_per_hex: s.cells_per_hex,
             n_groups: s.n_groups,
         },

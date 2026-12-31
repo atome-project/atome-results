@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Unified simulation precision presets (`fast | standard | fine | ultra | extreme`) and
-//! per-milestone resolution / solver-tolerance overrides shared across CPU and CUDA backends.
+//! per-benchmark resolution / solver-tolerance overrides shared across CPU and CUDA backends.
 //!
 //! `SimPrecision` carries per-driver mesh, axial, burnup, and Krylov tolerances, plus helpers to
 //! clamp GPU pin-shell counts to `GPU_MAX_PIN_SHELLS` and emit `precision_config.csv`.
@@ -12,6 +12,8 @@ use std::path::Path;
 
 use atome_data::EigenTol;
 use atome_mesh::HexSubdivision;
+
+use crate::error::{CliError, CliResult};
 
 // - constants section                                                                - //
 
@@ -25,7 +27,7 @@ pub(crate) const GPU_MAX_PIN_SHELLS: usize = 64;
 pub enum PrecisionTier {
     /// Lightweight smoke preset for unit tests and rapid iteration.
     Fast,
-    /// Verified CPU default preset (`ATOME-REPORT-01` reference fidelity).
+    /// Verified CPU default preset matching reference monograph fidelity.
     Standard,
     /// High-precision CPU/GPU intermediate preset.
     Fine,
@@ -40,18 +42,28 @@ impl PrecisionTier {
 
     /// Parses a named precision tier case-insensitively.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_sfr_bench::PrecisionTier;
+    ///
+    /// assert_eq!(PrecisionTier::parse("std").unwrap(), PrecisionTier::Standard);
+    /// assert_eq!(PrecisionTier::parse("ULTRA").unwrap().as_str(), "ultra");
+    /// assert!(PrecisionTier::parse("unknown").is_err());
+    /// ```
+    ///
     /// # Errors
-    /// Returns an explanatory message if `s` is not a recognized tier name.
-    pub fn parse(s: &str) -> Result<Self, String> {
+    /// Returns [`CliError::Usage`] if `s` is not a recognized tier name.
+    pub fn parse(s: &str) -> CliResult<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "fast" => Ok(Self::Fast),
             "standard" | "std" => Ok(Self::Standard),
             "fine" => Ok(Self::Fine),
             "ultra" => Ok(Self::Ultra),
             "extreme" => Ok(Self::Extreme),
-            other => Err(format!(
+            other => Err(CliError::Usage(format!(
                 "unsupported precision tier '{other}' (expected fast | standard | fine | ultra | extreme)"
-            )),
+            ))),
         }
     }
 
@@ -70,7 +82,7 @@ impl PrecisionTier {
 
 // - structures section                                                               - //
 
-/// Unified precision, mesh, and solver-tolerance parameters spanning Milestones M2–M8b.
+/// Unified precision, mesh, and solver-tolerance parameters across all benchmark drivers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SimPrecision {
     /// Selected base tier.
@@ -82,7 +94,7 @@ pub struct SimPrecision {
     /// Skip multi-GB `.vtu`/`.pvd` mesh serialization during automated report runs.
     pub skip_vtk: bool,
 
-    // M2 viz_demo
+    // 3D visualization demo (`viz-demo`)
     /// Planar triangle subdivision order `k` (`6*k^2` cells/hex) for `viz_demo` Hex-Z mesh.
     pub viz_hex_subdiv: usize,
     /// Axial layer count for `viz_demo` Hex-Z mesh.
@@ -92,13 +104,13 @@ pub struct SimPrecision {
     /// Axial plane count for `viz_demo` RZ mesh.
     pub viz_rz_nz: usize,
 
-    // M3 solve-eigen-demo
+    // Forward/adjoint eigenvalue demo (`solve-eigen-demo`)
     /// Planar triangle subdivision order `k` for `eigen_demo` Hex-Z mesh.
     pub eigen_hex_subdiv: usize,
     /// Axial layer count for `eigen_demo` Hex-Z mesh.
     pub eigen_hex_nz: usize,
 
-    // M4 deplete-demo
+    // Burnup depletion demo (`deplete-demo`)
     /// Radial cell count for `deplete_demo` RZ mesh (commensurate with `5`).
     pub deplete_nr: usize,
     /// Axial cell count for `deplete_demo` RZ mesh (commensurate with `8`).
@@ -108,7 +120,7 @@ pub struct SimPrecision {
     /// Use predictor-corrector LE/QI (`true`) vs. CE/LI (`false`).
     pub deplete_leqi: bool,
 
-    // M5 th-demo & M6 kgh-bench
+    // Coupled thermal-hydraulics & KGH feedback (`th-demo`, `kgh-bench`)
     /// Radial channel split `(n_ic, n_oc, n_rb)` for TH & KGH RZ rings.
     pub th_rings: (usize, usize, usize),
     /// Axial planes for TH & KGH channels.
@@ -116,7 +128,7 @@ pub struct SimPrecision {
     /// Pin radial shells `(n_fuel, n_clad)`.
     pub th_pin_shells: (usize, usize),
 
-    // M6 transient-demo
+    // Coupled rod-ejection transient (`transient-demo`)
     /// Radial rings for coupled transient RZ mesh.
     pub trans_nr: usize,
     /// Axial planes for coupled transient RZ mesh.
@@ -126,7 +138,7 @@ pub struct SimPrecision {
     /// Direct BDF-2 time steps over the `12 ms` prompt rod-ejection transient.
     pub trans_bdf2_steps: usize,
 
-    // M7a spx-bench
+    // Superphénix start-up benchmark (`spx-bench`)
     /// Planar assembly tessellation (`Hex1`, `Tri(1)`, `Tri(2)`).
     pub spx_subdiv: HexSubdivision,
     /// Total axial layers across the 5-zone Superphénix stack.
@@ -136,7 +148,7 @@ pub struct SimPrecision {
     /// Pin radial shells `(n_fuel, n_clad)` for Superphénix pin TDMA.
     pub spx_pin_shells: (usize, usize),
 
-    // M7a oecd-sfr-bench
+    // OECD/NEA 3-core SFR burnup benchmark (`oecd-sfr-bench`)
     /// Radial cell count for OECD/NEA SFR RZ core (commensurate with `10` / `0.70`).
     pub oecd_nr: usize,
     /// Axial cell count for OECD/NEA SFR RZ core (commensurate with `20` / `0.15, 0.85`).
@@ -144,7 +156,7 @@ pub struct SimPrecision {
     /// Burnup step count for OECD/NEA SFR benchmark.
     pub oecd_steps: usize,
 
-    // M7a phenix-crw-bench
+    // Phénix EOL control-rod withdrawal benchmark (`phenix-crw-bench`)
     /// Radial rings for Phénix CRW transient RZ mesh.
     pub phenix_nr: usize,
     /// Axial planes for Phénix CRW transient RZ mesh.
@@ -152,40 +164,40 @@ pub struct SimPrecision {
     /// Pin radial shells `(n_fuel, n_clad)` for Phénix CRW mesh.
     pub phenix_pin_shells: (usize, usize),
 
-    // M7b nem-cmfd-bench
-    /// Reference axial planes for M7b axial convergence benchmark.
+    // Trigonal-Z Nodal SP3, odCMFD, and rod-cusping suite (`nem-cmfd-bench`)
+    /// Reference axial planes for the nodal vs. FVM axial convergence benchmark.
     pub m7b_conv_ref_nz: usize,
-    /// Maximum tested axial layers in M7b convergence sweep.
+    /// Maximum tested axial layers in the axial convergence sweep.
     pub m7b_conv_max_nz: usize,
-    /// Reference planar subdivision `Tri(k)` for M7b radial convergence oracle.
+    /// Reference planar subdivision `Tri(k)` for the radial convergence oracle.
     pub m7b_conv_ref_tri: usize,
     /// Control-rod cusping sweep step increment in percent (`%`).
     pub m7b_cusp_step_pct: usize,
-    /// Baseline 307-SA sector axial layers in M7b.
+    /// Baseline 307-SA sector axial layers in the nodal validation suite.
     pub m7b_sector_nz: usize,
-    /// High-resolution 307-SA sector axial oracle layers in M7b.
+    /// High-resolution 307-SA sector axial oracle layers in the nodal validation suite.
     pub m7b_sector_ref_nz: usize,
 
-    // M8a subchannel-bench
+    // Tier 2a wire-wrapped subchannel zoom (`subchannel-bench`)
     /// Number of limiting MOX assemblies zoomed to 546 subchannels / 271 pins.
     pub m8a_nhot: usize,
-    /// Axial planes for M8a Tier 2a subchannel solve.
+    /// Axial planes for the Tier 2a subchannel solve.
     pub m8a_nz: usize,
-    /// Pin radial shells `(n_fuel, n_clad)` for M8a Tier 2a pin TDMA.
+    /// Pin radial shells `(n_fuel, n_clad)` for Tier 2a pin TDMA.
     pub m8a_pin_shells: (usize, usize),
 
-    // M8b gpu-kernels-bench
-    /// Planar subdivision for M8b GPU `Conf1` neutronics core.
+    // Full-core GPU kernel benchmark (`gpu-kernels-bench`)
+    /// Planar subdivision for the GPU `Conf1` neutronics core.
     pub m8b_subdiv: HexSubdivision,
-    /// Axial layers for M8b GPU `Conf1` neutronics core.
+    /// Axial layers for the GPU `Conf1` neutronics core.
     pub m8b_nz: usize,
     /// Batched GPU `CRAM-16` independent burnup zone count.
     pub m8b_cram_zones: usize,
-    /// Axial planes for M8b GPU Tier 2b full-core subchannel TH.
+    /// Axial planes for GPU Tier 2b full-core subchannel TH.
     pub m8b_th_nz: usize,
-    /// Pin radial shells `(n_fuel, n_clad)` for M8b GPU Tier 2b TH (`nf + nc <= 64`).
+    /// Pin radial shells `(n_fuel, n_clad)` for GPU Tier 2b TH (`nf + nc <= 64`).
     pub m8b_th_pin_shells: (usize, usize),
-    /// Solve both `358` MOX (`97,018` pins) AND `225` RB (`20,475` pins) in M8b Tier 2b TH.
+    /// Solve both `358` MOX (`97,018` pins) AND `225` RB (`20,475` pins) in GPU Tier 2b TH.
     pub m8b_full_117k: bool,
 }
 
@@ -297,7 +309,7 @@ impl SimPrecision {
         }
     }
 
-    /// Verified CPU default preset matching `ATOME-REPORT-01` reference fidelity (`1e-12` `k_tol`).
+    /// Verified CPU default preset matching reference monograph fidelity (`1e-12` `k_tol`).
     const fn preset_standard() -> Self {
         Self {
             tier: PrecisionTier::Standard,
@@ -411,7 +423,7 @@ impl SimPrecision {
         }
     }
 
-    /// Default GPU high-precision preset (`Tri(2)` `M8b`, `8,192` `CRAM` zones, `1e-13` `k_tol`).
+    /// Default GPU high-precision preset (`Tri(2)` GPU core, `8,192` `CRAM` zones, `1e-13` `k_tol`).
     const fn preset_ultra() -> Self {
         Self {
             tier: PrecisionTier::Ultra,
@@ -530,6 +542,17 @@ impl SimPrecision {
     /// Returns `(subdiv, nz)` for `spx-bench` / `gpu-kernels-bench`, automatically capping `Tri(2)` to
     /// `Tri(1) x 40L` when `n_groups >= 16` (e.g., `ECCO-33`) so all 33 BSR groups remain resident
     /// (`~1.75 GiB <= MAX_RESIDENT_BSR_BYTES`) inside the `6 GiB` single-core VRAM budget.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_mesh::HexSubdivision;
+    /// use atome_sfr_bench::SimPrecision;
+    ///
+    /// let p = SimPrecision::ultra();
+    /// assert_eq!(p.effective_spx_grid(2), (HexSubdivision::Tri(2), 40));
+    /// assert_eq!(p.effective_spx_grid(33), (HexSubdivision::Tri(1), 40));
+    /// ```
     #[must_use]
     pub const fn effective_spx_grid(&self, n_groups: usize) -> (HexSubdivision, usize) {
         if n_groups >= 16 && matches!(self.spx_subdiv, HexSubdivision::Tri(k) if k >= 2) {
@@ -573,9 +596,21 @@ impl SimPrecision {
 
     /// Applies a hexagonal subdivision override (`hex1 | tri1 | tri2 | N`).
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_mesh::HexSubdivision;
+    /// use atome_sfr_bench::SimPrecision;
+    ///
+    /// let mut p = SimPrecision::fast();
+    /// p.apply_subdiv_override("tri1").unwrap();
+    /// assert_eq!(p.spx_subdiv, HexSubdivision::Tri(1));
+    /// assert!(p.apply_subdiv_override("0").is_err());
+    /// ```
+    ///
     /// # Errors
-    /// Returns an error string if `spec` cannot be parsed or `N == 0`.
-    pub fn apply_subdiv_override(&mut self, spec: &str) -> Result<(), String> {
+    /// Returns [`CliError::Usage`] if `spec` cannot be parsed or `N == 0`.
+    pub fn apply_subdiv_override(&mut self, spec: &str) -> CliResult<()> {
         let low = spec.trim().to_ascii_lowercase();
         match low.as_str() {
             "hex1" => {
@@ -598,12 +633,12 @@ impl SimPrecision {
             }
             _ => {
                 let k = low.parse::<usize>().map_err(|_| {
-                    format!(
+                    CliError::Usage(format!(
                         "invalid subdivision '{spec}' (expected hex1 | tri1 | tri2 | <N>)"
-                    )
+                    ))
                 })?;
                 if k == 0 {
-                    return Err("subdivision N must be >= 1".to_owned());
+                    return Err(CliError::Usage("subdivision N must be >= 1".to_owned()));
                 }
                 self.spx_subdiv = HexSubdivision::Tri(k);
                 self.m8b_subdiv = HexSubdivision::Tri(k);
@@ -616,15 +651,25 @@ impl SimPrecision {
 
     /// Applies a pin radial shell override `(n_fuel, n_clad)`.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_sfr_bench::SimPrecision;
+    ///
+    /// let mut p = SimPrecision::standard();
+    /// p.apply_pin_shells_override(80, 16).unwrap();
+    /// assert_eq!(p.th_pin_shells, (80, 16));
+    /// let (gnf, gnc) = p.clamped_gpu_pin_shells();
+    /// assert!(gnf + gnc <= 64);
+    /// ```
+    ///
     /// # Errors
-    /// Returns an error if either shell count is zero.
-    pub fn apply_pin_shells_override(
-        &mut self,
-        nf: usize,
-        nc: usize,
-    ) -> Result<(), String> {
+    /// Returns [`CliError::Usage`] if either shell count is zero.
+    pub fn apply_pin_shells_override(&mut self, nf: usize, nc: usize) -> CliResult<()> {
         if nf == 0 || nc == 0 {
-            return Err(format!("pin shell counts ({nf}, {nc}) must be >= 1"));
+            return Err(CliError::Usage(format!(
+                "pin shell counts ({nf}, {nc}) must be >= 1"
+            )));
         }
         self.th_pin_shells = (nf, nc);
         self.trans_pin_shells = (nf, nc);
@@ -661,13 +706,9 @@ pub(crate) fn subdiv_label(s: HexSubdivision) -> String {
 }
 
 /// Consumes the next CLI token after `flag` and advances `i` by 2.
-fn next_val<'a>(
-    args: &'a [String],
-    i: &mut usize,
-    flag: &str,
-) -> Result<&'a str, String> {
+fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> CliResult<&'a str> {
     let Some(val) = args.get(*i + 1) else {
-        return Err(format!("{flag} requires an argument"));
+        return Err(CliError::Usage(format!("{flag} requires an argument")));
     };
     *i += 2;
     Ok(val.as_str())
@@ -679,25 +720,31 @@ fn parse_usize_flag(
     i: &mut usize,
     flag: &str,
     min: usize,
-) -> Result<usize, String> {
+) -> CliResult<usize> {
     let raw = next_val(args, i, flag)?;
-    let v = raw
-        .parse::<usize>()
-        .map_err(|_| format!("{flag} expects a positive integer, got '{raw}'"))?;
+    let v = raw.parse::<usize>().map_err(|_| {
+        CliError::Usage(format!("{flag} expects a positive integer, got '{raw}'"))
+    })?;
     if v < min {
-        return Err(format!("{flag} requires >= {min}, got {v}"));
+        return Err(CliError::Usage(format!(
+            "{flag} requires >= {min}, got {v}"
+        )));
     }
     Ok(v)
 }
 
 /// Parses a strictly positive, finite `f64` tolerance flag.
-fn parse_pos_f64_flag(args: &[String], i: &mut usize, flag: &str) -> Result<f64, String> {
+fn parse_pos_f64_flag(args: &[String], i: &mut usize, flag: &str) -> CliResult<f64> {
     let raw = next_val(args, i, flag)?;
-    let v = raw
-        .parse::<f64>()
-        .map_err(|_| format!("{flag} expects a floating-point tolerance, got '{raw}'"))?;
+    let v = raw.parse::<f64>().map_err(|_| {
+        CliError::Usage(format!(
+            "{flag} expects a floating-point tolerance, got '{raw}'"
+        ))
+    })?;
     if !v.is_finite() || v <= 0.0 {
-        return Err(format!("{flag} must be finite and > 0, got '{raw}'"));
+        return Err(CliError::Usage(format!(
+            "{flag} must be finite and > 0, got '{raw}'"
+        )));
     }
     Ok(v)
 }
@@ -709,7 +756,7 @@ fn parse_precision_numeric_flag(
     args: &[String],
     i: &mut usize,
     prec: &mut SimPrecision,
-) -> Result<bool, String> {
+) -> CliResult<bool> {
     match arg {
         "--hex-subdiv" => {
             let k = parse_usize_flag(args, i, "--hex-subdiv", 1)?;
@@ -742,17 +789,15 @@ fn parse_precision_numeric_flag(
         }
         "--pin-shells" => {
             let raw = next_val(args, i, "--pin-shells")?;
-            let (a, b) = raw
-                .split_once(',')
-                .ok_or_else(|| format!("--pin-shells expects NF,NC, got '{raw}'"))?;
-            let nf = a
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| format!("invalid NF in --pin-shells '{raw}'"))?;
-            let nc = b
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| format!("invalid NC in --pin-shells '{raw}'"))?;
+            let (a, b) = raw.split_once(',').ok_or_else(|| {
+                CliError::Usage(format!("--pin-shells expects NF,NC, got '{raw}'"))
+            })?;
+            let nf = a.trim().parse::<usize>().map_err(|_| {
+                CliError::Usage(format!("invalid NF in --pin-shells '{raw}'"))
+            })?;
+            let nc = b.trim().parse::<usize>().map_err(|_| {
+                CliError::Usage(format!("invalid NC in --pin-shells '{raw}'"))
+            })?;
             prec.apply_pin_shells_override(nf, nc)?;
             Ok(true)
         }
@@ -786,12 +831,12 @@ fn parse_precision_numeric_flag(
 /// `Ok(false)` if `args[*i]` is not a precision flag.
 ///
 /// # Errors
-/// Returns an error message on invalid flag syntax or out-of-range values.
+/// Returns [`CliError::Usage`] on invalid flag syntax or out-of-range values.
 pub(crate) fn parse_precision_flag(
     args: &[String],
     i: &mut usize,
     prec: &mut SimPrecision,
-) -> Result<bool, String> {
+) -> CliResult<bool> {
     let Some(arg) = args.get(*i).map(String::as_str) else {
         return Ok(false);
     };
@@ -818,7 +863,8 @@ pub(crate) fn parse_precision_flag(
         "--tol" => {
             let tier = crate::benchmarks::cpu_drivers::SolverTolTier::parse(next_val(
                 args, i, "--tol",
-            )?)?;
+            )?)
+            .map_err(|e| CliError::Usage(e.to_string()))?;
             prec.eigen_tol = tier.eigen_tol();
             Ok(true)
         }
@@ -855,99 +901,102 @@ pub(crate) fn parse_precision_flag(
 /// Writes `precision_config.csv` (`parameter,value`) summarizing all resolved precision settings.
 ///
 /// # Errors
-/// Returns an error if creating parent directories or writing the CSV fails.
+/// Returns [`CliError::StdIo`] if creating parent directories or writing the CSV fails.
 pub(crate) fn write_precision_config_csv(
     path: &Path,
     prec: &SimPrecision,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir precision csv: {e}"))?;
+        fs::create_dir_all(parent)?;
     }
-    let mut f =
-        fs::File::create(path).map_err(|e| format!("create precision csv: {e}"))?;
+    let mut f = fs::File::create(path)?;
     let gpu_shells = prec.clamped_gpu_pin_shells();
-    let rows = [
-        ("tier", prec.tier.as_str().to_owned()),
-        ("k_tol", format!("{:.3e}", prec.eigen_tol.k_tol)),
-        ("flux_tol", format!("{:.3e}", prec.eigen_tol.flux_tol)),
-        ("fiss_tol", format!("{:.3e}", prec.eigen_tol.fiss_tol)),
-        ("inner_floor", format!("{:.3e}", prec.eigen_tol.inner_floor)),
-        ("th_tol_k", format!("{:.3e}", prec.th_tol)),
-        (
-            "m2_viz_hexz",
-            format!("Tri({})x{}", prec.viz_hex_subdiv, prec.viz_hex_nz),
-        ),
-        (
-            "m2_viz_rz",
-            format!("{}x{}", prec.viz_rz_nr, prec.viz_rz_nz),
-        ),
-        (
-            "m3_eigen_hexz",
-            format!("Tri({})x{}", prec.eigen_hex_subdiv, prec.eigen_hex_nz),
-        ),
-        (
-            "m4_deplete",
-            format!(
-                "{}x{}x{}_{}",
-                prec.deplete_nr,
-                prec.deplete_nz,
-                prec.deplete_steps,
-                if prec.deplete_leqi { "LEQI" } else { "CELI" }
-            ),
-        ),
-        (
-            "m5_th_rz",
-            format!(
-                "({}+{}+{})x{} ({}+{}sh)",
+    let mode = if prec.deplete_leqi { "LEQI" } else { "CELI" };
+    writeln!(f, "parameter,value")?;
+    writeln!(f, "tier,\"{}\"", prec.tier.as_str())
+        .and_then(|()| writeln!(f, "k_tol,\"{:.3e}\"", prec.eigen_tol.k_tol))
+        .and_then(|()| writeln!(f, "flux_tol,\"{:.3e}\"", prec.eigen_tol.flux_tol))
+        .and_then(|()| writeln!(f, "fiss_tol,\"{:.3e}\"", prec.eigen_tol.fiss_tol))
+        .and_then(|()| writeln!(f, "inner_floor,\"{:.3e}\"", prec.eigen_tol.inner_floor))
+        .and_then(|()| writeln!(f, "th_tol_k,\"{:.3e}\"", prec.th_tol))
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m2_viz_hexz,\"Tri({})x{}\"",
+                prec.viz_hex_subdiv, prec.viz_hex_nz
+            )
+        })
+        .and_then(|()| writeln!(f, "m2_viz_rz,\"{}x{}\"", prec.viz_rz_nr, prec.viz_rz_nz))
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m3_eigen_hexz,\"Tri({})x{}\"",
+                prec.eigen_hex_subdiv, prec.eigen_hex_nz
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m4_deplete,\"{}x{}x{}_{mode}\"",
+                prec.deplete_nr, prec.deplete_nz, prec.deplete_steps
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m5_th_rz,\"({}+{}+{})x{} ({}+{}sh)\"",
                 prec.th_rings.0,
                 prec.th_rings.1,
                 prec.th_rings.2,
                 prec.th_nz,
                 prec.th_pin_shells.0,
                 prec.th_pin_shells.1
-            ),
-        ),
-        (
-            "m6_transient",
-            format!(
-                "{}x{}_steps={}",
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m6_transient,\"{}x{}_steps={}\"",
                 prec.trans_nr, prec.trans_nz, prec.trans_bdf2_steps
-            ),
-        ),
-        (
-            "m7a_spx",
-            format!(
-                "{}x{}_scurve={}",
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m7a_spx,\"{}x{}_scurve={}\"",
                 subdiv_label(prec.spx_subdiv),
                 prec.spx_nz,
                 prec.spx_scurve_pts
-            ),
-        ),
-        (
-            "m7a_oecd",
-            format!("{}x{}x{}", prec.oecd_nr, prec.oecd_nz, prec.oecd_steps),
-        ),
-        (
-            "m7b_nem",
-            format!(
-                "ref_tri={} sector={}L/{}L cusp={}%",
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m7a_oecd,\"{}x{}x{}\"",
+                prec.oecd_nr, prec.oecd_nz, prec.oecd_steps
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m7b_nem,\"ref_tri={} sector={}L/{}L cusp={}%\"",
                 prec.m7b_conv_ref_tri,
                 prec.m7b_sector_nz,
                 prec.m7b_sector_ref_nz,
                 prec.m7b_cusp_step_pct
-            ),
-        ),
-        (
-            "m8a_subchannel",
-            format!(
-                "nhot={} nz={} shells({}+{})",
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m8a_subchannel,\"nhot={} nz={} shells({}+{})\"",
                 prec.m8a_nhot, prec.m8a_nz, prec.m8a_pin_shells.0, prec.m8a_pin_shells.1
-            ),
-        ),
-        (
-            "m8b_gpu",
-            format!(
-                "{}x{} cram={} th_nz={} shells({}+{}) full117k={}",
+            )
+        })
+        .and_then(|()| {
+            writeln!(
+                f,
+                "m8b_gpu,\"{}x{} cram={} th_nz={} shells({}+{}) full117k={}\"",
                 subdiv_label(prec.m8b_subdiv),
                 prec.m8b_nz,
                 prec.m8b_cram_zones,
@@ -955,14 +1004,8 @@ pub(crate) fn write_precision_config_csv(
                 gpu_shells.0,
                 gpu_shells.1,
                 prec.m8b_full_117k
-            ),
-        ),
-    ];
-    writeln!(f, "parameter,value").map_err(|e| format!("write precision hdr: {e}"))?;
-    for (k, v) in rows {
-        writeln!(f, "{k},\"{}\"", v.replace('"', "\"\""))
-            .map_err(|e| format!("write precision row: {e}"))?;
-    }
+            )
+        })?;
     Ok(())
 }
 
@@ -1058,10 +1101,10 @@ mod tests {
     }
 
     #[test]
-    fn precision_config_csv_is_valid_two_column_csv() -> Result<(), String> {
+    fn precision_config_csv_is_valid_two_column_csv() -> CliResult<()> {
         let dir =
             std::env::temp_dir().join(format!("atome_prec_csv_{}", std::process::id()));
-        fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+        fs::create_dir_all(&dir)?;
         for tier in [
             PrecisionTier::Fast,
             PrecisionTier::Standard,
@@ -1072,13 +1115,13 @@ mod tests {
             let p = dir.join(format!("{}.csv", tier.as_str()));
             let prec = SimPrecision::from_tier(tier);
             write_precision_config_csv(&p, &prec)?;
-            let text = fs::read_to_string(&p).map_err(|e| format!("read: {e}"))?;
+            let text = fs::read_to_string(&p)?;
             let mut lines = text.lines();
             assert_eq!(lines.next(), Some("parameter,value"));
             for line in lines {
-                let (key, val) = line
-                    .split_once(',')
-                    .ok_or_else(|| format!("missing delimiter in '{line}'"))?;
+                let (key, val) = line.split_once(',').ok_or_else(|| {
+                    CliError::Runtime(format!("missing delimiter in '{line}'"))
+                })?;
                 assert!(!key.is_empty() && !key.contains(','));
                 assert!(
                     val.starts_with('"') && val.ends_with('"'),

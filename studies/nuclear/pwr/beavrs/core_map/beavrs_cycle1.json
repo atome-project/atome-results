@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "name": "MIT BEAVRS HZP Cycle 1",
+  "reference": "Horelik et al., MIT Benchmark for Evaluation And Validation of Reactor Simulations (BEAVRS Rev 2.0.2, 2018)",
+  "pressure_pa": 15513000.0,
+  "inlet_temp_k": 566.48,
+  "rated_power_mwth": 3411.0,
+  "n_assemblies_full": 193,
+  "assembly_pitch_cm": 21.5036,
+  "active_height_cm": 365.76,
+  "enrichments_wt_pct": [1.6, 2.4, 3.1],
+  "enrichment_counts": [65, 64, 64],
+  "control_banks": ["A", "B", "C", "D", "SA", "SB", "SC", "SD", "SE"],
+  "hzp_measured_boron_ppm": {
+    "ARO": 975.0,
+    "Bank_D_in": 902.0,
+    "Bank_CD_in": 810.0,
+    "All_in_ex_SA": 640.0
+  },
+  "reactivity_gate_pcm": 50.0,
+  "sig_a_per_ppm": [2.2e-7, 1.35e-5]
+}

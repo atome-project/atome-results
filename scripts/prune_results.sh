@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Result pruner removing ParaView VTU/PVD dumps, duplicate GPU tier SVGs, and raw
-# unreferenced time-series CSVs from docs/results/ and docs/results_gpu/.
+# unreferenced time-series CSVs from studies/nuclear/sfr/superphenix/results/ and benchmarks/results_gpu/.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,7 +12,7 @@ usage() {
 Usage:
   scripts/prune_results.sh [--dry-run] [--gpu-slot <dir>]
 
-Without arguments, prunes both studies/sfr/superphenix/results/ and all slot/tier directories under
+Without arguments, prunes both studies/nuclear/sfr/superphenix/results/ and all slot/tier directories under
 benchmarks/results_gpu/ (leaving benchmarks/results_gpu/subchannel_zoom/ intact).
 With --gpu-slot <dir>, prunes only the specified GPU slot/tier directory.
 With --dry-run, prints files that would be removed without deleting anything and
@@ -69,7 +69,7 @@ prune_gpu_slot() {
         ;;
       bepu_synthetic/*.csv|bepu_synthetic/*.svg|bepu_jeff33/*.csv|bepu_jeff33/*.svg|bepu_jeff33/*.json|pin_cutouts/*.csv|pin_cutouts/*.svg)
         ;;
-      g4_hero/*.csv|g4_hero/*.svg|g4_hero/*.txt|openmc_ce_validation/*.csv|openmc_ce_validation/*.svg|openmc_ce_validation/*.json|openmc_ce_validation/*.txt|fullcore_workflows/*|spx_ce_bench/*.csv|spx_ce_bench/*.txt)
+      g4_hero/*.csv|g4_hero/*.svg|g4_hero/*.txt|openmc_ce_validation/*.csv|openmc_ce_validation/*.svg|openmc_ce_validation/*.json|openmc_ce_validation/*.txt|fullcore_workflows/*|spx_ce_bench/*.csv|spx_ce_bench/*.txt|astro/*|mc/*|l4_v020_micro/*|l4_v3_micro/*|ncu_spmv/*)
         ;;
       *)
         maybe_rm_file "${f}"
@@ -82,7 +82,7 @@ prune_gpu_slot() {
 }
 
 prune_cpu_results() {
-  local res_dir="${ROOT_DIR}/studies/sfr/superphenix/results"
+  local res_dir="${ROOT_DIR}/studies/nuclear/sfr/superphenix/results"
   [[ -d "${res_dir}" ]] || return 0
   while IFS= read -r -d '' f; do
     maybe_rm_file "${f}"

@@ -1,7 +1,33 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Shared shell helpers for Atome scripts (path normalization, sibling-repo resolution,
-# SHA-256 verification, GPU compute-capability slot mapping, Ubuntu HDF5 fallback, JSON).
+# SHA-256 verification, GPU compute-capability slot mapping, Ubuntu HDF5 fallback, JSON,
+# structured stderr logging, and ERR trap diagnostics).
+# Caller contract: source this library from scripts running with `set -euo pipefail`.
+
+atome_log_info() {
+  printf '%s [INFO] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+atome_log_warn() {
+  printf '%s [WARN] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+atome_log_err() {
+  printf '%s [ERROR] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+_atome_on_err() {
+  local rc="${1:-1}"
+  local line="${2:-0}"
+  local cmd="${3:-unknown}"
+  atome_log_err "line ${line}: command \`${cmd}\` exited with status ${rc}"
+}
+
+atome_enable_err_trap() {
+  set -o errtrace
+  trap '_atome_on_err "$?" "${LINENO}" "${BASH_COMMAND}"' ERR
+}
 
 atome_abs_path() {
   local p="$1"
@@ -18,6 +44,7 @@ atome_resolve_repos() {
   export ATOME_ORG_DIR="${org_dir}"
   export ATOME_CORE_DIR="${ATOME_CORE_DIR:-${org_dir}/atome-core}"
   export ATOME_NUCLEAR_DIR="${ATOME_NUCLEAR_DIR:-${org_dir}/atome-nuclear}"
+  export ATOME_ASTRO_DIR="${ATOME_ASTRO_DIR:-${org_dir}/atome-astro}"
   export ATOME_RESULTS_DIR="${ATOME_RESULTS_DIR:-${org_dir}/atome-results}"
   export ATOME_NDGEN_DIR="${ATOME_NDGEN_DIR:-${org_dir}/atome-ndgen}"
   export ATOME_CUDA_DIR="${ATOME_CUDA_DIR:-${ATOME_NUCLEAR_DIR}/crates/atome-cuda}"

@@ -1,0 +1,9 @@
+solver,subdivision,nz,preset,k_openmc,k_bundle,k_ce,dk_total_pcm,drho_total_pcm,drho_data_pcm,drho_solver_pcm,c3_power_mean_pct,c3_power_rms_pct,c3_power_max_pct,secs_bundle
+nem,tri1,18,cmp,1.03798500,1.03797214,NaN,-1.29,-1.19,NaN,NaN,0.1917,0.2322,0.6008,6.15
+nem,tri1,40,cmp,1.03798500,1.03794091,NaN,-4.41,-4.09,NaN,NaN,0.1904,0.2268,0.5808,13.09
+nem,tri2,18,cmp,1.03798500,1.03750275,NaN,-48.23,-44.78,NaN,NaN,0.2176,0.2593,0.5620,34.76
+nem,tri2,40,cmp,1.03798500,1.03746392,NaN,-52.11,-48.39,NaN,NaN,0.2361,0.2820,0.6012,70.28
+sn,tri1,18,cmp,1.03798500,1.03692101,NaN,-106.40,-98.86,NaN,NaN,0.6090,0.6740,1.2871,325.68
+sn,tri1,40,cmp,1.03798500,1.03785121,NaN,-13.38,-12.42,NaN,NaN,0.5088,0.5635,1.0167,509.80
+sn,tri2,18,cmp,1.03798500,1.03716684,NaN,-81.82,-76.00,NaN,NaN,0.4190,0.4675,0.8938,1499.95
+sn,tri2,40,cmp,1.03798500,1.03798321,NaN,-0.18,-0.17,NaN,NaN,0.3847,0.4309,0.7765,1630.10

@@ -1,0 +1,2 @@
+spin,n_angles,max_rel_err,rms_rel_err,alpha_left_m,alpha_right_m,passed
+0.000,32,1.604329e-9,1.604329e-9,-5.196152,5.196152,true

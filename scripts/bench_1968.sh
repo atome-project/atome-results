@@ -163,15 +163,16 @@ run_stage() {
 if [[ "${TIME_BUILD}" -eq 1 ]]; then
   CFG_CACHE="/content/atome_local/jeff33_work/json/build_config.json"
   [[ -f "${CFG_CACHE}" ]] || CFG_CACHE="${HOME}/.cache/atome_local/jeff33_work/json/build_config.json"
-  if [[ -n "${ATOME_SERVICE_A_BIN:-}" && -f "${CFG_CACHE}" ]]; then
-    run_stage "service_a_1968_collapse" "cpu" \
-      "${ATOME_SERVICE_A_BIN}" build-from-endf "${CFG_CACHE}" "${OUT_DIR}/tmp_bundle_timing"
+  ndgen_bin="${ATOME_NDGEN_BIN:-${ATOME_SERVICE_A_BIN:-}}"
+  if [[ -n "${ndgen_bin}" && -f "${CFG_CACHE}" ]]; then
+    run_stage "atome_ndgen_1968_collapse" "cpu" \
+      "${ndgen_bin}" build-from-endf "${CFG_CACHE}" "${OUT_DIR}/tmp_bundle_timing"
     [[ "${DRY_RUN}" -eq 1 ]] || rm -rf "${OUT_DIR}/tmp_bundle_timing"
   elif [[ "${DRY_RUN}" -eq 1 ]]; then
-    run_stage "service_a_1968_collapse" "cpu" \
-      "${ATOME_SERVICE_A_BIN:-atome_service_a}" build-from-endf "${CFG_CACHE}" "${OUT_DIR}/tmp_bundle_timing"
+    run_stage "atome_ndgen_1968_collapse" "cpu" \
+      "${ndgen_bin:-atome-ndgen}" build-from-endf "${CFG_CACHE}" "${OUT_DIR}/tmp_bundle_timing"
   else
-    echo "[bench-1968] skipping --time-build (set ATOME_SERVICE_A_BIN and ensure ${CFG_CACHE} exists)"
+    echo "[bench-1968] skipping --time-build (set ATOME_NDGEN_BIN and ensure ${CFG_CACHE} exists)"
   fi
 fi
 

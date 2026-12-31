@@ -32,29 +32,30 @@ use crate::benchmarks::spx_core::{
     load_spx_core_map_for_preset, resolve_spx_region_indices,
     solve_spx_eig_state_xs_with_mode, spx_regions_3d,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{SimPrecision, parse_precision_flag};
 
-// - structures section                                                               - //
+// - options structures section                                                       - //
 
 /// Options for running [`run_spx_ce_bench_with_backend`].
 #[derive(Clone, Debug)]
 pub(crate) struct SpxCeBenchOpts {
     /// Superphénix commissioning presets to evaluate (`cmp`, `c1d`, `nominal`).
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Optional external `NuclearDataBundle` directory (`None` uses built-in synthetic v1.5).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Precision configuration (`fast | standard | fine | ultra | extreme`).
-    pub precision: SimPrecision,
+    pub(crate) precision: SimPrecision,
     /// Isothermal fuel and blanket temperature `[K]`.
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Isothermal sodium and structure temperature `[K]`.
-    pub t_na_k: f64,
+    pub(crate) t_na_k: f64,
     /// Optional root directory containing `<preset>/statepoint.*.h5` (or direct `statepoint.*.h5`).
-    pub openmc_dir: Option<PathBuf>,
+    pub(crate) openmc_dir: Option<PathBuf>,
     /// Whether to perform continuous partial-rod critical `SCP` insertion search per preset.
-    pub critical_search: bool,
+    pub(crate) critical_search: bool,
     /// Force homogeneous zero escape XS (`sigma_e = 0`) and unit `SPH = 1.0` (for `--mode hom` CE).
-    pub hom_ce: bool,
+    pub(crate) hom_ce: bool,
 }
 
 impl Default for SpxCeBenchOpts {
@@ -80,67 +81,67 @@ impl Default for SpxCeBenchOpts {
 #[derive(Clone, Debug)]
 pub(crate) struct PresetCeSummary {
     /// Preset tag (`cmp`, `c1d`, `nominal`).
-    pub preset: String,
+    pub(crate) preset: String,
     /// Active MOX subassembly count (`358`, `325`, or `376`).
-    pub n_mox_sas: usize,
+    pub(crate) n_mox_sas: usize,
     /// `DIMEP` diluent subassembly count (`18`, `51`, or `0`).
-    pub n_dimep_sas: usize,
+    pub(crate) n_dimep_sas: usize,
     /// Physical MOX fuel pin count.
-    pub n_mox_pins: usize,
+    pub(crate) n_mox_pins: usize,
     /// Physical radial blanket UO2 pin count.
-    pub n_rb_pins: usize,
+    pub(crate) n_rb_pins: usize,
     /// Unrodded all-rods-out `k_eff`.
-    pub k_aro: f64,
+    pub(crate) k_aro: f64,
     /// Full `21-SCP` all-rods-in `k_eff`.
-    pub k_ari: f64,
+    pub(crate) k_ari: f64,
     /// Full `21-SCP` reactivity insertion `(k_ari - k_aro) / (k_aro * k_ari) * 1e5` `[pcm]`.
-    pub drho_21scp_pcm: f64,
+    pub(crate) drho_21scp_pcm: f64,
     /// Inner 6-rod `SCP` curtain reactivity insertion `[pcm]`.
-    pub drho_scp_inner6_pcm: f64,
+    pub(crate) drho_scp_inner6_pcm: f64,
     /// Outer 15-rod `SCP` curtain reactivity insertion `[pcm]`.
-    pub drho_scp_outer15_pcm: f64,
+    pub(crate) drho_scp_outer15_pcm: f64,
     /// Backup 3-rod `SAC` curtain reactivity insertion `[pcm]`.
-    pub drho_sac3_pcm: f64,
+    pub(crate) drho_sac3_pcm: f64,
     /// Control-rod shadowing/interaction `drho_21scp - (drho_in6 + drho_out15)` `[pcm]`.
-    pub scp_shadowing_pcm: f64,
+    pub(crate) scp_shadowing_pcm: f64,
     /// Criticality search classification (`CRITICAL`, `SUBCRITICAL_ARO`, `SUPERCRITICAL_ARI`, `SKIPPED`).
-    pub crit_status: String,
+    pub(crate) crit_status: String,
     /// Critical `21-SCP` fractional insertion (`0.0..=1.0`).
-    pub crit_scp_ins_frac: f64,
+    pub(crate) crit_scp_ins_frac: f64,
     /// Critical `21-SCP` withdrawn height above bottom of active core `[cm]`.
-    pub crit_scp_height_cm: f64,
+    pub(crate) crit_scp_height_cm: f64,
     /// `k_eff` achieved at critical search stop.
-    pub k_at_crit: f64,
+    pub(crate) k_at_crit: f64,
     /// Matched `OpenMC` statepoint path (`N/A` if absent).
-    pub openmc_statepoint: String,
+    pub(crate) openmc_statepoint: String,
     /// `OpenMC` `k_combined` (`NaN` if absent).
-    pub openmc_k_eff: f64,
+    pub(crate) openmc_k_eff: f64,
     /// `OpenMC` 1-sigma `k_eff` uncertainty `[pcm]` (`NaN` if absent).
-    pub openmc_k_std_pcm: f64,
+    pub(crate) openmc_k_std_pcm: f64,
     /// `(k_atome_aro - k_openmc) * 1e5` `[pcm]` (`NaN` if absent).
-    pub ce_dk_pcm: f64,
+    pub(crate) ce_dk_pcm: f64,
     /// `(1/k_openmc - 1/k_atome_aro) * 1e5` `[pcm]` (`NaN` if absent).
-    pub ce_drho_pcm: f64,
+    pub(crate) ce_drho_pcm: f64,
     /// Normalized MOX subassembly fission power RMS difference `[%]` (`NaN` if absent).
-    pub mox_power_rms_pct: f64,
+    pub(crate) mox_power_rms_pct: f64,
     /// Normalized MOX subassembly fission power max `|diff|` `[%]` (`NaN` if absent).
-    pub mox_power_max_pct: f64,
+    pub(crate) mox_power_max_pct: f64,
     /// Inner-core MOX subassembly power RMS difference `[%]` (`NaN` if absent).
-    pub ic_power_rms_pct: f64,
+    pub(crate) ic_power_rms_pct: f64,
     /// Outer-core MOX subassembly power RMS difference `[%]` (`NaN` if absent).
-    pub oc_power_rms_pct: f64,
+    pub(crate) oc_power_rms_pct: f64,
     /// Internal `C3` 120-degree sector asymmetry RMS `[%]` on Atome MOX powers (`NaN` if absent).
-    pub atome_c3_asym_rms_pct: f64,
+    pub(crate) atome_c3_asym_rms_pct: f64,
     /// Internal `C3` 120-degree sector asymmetry RMS `[%]` on `OpenMC` MOX powers (`NaN` if absent).
-    pub openmc_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
     /// Maximum internal `C3` 120-degree sector asymmetry `[%]` on `OpenMC` MOX powers (`NaN` if absent).
-    pub openmc_c3_asym_max_pct: f64,
+    pub(crate) openmc_c3_asym_max_pct: f64,
     /// `C3`-folded MOX subassembly power `C - E` RMS `[%]` after averaging 120-degree `OpenMC` sectors (`NaN` if absent).
-    pub c3_folded_mox_rms_pct: f64,
+    pub(crate) c3_folded_mox_rms_pct: f64,
     /// Maximum `C3`-folded MOX subassembly power `C - E` difference `[%]` (`NaN` if absent).
-    pub c3_folded_mox_max_pct: f64,
+    pub(crate) c3_folded_mox_max_pct: f64,
     /// Preset wall time `[s]`.
-    pub wall_time_s: f64,
+    pub(crate) wall_time_s: f64,
 }
 
 /// `C3` rotational symmetry folding diagnostics (`[%]`) over active MOX assemblies.
@@ -156,36 +157,36 @@ struct C3FoldingMetrics {
 /// Relative assembly power comparison metrics between Atome and `OpenMC`.
 #[derive(Clone, Debug)]
 pub(crate) struct SaPowerComparison {
-    pub mox_rms_pct: f64,
-    pub mox_max_pct: f64,
-    pub ic_rms_pct: f64,
-    pub oc_rms_pct: f64,
-    pub atome_c3_asym_rms_pct: f64,
-    pub openmc_c3_asym_rms_pct: f64,
-    pub openmc_c3_asym_max_pct: f64,
-    pub c3_folded_mox_rms_pct: f64,
-    pub c3_folded_mox_max_pct: f64,
-    pub atome_norm: Vec<f64>,
-    pub openmc_norm: Vec<f64>,
-    pub diff_pct: Vec<f64>,
+    pub(crate) mox_rms_pct: f64,
+    pub(crate) mox_max_pct: f64,
+    pub(crate) ic_rms_pct: f64,
+    pub(crate) oc_rms_pct: f64,
+    pub(crate) atome_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
+    pub(crate) openmc_c3_asym_max_pct: f64,
+    pub(crate) c3_folded_mox_rms_pct: f64,
+    pub(crate) c3_folded_mox_max_pct: f64,
+    pub(crate) atome_norm: Vec<f64>,
+    pub(crate) openmc_norm: Vec<f64>,
+    pub(crate) diff_pct: Vec<f64>,
 }
 
 /// Full output returned by [`run_spx_ce_bench_with_backend`].
 #[derive(Clone, Debug)]
 pub(crate) struct SpxCeBenchSummary {
     /// Per-preset evaluation records.
-    pub presets: Vec<PresetCeSummary>,
+    pub(crate) presets: Vec<PresetCeSummary>,
     /// `C1D -> CMP` reactivity swing `[pcm]` if both presets ran (`NaN` otherwise).
-    pub drho_c1d_to_cmp_pcm: f64,
+    pub(crate) drho_c1d_to_cmp_pcm: f64,
     /// `CMP -> Nominal` reactivity swing `[pcm]` if both presets ran (`NaN` otherwise).
-    pub drho_cmp_to_nominal_pcm: f64,
+    pub(crate) drho_cmp_to_nominal_pcm: f64,
     /// Active XS evaluation mode label (`hom_ce` or `bundle_het`).
-    pub xs_mode: String,
+    pub(crate) xs_mode: String,
     /// Total wall time `[s]`.
-    pub wall_time_s: f64,
+    pub(crate) wall_time_s: f64,
 }
 
-// - functions section                                                                - //
+// - reactivity and bundle helpers section                                            - //
 
 /// Computes reactivity change `rho(k_after) - rho(k_before)` `[pcm]`.
 fn reactivity_diff_pcm(k_before: f64, k_after: f64) -> f64 {
@@ -198,10 +199,10 @@ fn compute_sa_fission_power(
     phi: &FluxVec,
     mesh: &HexZMesh,
     n_hex: usize,
-) -> Result<Vec<f64>, String> {
+) -> CliResult<Vec<f64>> {
     let (qp, qd) = op
         .cell_prompt_and_decay_power(&phi.0)
-        .map_err(|e| format!("sa power: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("sa power: {e:?}")))?;
     let vols = mesh.cell_volumes();
     let nz = mesh.nz();
     let cph = mesh.base_2d().cells_per_hex();
@@ -209,8 +210,10 @@ fn compute_sa_fission_power(
     for iz in 0..nz {
         for (sa_idx, slot) in sa_w.iter_mut().enumerate() {
             for sub in 0..cph {
-                let c = prism_cell_index(iz, sa_idx, sub, n_hex, cph)
-                    .ok_or_else(|| "sa power cell index overflow".to_string())?;
+                let c =
+                    prism_cell_index(iz, sa_idx, sub, n_hex, cph).ok_or_else(|| {
+                        CliError::Runtime("sa power cell index overflow".to_string())
+                    })?;
                 *slot += (qp[c] + qd[c]) * vols[c];
             }
         }
@@ -222,19 +225,19 @@ fn compute_sa_fission_power(
 /// (`mean = 1.0` per MOX assembly) and computes RMS and max relative differences `[%]`.
 ///
 /// # Errors
-/// Returns `Err(String)` if tally length disagrees with `map.assemblies.len()` or total MOX power is non-positive.
+/// Returns `Err` if tally length disagrees with `map.assemblies.len()` or total MOX power is non-positive.
 pub(crate) fn compare_mox_sa_powers(
     map: &CoreMap,
     atome_w: &[f64],
     openmc_bins: &[f64],
-) -> Result<SaPowerComparison, String> {
+) -> CliResult<SaPowerComparison> {
     let n_sa = map.assemblies.len();
     if atome_w.len() != n_sa || openmc_bins.len() != n_sa {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "SA power length mismatch: map={n_sa}, atome={}, openmc={}",
             atome_w.len(),
             openmc_bins.len()
-        ));
+        )));
     }
     let is_mox = |z: AssemblyZone| {
         matches!(z, AssemblyZone::InnerCoreMox | AssemblyZone::OuterCoreMox)
@@ -255,7 +258,9 @@ pub(crate) fn compare_mox_sa_powers(
         .map(|(i, _)| openmc_bins[i].max(0.0))
         .sum();
     if sum_a <= 0.0 || sum_e <= 0.0 || n_mox == 0 {
-        return Err("non-positive MOX power sum in compare_mox_sa_powers".to_string());
+        return Err(CliError::Runtime(
+            "non-positive MOX power sum in compare_mox_sa_powers".to_string(),
+        ));
     }
     let norm_a = usize_to_f64(n_mox) / sum_a;
     let norm_e = usize_to_f64(n_mox) / sum_e;
@@ -380,23 +385,40 @@ fn compute_c3_folding_metrics(
 fn find_statepoint_in_dir(dir: &Path) -> Option<PathBuf> {
     let entries = fs::read_dir(dir).ok()?;
     let mut best: Option<(u64, PathBuf)> = None;
+    let mut has_seed_sp = false;
     for entry in entries.flatten() {
         let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
         let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if let Some(rest) = fname.strip_prefix("statepoint.")
-            && let Some(num_s) = rest.strip_suffix(".h5")
-            && let Ok(batch) = num_s.parse::<u64>()
-            && best.as_ref().is_none_or(|(b, _)| batch > *b)
+        if p.is_file() {
+            if let Some(rest) = fname.strip_prefix("statepoint.")
+                && let Some(num_s) = rest.strip_suffix(".h5")
+                && let Ok(batch) = num_s.parse::<u64>()
+                && best.as_ref().is_none_or(|(b, _)| batch > *b)
+            {
+                best = Some((batch, p));
+            }
+        } else if p.is_dir()
+            && fname.starts_with("seed_")
+            && let Ok(sub_entries) = fs::read_dir(&p)
         {
-            best = Some((batch, p));
+            for sub in sub_entries.flatten() {
+                if let Some(sf) = sub.file_name().to_str()
+                    && sf.starts_with("statepoint.")
+                    && Path::new(sf)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
+                    && sub.path().is_file()
+                {
+                    has_seed_sp = true;
+                    break;
+                }
+            }
         }
     }
     best.map(|(_, p)| p)
+        .or_else(|| has_seed_sp.then(|| dir.to_path_buf()))
 }
 
 /// Resolves an `OpenMC` statepoint file for `preset` from either a direct file path,
@@ -439,7 +461,7 @@ fn search_critical_scp_ins(
     ax_kinds: &[AxialZoneKind],
     bracket: &RodBracket<'_>,
     backend: &mut ComputeBackend,
-) -> Result<(String, f64, f64), String> {
+) -> CliResult<(String, f64, f64)> {
     let (xs_aro, xs_ari, k_aro, k_ari, phi_aro) = (
         bracket.xs_aro,
         bracket.xs_ari,
@@ -471,7 +493,7 @@ fn search_critical_scp_ins(
         let span = hi - lo;
         let ins = secant.clamp(lo + 0.1 * span, hi - 0.1 * span);
         let weights = build_core_rod_weights_3d(map, ax_kinds, cph, ins, ins, 0.0)
-            .map_err(|e| format!("crit weights: {e:?}"))?;
+            .map_err(|e| CliError::Runtime(format!("crit weights: {e:?}")))?;
         let xs_blend = blend_partial_rod_macro_xs(
             xs_aro,
             xs_ari,
@@ -479,7 +501,7 @@ fn search_critical_scp_ins(
             None,
             Some(ctx.mesh),
         )
-        .map_err(|e| format!("crit blend: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("crit blend: {e:?}")))?;
         let op = MultiGroupOperator::assemble_with_pattern(
             ctx.neut.mode,
             ctx.mesh,
@@ -487,7 +509,7 @@ fn search_critical_scp_ins(
             ctx.neut.config.precond,
             ctx.pattern,
         )
-        .map_err(|e| format!("crit assemble: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("crit assemble: {e:?}")))?;
         let (flux, k_cur) = if let Some(cfg) = ctx.cmfd {
             let sol = backend
                 .solve_eigen_cmfd(
@@ -533,7 +555,7 @@ pub(crate) fn write_power_comparison_outputs(
     preset: SpxCorePreset,
     map: &CoreMap,
     cmp: &SaPowerComparison,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut csv = String::from("sa_idx,q,r,ring,zone,atome_norm,openmc_norm,diff_pct\n");
     let mut coords = Vec::with_capacity(map.assemblies.len());
     let mut regs = Vec::with_capacity(map.assemblies.len());
@@ -558,7 +580,7 @@ pub(crate) fn write_power_comparison_outputs(
     }
     let csv_path = out_dir.join(format!("spx_ce_power_{}.csv", preset.as_str()));
     fs::write(&csv_path, csv)
-        .map_err(|e| format!("write '{}': {e}", csv_path.display()))?;
+        .map_err(|e| CliError::Runtime(format!("write '{}': {e}", csv_path.display())))?;
 
     let hex_2d = Hex2dMesh::new(
         &coords,
@@ -568,7 +590,7 @@ pub(crate) fn write_power_comparison_outputs(
         None,
         BoundaryCond::Vacuum,
     )
-    .map_err(|e| format!("ce power plot 2d mesh: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("ce power plot 2d mesh: {e:?}")))?;
     let title = format!(
         "Superphenix ({}) MOX Power C - E vs OpenMC CE",
         preset.as_str().to_uppercase()
@@ -595,10 +617,10 @@ pub(crate) fn write_power_comparison_outputs(
             show_cell_edges: true,
         },
     )
-    .map_err(|e| format!("write svg '{}': {e}", svg_path.display()))
+    .map_err(|e| CliError::Runtime(format!("write svg '{}': {e}", svg_path.display())))
 }
 
-// - structures section                                                               - //
+// - openmc metrics structures section                                                - //
 
 /// `OpenMC` `CE` comparison metrics (`k_eff`, `C - E` reactivity `[pcm]`, `MOX` power diffs and
 /// `C3` folding asymmetry `[%]`), filled with `NaN` when no statepoint is supplied.
@@ -643,7 +665,7 @@ impl OpenMcEvalMetrics {
     }
 }
 
-// - functions section                                                                - //
+// - openmc evaluation helpers section                                                - //
 
 /// Loads the optional `OpenMC` statepoint, computes `k_eff` reactivity and `MOX` power `C - E`
 /// metrics, and exports per-preset power comparison artifacts when tallies match `map`.
@@ -654,18 +676,29 @@ fn evaluate_openmc_comparison(
     map: &CoreMap,
     k_aro: f64,
     sa_w: &[f64],
-) -> Result<OpenMcEvalMetrics, String> {
+) -> CliResult<OpenMcEvalMetrics> {
     let Some(sp_path) = sp_opt else {
         return Ok(OpenMcEvalMetrics::absent());
     };
-    let sp: OpenMcCoreStatepoint = load_openmc_core_statepoint(&sp_path, 1)
-        .map_err(|e| format!("load OpenMC '{}': {e:?}", sp_path.display()))?;
-    let mut metrics = OpenMcEvalMetrics {
-        sp_label: sp_path
+    let sp: OpenMcCoreStatepoint =
+        load_openmc_core_statepoint(&sp_path, 1).map_err(|e| {
+            CliError::Runtime(format!("load OpenMC '{}': {e:?}", sp_path.display()))
+        })?;
+    let sp_label = if sp_path.is_dir() {
+        let dir_name = sp_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pooled");
+        format!("{dir_name}/pooled")
+    } else {
+        sp_path
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("statepoint.h5")
-            .to_string(),
+            .to_string()
+    };
+    let mut metrics = OpenMcEvalMetrics {
+        sp_label,
         k_eff: sp.k_combined,
         k_std_pcm: sp.k_std * 1.0e5,
         dk_pcm: (k_aro - sp.k_combined) * 1.0e5,
@@ -688,7 +721,7 @@ fn evaluate_openmc_comparison(
     Ok(metrics)
 }
 
-// - structures section                                                               - //
+// - rod state structures section                                                     - //
 
 /// Solved `ARO`, `ARI`, inner-6, outer-15, `SAC-3`, and optional critical-`SCP` states for one
 /// preset.
@@ -704,7 +737,7 @@ struct RodStatesOut {
     k_crit: f64,
 }
 
-// - functions section                                                                - //
+// - scorecard runner section                                                         - //
 
 /// Solves `ARO`, `ARI`, inner-6, outer-15, `SAC-3`, and optional critical `SCP` insertion states
 /// for a single Superphénix preset.
@@ -715,7 +748,7 @@ fn solve_preset_rods_and_crit(
     lut: SfrRegionIndices,
     opts: &SpxCeBenchOpts,
     backend: &mut ComputeBackend,
-) -> Result<RodStatesOut, String> {
+) -> CliResult<RodStatesOut> {
     let regs_aro = spx_regions_3d(map, ctx.mesh, ax_kinds, lut, (0.0, 0.0, 0.0))?;
     let regs_ari = spx_regions_3d(map, ctx.mesh, ax_kinds, lut, (1.0, 1.0, 0.0))?;
     let regs_in6 = spx_regions_3d(map, ctx.mesh, ax_kinds, lut, (1.0, 0.0, 0.0))?;
@@ -810,19 +843,21 @@ fn run_preset_ce_eval(
     opts: &SpxCeBenchOpts,
     sp_opt: Option<PathBuf>,
     backend: &mut ComputeBackend,
-) -> Result<PresetCeSummary, String> {
+) -> CliResult<PresetCeSummary> {
     let t0 = Instant::now();
     let map = load_spx_core_map_for_preset(Some(preset))?.map;
-    let inv = map.validate().map_err(|e| format!("preset map: {e:?}"))?;
+    let inv = map
+        .validate()
+        .map_err(|e| CliError::Runtime(format!("preset map: {e:?}")))?;
     let ng = bundle.manifest().num_groups;
     let (subdiv, nz) = opts.precision.effective_spx_grid(ng);
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(nz)
-        .ok_or_else(|| format!("invalid nz {nz}"))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {nz}")))?;
     let (mesh, ax_kinds, _regs_aro) =
         build_spx_hex_z_mesh(&map, subdiv, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
 
     let pattern = atome_neutronics::MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("pattern: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("pattern: {e:?}")))?;
     let neut = FvmNeutronicsSolver::new(
         TransportMode::TransportSp3,
         EigenConfig {
@@ -888,10 +923,7 @@ fn run_preset_ce_eval(
 }
 
 /// Writes the multi-preset CSV and human-readable `C - E` summary report into `out_dir`.
-fn write_ce_summary_files(
-    out_dir: &Path,
-    summary: &SpxCeBenchSummary,
-) -> Result<(), String> {
+fn write_ce_summary_files(out_dir: &Path, summary: &SpxCeBenchSummary) -> CliResult<()> {
     let mut csv = String::from(
         "preset,n_mox_sas,n_dimep_sas,n_mox_pins,n_rb_pins,k_aro,k_ari,drho_21scp_pcm,drho_scp_inner6_pcm,drho_scp_outer15_pcm,drho_sac3_pcm,scp_shadowing_pcm,crit_status,crit_scp_ins_frac,crit_scp_height_cm,k_at_crit,openmc_statepoint,openmc_k_eff,openmc_k_std_pcm,ce_dk_pcm,ce_drho_pcm,mox_power_rms_pct,mox_power_max_pct,ic_power_rms_pct,oc_power_rms_pct,wall_time_s\n",
     );
@@ -958,7 +990,7 @@ fn write_ce_summary_files(
         );
     }
     fs::write(out_dir.join("spx_ce_summary.csv"), csv)
-        .map_err(|e| format!("write spx_ce_summary.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write spx_ce_summary.csv: {e}")))?;
 
     let mut cross =
         String::from("transition,atome_drho_pcm,openmc_drho_pcm,ce_drho_diff_pcm\n");
@@ -981,7 +1013,7 @@ fn write_ce_summary_files(
         write_trans(&mut cross, "cmp_to_nominal_18_dimep", cmp, nom);
     }
     fs::write(out_dir.join("spx_ce_cross_presets.csv"), cross)
-        .map_err(|e| format!("write spx_ce_cross_presets.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write spx_ce_cross_presets.csv: {e}")))?;
     let _ = writeln!(
         report,
         "Cross-preset: C1D->CMP={:.1} pcm | CMP->Nominal={:.1} pcm | xs_mode={} | total={:.1}s",
@@ -991,7 +1023,7 @@ fn write_ce_summary_files(
         summary.wall_time_s
     );
     fs::write(out_dir.join("spx_ce_report.txt"), report)
-        .map_err(|e| format!("write spx_ce_report.txt: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write spx_ce_report.txt: {e}")))?;
     Ok(())
 }
 
@@ -999,25 +1031,26 @@ fn write_ce_summary_files(
 /// `C - E` validation suite using CPU or CUDA backend.
 ///
 /// # Errors
-/// Returns `Err(String)` if bundle loading, neutronics solves, `OpenMC` statepoint loading,
+/// Returns `Err` if bundle loading, neutronics solves, `OpenMC` statepoint loading,
 /// or output file writing fails.
 pub(crate) fn run_spx_ce_bench_with_backend(
     out_dir: &Path,
     opts: &SpxCeBenchOpts,
     backend: &mut ComputeBackend,
-) -> Result<SpxCeBenchSummary, String> {
+) -> CliResult<SpxCeBenchSummary> {
     if opts.presets.is_empty() {
-        return Err("spx-ce-bench requires at least one preset".to_string());
+        return Err(CliError::Usage(
+            "spx-ce-bench requires at least one preset".to_string(),
+        ));
     }
     let t_total = Instant::now();
     backend.begin_stage();
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+        .map_err(|e| CliError::Runtime(format!("mkdir '{}': {e}", out_dir.display())))?;
 
     let bundle = match &opts.bundle_dir {
-        Some(dir) => {
-            atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e:?}"))?
-        }
+        Some(dir) => atome_io::load_bundle(dir)
+            .map_err(|e| CliError::Runtime(format!("load bundle: {e:?}")))?,
         None => build_builtin_spx_v15_bundle()?,
     };
     let lut = resolve_spx_region_indices(&bundle)?;
@@ -1061,17 +1094,19 @@ pub(crate) fn run_spx_ce_bench_with_backend(
 /// Usage string printed on CLI argument errors for `atome-cli spx-ce-bench`.
 const SPX_CE_USAGE: &str = "usage: atome-cli spx-ce-bench <out_dir> [--presets cmp,c1d,nominal|all] [--bundle <dir>] [--openmc-dir <dir>] [--precision fast|standard|fine|ultra|extreme] [--t-fuel <K>] [--t-na <K>] [--hom-ce] [--no-crit] [--backend cpu|gpu] [--device N] [--ptx-cache <dir>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses CLI options for `atome-cli spx-ce-bench`, returning
 /// `(out_dir, opts, backend_name, device_ordinal, ptx_cache_dir)`.
 fn parse_spx_ce_args(
     args: &[String],
-) -> Result<(PathBuf, SpxCeBenchOpts, String, usize, Option<PathBuf>), String> {
-    let dir = args.get(2).ok_or_else(|| SPX_CE_USAGE.to_owned())?;
+) -> CliResult<(PathBuf, SpxCeBenchOpts, String, usize, Option<PathBuf>)> {
+    let dir = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(SPX_CE_USAGE.to_owned()))?;
     let mut prec = SimPrecision::standard();
     let mut i = 3_usize;
-    let mut rest = Vec::new();
+    let mut rest = Vec::with_capacity(args.len().saturating_sub(3));
     while i < args.len() {
         if parse_precision_flag(args, &mut i, &mut prec)? {
             continue;
@@ -1102,7 +1137,9 @@ fn parse_spx_ce_args(
         }
         let val = args
             .get(j + 1)
-            .ok_or_else(|| format!("missing value after {flag}\n{SPX_CE_USAGE}"))?
+            .ok_or_else(|| {
+                CliError::Usage(format!("missing value after {flag}\n{SPX_CE_USAGE}"))
+            })?
             .as_str();
         match flag {
             "--presets" | "--preset" => {
@@ -1118,10 +1155,11 @@ fn parse_spx_ce_args(
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map(|s| {
-                            SpxCorePreset::parse(s)
-                                .map_err(|e| format!("preset '{s}': {e:?}"))
+                            SpxCorePreset::parse(s).map_err(|e| {
+                                CliError::Usage(format!("preset '{s}': {e:?}"))
+                            })
                         })
-                        .collect::<Result<Vec<_>, _>>()?;
+                        .collect::<CliResult<Vec<_>>>()?;
                 }
             }
             "--bundle" => opts.bundle_dir = Some(PathBuf::from(val)),
@@ -1129,23 +1167,24 @@ fn parse_spx_ce_args(
             "--t-fuel" => {
                 opts.t_fuel_k = val
                     .parse()
-                    .map_err(|_| format!("invalid --t-fuel '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --t-fuel '{val}'")))?;
             }
             "--t-na" => {
-                opts.t_na_k =
-                    val.parse().map_err(|_| format!("invalid --t-na '{val}'"))?;
+                opts.t_na_k = val
+                    .parse()
+                    .map_err(|_| CliError::Usage(format!("invalid --t-na '{val}'")))?;
             }
             "--backend" => val.clone_into(&mut backend_str),
             "--device" => {
                 device = val
                     .parse()
-                    .map_err(|_| format!("invalid --device '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --device '{val}'")))?;
             }
             "--ptx-cache" => ptx_cache_opt = Some(PathBuf::from(val)),
             other => {
-                return Err(format!(
+                return Err(CliError::Usage(format!(
                     "spx-ce-bench: unknown flag '{other}'\n{SPX_CE_USAGE}"
-                ));
+                )));
             }
         }
         k += 2;
@@ -1156,58 +1195,45 @@ fn parse_spx_ce_args(
 /// CLI entry point for `atome-cli spx-ce-bench`.
 #[allow(
     clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "CLI dispatch prints multi-preset C - E results and usage"
+    reason = "CLI dispatch prints multi-preset C - E results"
 )]
 pub(crate) fn dispatch_spx_ce_bench(args: &[String]) -> ExitCode {
-    let (dir, opts, backend_str, device, ptx_cache_opt) = match parse_spx_ce_args(args) {
-        Ok(v) => v,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let _ = (device, &ptx_cache_opt);
-    let backend_res = match backend_str.as_str() {
-        "cpu" => Ok(ComputeBackend::Cpu),
-        #[cfg(feature = "cuda")]
-        "gpu" => crate::backend::CudaBackendCtx::init(
-            device,
-            &crate::gpu::bench::ptx_cache_dir_from_opt(ptx_cache_opt),
-        )
-        .map(ComputeBackend::Cuda),
-        other => Err(format!("backend '{other}' unavailable")),
-    };
-    let mut backend = match backend_res {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("spx-ce-bench backend error: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_spx_ce_bench_with_backend(&dir, &opts, &mut backend) {
-        Ok(s) => {
-            for p in &s.presets {
-                println!(
-                    "spx-ce-bench [{}]: k_ARO={:.6} 21-SCP={:+.1}pcm crit={}@{:.4} OpenMC={} dk={:+.1}pcm RMS={:.3}% ({:.2}s)",
-                    p.preset,
-                    p.k_aro,
-                    p.drho_21scp_pcm,
-                    p.crit_status,
-                    p.crit_scp_ins_frac,
-                    p.openmc_statepoint,
-                    p.ce_dk_pcm,
-                    p.mox_power_rms_pct,
-                    p.wall_time_s
-                );
+    let res = (|| -> CliResult<()> {
+        let (dir, opts, backend_str, device, ptx_cache_opt) = parse_spx_ce_args(args)?;
+        let _ = (device, &ptx_cache_opt);
+        let mut backend = match backend_str.as_str() {
+            "cpu" => ComputeBackend::Cpu,
+            #[cfg(feature = "cuda")]
+            "gpu" => crate::backend::CudaBackendCtx::init(
+                device,
+                &crate::gpu::bench::ptx_cache_dir_from_opt(ptx_cache_opt),
+            )
+            .map(ComputeBackend::Cuda)
+            .map_err(|e| CliError::Usage(format!("spx-ce-bench backend error: {e}")))?,
+            other => {
+                return Err(CliError::Usage(format!(
+                    "spx-ce-bench backend error: backend '{other}' unavailable"
+                )));
             }
-            ExitCode::SUCCESS
+        };
+        let s = run_spx_ce_bench_with_backend(&dir, &opts, &mut backend)?;
+        for p in &s.presets {
+            println!(
+                "spx-ce-bench [{}]: k_ARO={:.6} 21-SCP={:+.1}pcm crit={}@{:.4} OpenMC={} dk={:+.1}pcm RMS={:.3}% ({:.2}s)",
+                p.preset,
+                p.k_aro,
+                p.drho_21scp_pcm,
+                p.crit_status,
+                p.crit_scp_ins_frac,
+                p.openmc_statepoint,
+                p.ce_dk_pcm,
+                p.mox_power_rms_pct,
+                p.wall_time_s
+            );
         }
-        Err(e) => {
-            eprintln!("spx-ce-bench error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("spx-ce-bench", res)
 }
 
 // ------------------------------------------------------------------------------------ //

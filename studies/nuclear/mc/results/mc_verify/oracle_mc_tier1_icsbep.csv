@@ -1,0 +1,4 @@
+deck,icsbep_id,k_eff_exp,sigma_exp,gate_pcm,l2b_delta_pcm,geom_ok
+icbep-jezebel,PU-MET-FAST-001,1.0000,0.0020,10.0,+0.5+/-52.6,true
+icbep-godiva,HEU-MET-FAST-001,1.0000,0.0010,10.0,+71.0+/-58.5,true
+icbep-flattop,PU-MET-FAST-006,1.0000,0.0030,10.0,pending,true

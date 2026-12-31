@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+[package]
+name = "mc-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Continuous-energy Monte Carlo verification study consuming atome-continuous-mc"
+
+
+# - dependencies section                                                               - #
+# runtime
+[dependencies]
+atome-continuous-mc = "0.2.0"
+atome-mc-kernel = "0.1.0"
+atome-study-cli = { version = "0.2.0", path = "../../../../runners/study-cli" }
+sha2 = "0.10"
+
+
+# - lints section                                                                      - #
+[lints]
+workspace = true

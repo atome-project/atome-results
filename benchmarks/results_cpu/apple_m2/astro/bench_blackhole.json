@@ -1,0 +1,8 @@
+[
+  {"name":"schwarzschild_grrt","backend":"cpu","width":256,"height":144,"spp":4,"max_steps":512,"wall_ms":201.378,"throughput":0.7322,"unit":"mrays/s"},
+  {"name":"kerr_grrt","backend":"cpu","width":256,"height":144,"spp":4,"max_steps":512,"wall_ms":342.097,"throughput":0.4310,"unit":"mrays/s"},
+  {"name":"kerr_slowlight_flare","backend":"cpu","width":256,"height":144,"spp":4,"max_steps":512,"wall_ms":838.092,"throughput":0.1759,"unit":"mrays/s"},
+  {"name":"kerr_grmhd_mad","backend":"cpu","width":256,"height":144,"spp":2,"max_steps":512,"wall_ms":593.944,"throughput":0.1241,"unit":"mrays/s"},
+  {"name":"kerr_pol_230ghz","backend":"cpu","width":128,"height":128,"spp":1,"max_steps":512,"wall_ms":206.540,"throughput":0.0793,"unit":"mrays/s"},
+  {"name":"postproc_bloom_ppm","backend":"cpu","width":1280,"height":720,"spp":1,"max_steps":0,"wall_ms":43.066,"throughput":21.3998,"unit":"mpx/s"}
+]

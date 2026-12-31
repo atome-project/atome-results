@@ -1,0 +1,16 @@
+name,backend,width,height,spp,max_steps,wall_ms,throughput,unit
+schwarzschild_grrt,cpu,256,144,4,512,237.619,0.6206,mrays/s
+kerr_grrt,cpu,256,144,4,512,833.329,0.1769,mrays/s
+kerr_slowlight_flare,cpu,256,144,4,512,1042.681,0.1414,mrays/s
+kerr_grmhd_mad,cpu,256,144,2,512,753.010,0.0979,mrays/s
+kerr_pol_230ghz,cpu,128,128,1,512,283.665,0.0578,mrays/s
+postproc_bloom_ppm,cpu,1280,720,1,0,68.150,13.5231,mpx/s
+schwarzschild_grrt,gpu,256,144,4,512,54.693,2.6961,mrays/s
+schwarzschild_grrt_1080p,gpu,1920,1080,16,1024,6369.899,5.2085,mrays/s
+kerr_grrt,gpu,256,144,4,512,181.177,0.8139,mrays/s
+kerr_grrt_1080p,gpu,1920,1080,16,1536,30954.070,1.0718,mrays/s
+kerr_pol_step_kernel,gpu,256,256,64,64,6.138,683.3620,msteps/s
+kerr_slowlight_flare,gpu,256,144,4,512,198.754,0.7419,mrays/s
+kerr_grmhd_mad,gpu,256,144,2,512,131.194,0.5620,mrays/s
+kerr_pol_230ghz,gpu,128,128,1,512,55.930,0.2929,mrays/s
+postproc_bloom_ppm,gpu,1280,720,1,0,15.260,60.3929,mpx/s

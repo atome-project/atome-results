@@ -26,6 +26,7 @@ use crate::benchmarks::spx_core::{
     FULL_23_SPX_ZAIS, STARTER_SPX_ZAIS, density_for_spx_region_in_bundle,
     load_spx_core_map_for_preset, resolve_spx_region_indices,
 };
+use crate::error::{CliError, CliResult};
 
 // - enumerations section                                                             - //
 
@@ -44,14 +45,14 @@ impl OpenMcCoreMode {
     /// Parses `hom` or `het`.
     ///
     /// # Errors
-    /// Returns `Err(String)` on invalid mode string.
-    pub(crate) fn parse(tag: &str) -> Result<Self, String> {
+    /// Returns `Err` on invalid mode string.
+    pub(crate) fn parse(tag: &str) -> CliResult<Self> {
         match tag.to_ascii_lowercase().as_str() {
             "hom" | "homogeneous" => Ok(Self::Hom),
             "het" | "heterogeneous" => Ok(Self::Het),
-            _ => Err(format!(
+            _ => Err(CliError::Usage(format!(
                 "unknown OpenMC core mode '{tag}' (expected hom | het)"
-            )),
+            ))),
         }
     }
 
@@ -65,38 +66,38 @@ impl OpenMcCoreMode {
     }
 }
 
-// - structures section                                                               - //
+// - options structures section                                                       - //
 
 /// Configuration for [`emit_openmc_core_decks`].
 #[derive(Clone, Debug)]
 pub(crate) struct OpenMcCoreOpts {
     /// Superphénix core presets to emit (`CMP`, `C1D`, `Nominal`).
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Homogeneous or explicit pin/hex heterogeneous geometry.
-    pub mode: OpenMcCoreMode,
+    pub(crate) mode: OpenMcCoreMode,
     /// Optional bundle directory supplying `nuclide_zais` and `energy_bounds_ev`.
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Use the 10-nuclide starter isotope list instead of full 23 when `bundle_dir` is `None`.
-    pub starter_zais: bool,
+    pub(crate) starter_zais: bool,
     /// Fuel and blanket temperature `[K]`.
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Coolant and non-fuel structure temperature `[K]`.
-    pub t_na_k: f64,
+    pub(crate) t_na_k: f64,
     /// Active insertion fraction (`0.0..=1.0`) of inner 6-rod `SCP` curtain.
-    pub scp_inner_ins: f64,
+    pub(crate) scp_inner_ins: f64,
     /// Active insertion fraction (`0.0..=1.0`) of outer 15-rod `SCP` curtain.
-    pub scp_outer_ins: f64,
+    pub(crate) scp_outer_ins: f64,
     /// Active insertion fraction (`0.0..=1.0`) of backup 3-rod `SAC` curtain.
-    pub sac_ins: f64,
+    pub(crate) sac_ins: f64,
     /// Sodium-voided core (`hom` only): no sodium in the `ic_mox` / `oc_mox` mixtures, i.e. the
     /// active core height of every MOX assembly (Atome's `na_void_total` state).
-    pub na_void_core: bool,
+    pub(crate) na_void_core: bool,
     /// Neutrons per batch in `settings.xml`.
-    pub particles: usize,
+    pub(crate) particles: usize,
     /// Total batches (`inactive + active`) in `settings.xml`.
-    pub batches: usize,
+    pub(crate) batches: usize,
     /// Inactive batches in `settings.xml`.
-    pub inactive: usize,
+    pub(crate) inactive: usize,
 }
 
 impl Default for OpenMcCoreOpts {
@@ -119,7 +120,7 @@ impl Default for OpenMcCoreOpts {
     }
 }
 
-// - constants section                                                                - //
+// - energy grid constants section                                                    - //
 
 /// Default `ECCO-33` energy group boundaries in descending order `[eV]` (length `34` for `33` groups).
 pub(crate) const ECCO33_BOUNDS_EV: [f64; 34] = [
@@ -130,7 +131,7 @@ pub(crate) const ECCO33_BOUNDS_EV: [f64; 34] = [
     1.0000e-5,
 ];
 
-// - functions section                                                                - //
+// - deck emitter helpers section                                                     - //
 
 /// Canonical 0-based `SfrRegionIndices` layout matching `HOM_MATERIAL_REGIONS` (offset by `-1` from XML material IDs).
 const fn canonical_spx_lut() -> SfrRegionIndices {
@@ -150,7 +151,7 @@ const fn canonical_spx_lut() -> SfrRegionIndices {
 }
 
 /// Maps Atome `ZAI` (`10000 Z + 10 A + M`) to `OpenMC` `JEFF-3.3` nuclide naming (`C0` for carbon).
-fn zai_to_openmc_name(zai: u32) -> Result<String, String> {
+fn zai_to_openmc_name(zai: u32) -> CliResult<String> {
     match zai {
         60_000 | 60_120 => Ok("C0".to_string()),
         50_100 => Ok("B10".to_string()),
@@ -175,7 +176,9 @@ fn zai_to_openmc_name(zai: u32) -> Result<String, String> {
         942_410 => Ok("Pu241".to_string()),
         942_420 => Ok("Pu242".to_string()),
         952_410 => Ok("Am241".to_string()),
-        _ => Err(format!("unmapped OpenMC nuclide name for ZAI {zai}")),
+        _ => Err(CliError::Runtime(format!(
+            "unmapped OpenMC nuclide name for ZAI {zai}"
+        ))),
     }
 }
 
@@ -296,8 +299,8 @@ fn build_hom_material_nuclides(
     n_na_pure: f64,
     scale: f64,
     filter: fn(u32) -> bool,
-) -> Result<Vec<(String, f64)>, String> {
-    let mut out = Vec::new();
+) -> CliResult<Vec<(String, f64)>> {
+    let mut out = Vec::with_capacity(zais.len());
     for &z in zais {
         if !filter(z) {
             continue;
@@ -341,15 +344,17 @@ fn build_materials_xml(
     pitch_cm: f64,
     mode: OpenMcCoreMode,
     na_void_core: bool,
-) -> Result<String, String> {
+) -> CliResult<String> {
     if na_void_core && mode == OpenMcCoreMode::Het {
-        return Err("--na-void core is only defined for --mode hom".to_string());
+        return Err(CliError::Usage(
+            "--na-void core is only defined for --mode hom".to_string(),
+        ));
     }
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density at {t_na_k}K: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density at {t_na_k}K: {e:?}")))?;
     let n_na_pure = SodiumFinkLeibowitz::atom_density_b_cm(rho_na)
-        .map_err(|e| format!("Na atom density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na atom density: {e:?}")))?;
 
     let hom_defs = [
         (1, "ic_mox", lut.ic_mox, t_fuel_k),
@@ -755,7 +760,7 @@ fn append_used_stack_universes(
 }
 
 /// Builds `geometry.xml` with axial cut planes (`z=0..200 cm`), outer cylinder (`R=320 cm`), and root `hex_lattice` `1000`.
-fn build_geometry_xml(map: &CoreMap, opts: &OpenMcCoreOpts) -> Result<String, String> {
+fn build_geometry_xml(map: &CoreMap, opts: &OpenMcCoreOpts) -> CliResult<String> {
     let mut xml = String::from("<?xml version=\"1.0\"?>\n<geometry>\n");
     xml.push_str(
         "  <surface id=\"1\" type=\"z-plane\" coeffs=\"0.0\" boundary=\"vacuum\"/>\n",
@@ -819,10 +824,10 @@ fn build_geometry_xml(map: &CoreMap, opts: &OpenMcCoreOpts) -> Result<String, St
     let rows = openmc_hex_lattice_xml_rows(map.outer_ring);
     let total_cells: usize = rows.iter().map(Vec::len).sum();
     if total_cells != map.assemblies.len() {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "lattice size mismatch: expected {}, got {total_cells}",
             map.assemblies.len()
-        ));
+        )));
     }
 
     let mut univ_grid = String::new();
@@ -830,10 +835,9 @@ fn build_geometry_xml(map: &CoreMap, opts: &OpenMcCoreOpts) -> Result<String, St
         univ_grid.push_str("      ");
         let row_len = row.len();
         for (k, coord) in row.into_iter().enumerate() {
-            let sa_idx = coord_to_idx
-                .get(&coord)
-                .copied()
-                .ok_or_else(|| format!("missing core map coordinate {coord:?}"))?;
+            let sa_idx = coord_to_idx.get(&coord).copied().ok_or_else(|| {
+                CliError::Runtime(format!("missing core map coordinate {coord:?}"))
+            })?;
             let u = 2000 + sa_idx;
             if k + 1 < row_len {
                 let _ = write!(univ_grid, "{u} ");
@@ -861,7 +865,7 @@ fn build_settings_xml(opts: &OpenMcCoreOpts) -> String {
     )
 }
 
-// - constants section                                                                - //
+// - tally id constants section                                                       - //
 
 /// Tally id of the per-material 33-group reaction rates (filters material x energy).
 pub(crate) const ACC_TALLY_RATES: u32 = 5;
@@ -908,7 +912,7 @@ pub(crate) const HOM_MATERIAL_REGIONS: [&str; 11] = [
     "na_plenum",
 ];
 
-// - functions section                                                                - //
+// - xml formatting helpers section                                                   - //
 
 /// Space-separated `n + 1` equally spaced values on `[lo, hi]` (exact end points).
 fn linspace_xml(lo: f64, hi: f64, n: usize) -> String {
@@ -947,9 +951,11 @@ fn build_tallies_xml(
     n_assemblies: usize,
     energy_bounds_ev: &[f64],
     mode: OpenMcCoreMode,
-) -> Result<String, String> {
+) -> CliResult<String> {
     if energy_bounds_ev.len() < 2 {
-        return Err("energy_bounds_ev must have at least 2 entries".to_string());
+        return Err(CliError::Runtime(
+            "energy_bounds_ev must have at least 2 entries".to_string(),
+        ));
     }
     let mut bins_u = String::new();
     for i in 0..n_assemblies {
@@ -1011,10 +1017,10 @@ fn build_core_lattice_index_csv(map: &CoreMap) -> String {
 /// Loads `nuclide_zais`, descending `energy_bounds_ev`, and `library_id` from `bundle_dir` or built-in defaults.
 fn resolve_zais_and_bounds(
     opts: &OpenMcCoreOpts,
-) -> Result<(Vec<u32>, Vec<f64>, String), String> {
+) -> CliResult<(Vec<u32>, Vec<f64>, String)> {
     if let Some(dir) = &opts.bundle_dir {
-        let bundle =
-            atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e:?}"))?;
+        let bundle = atome_io::load_bundle(dir)
+            .map_err(|e| CliError::Runtime(format!("load bundle: {e:?}")))?;
         let m = bundle.manifest();
         return Ok((
             m.nuclide_zais.clone(),
@@ -1036,23 +1042,26 @@ fn resolve_zais_and_bounds(
 /// `<out_dir>/<preset>/` for every requested Superphénix preset.
 ///
 /// # Errors
-/// Returns `Err(String)` if presets, bundle loading, geometry generation, or file I/O fails.
+/// Returns `Err` if presets, bundle loading, geometry generation, or file I/O fails.
 pub(crate) fn emit_openmc_core_decks(
     out_dir: &Path,
     opts: &OpenMcCoreOpts,
-) -> Result<Vec<PathBuf>, String> {
+) -> CliResult<Vec<PathBuf>> {
     if opts.presets.is_empty() {
-        return Err("emit_openmc_core_decks: at least one preset is required".to_string());
+        return Err(CliError::Usage(
+            "emit_openmc_core_decks: at least one preset is required".to_string(),
+        ));
     }
     if opts.batches <= opts.inactive {
-        return Err(format!(
+        return Err(CliError::Usage(format!(
             "batches ({}) must exceed inactive ({})",
             opts.batches, opts.inactive
-        ));
+        )));
     }
     let (zais, bounds_ev, lib_id) = resolve_zais_and_bounds(opts)?;
     let lut = if let Some(dir) = &opts.bundle_dir {
-        let b = atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e:?}"))?;
+        let b = atome_io::load_bundle(dir)
+            .map_err(|e| CliError::Runtime(format!("load bundle: {e:?}")))?;
         resolve_spx_region_indices(&b)?
     } else {
         canonical_spx_lut()
@@ -1071,8 +1080,9 @@ pub(crate) fn emit_openmc_core_decks(
     for &preset in &opts.presets {
         let map = load_spx_core_map_for_preset(Some(preset))?.map;
         let p_dir = out_dir.join(preset.as_str());
-        fs::create_dir_all(&p_dir)
-            .map_err(|e| format!("mkdir '{}': {e}", p_dir.display()))?;
+        fs::create_dir_all(&p_dir).map_err(|e| {
+            CliError::Runtime(format!("mkdir '{}': {e}", p_dir.display()))
+        })?;
         let geometry_xml = build_geometry_xml(&map, opts)?;
         let tallies_xml = build_tallies_xml(map.assemblies.len(), &bounds_ev, opts.mode)?;
         let index_csv = build_core_lattice_index_csv(&map);
@@ -1101,23 +1111,24 @@ pub(crate) fn emit_openmc_core_decks(
             ("deck_meta.json", meta_json.as_str()),
         ];
         for (fname, content) in files {
-            fs::write(p_dir.join(fname), content)
-                .map_err(|e| format!("write '{}': {e}", p_dir.join(fname).display()))?;
+            fs::write(p_dir.join(fname), content).map_err(|e| {
+                CliError::Runtime(format!("write '{}': {e}", p_dir.join(fname).display()))
+            })?;
         }
         emitted_dirs.push(p_dir);
     }
     Ok(emitted_dirs)
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 
 /// Usage string printed by `emit-openmc-core` on argument errors.
 const EMIT_CORE_USAGE: &str = "usage: atome-cli emit-openmc-core <out_dir> [--preset cmp|c1d|nominal|all] [--mode hom|het] [--bundle <dir>] [--starter] [--t-fuel <K>] [--t-na <K>] [--scp-ins <F>] [--na-void none|core] [--particles <N>] [--batches <N>] [--inactive <N>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 
 /// Parses a comma-separated `--preset` list or `"all"` into `SpxCorePreset` values.
-pub(crate) fn parse_presets_arg(raw: &str) -> Result<Vec<SpxCorePreset>, String> {
+pub(crate) fn parse_presets_arg(raw: &str) -> CliResult<Vec<SpxCorePreset>> {
     if raw.eq_ignore_ascii_case("all") {
         return Ok(vec![
             SpxCorePreset::Cmp,
@@ -1125,24 +1136,29 @@ pub(crate) fn parse_presets_arg(raw: &str) -> Result<Vec<SpxCorePreset>, String>
             SpxCorePreset::Nominal,
         ]);
     }
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(3);
     for tok in raw.split(',') {
         let t = tok.trim();
         if !t.is_empty() {
             out.push(
-                SpxCorePreset::parse(t).map_err(|e| format!("preset '{t}': {e:?}"))?,
+                SpxCorePreset::parse(t)
+                    .map_err(|e| CliError::Usage(format!("preset '{t}': {e:?}")))?,
             );
         }
     }
     if out.is_empty() {
-        return Err("--preset must list cmp, c1d, nominal, or all".to_string());
+        return Err(CliError::Usage(
+            "--preset must list cmp, c1d, nominal, or all".to_string(),
+        ));
     }
     Ok(out)
 }
 
 /// Parses CLI flags for `emit-openmc-core` into `(out_dir, OpenMcCoreOpts)`.
-fn parse_openmc_core_args(args: &[String]) -> Result<(PathBuf, OpenMcCoreOpts), String> {
-    let dir = args.get(2).ok_or_else(|| EMIT_CORE_USAGE.to_owned())?;
+fn parse_openmc_core_args(args: &[String]) -> CliResult<(PathBuf, OpenMcCoreOpts)> {
+    let dir = args
+        .get(2)
+        .ok_or_else(|| CliError::Usage(EMIT_CORE_USAGE.to_owned()))?;
     let mut opts = OpenMcCoreOpts::default();
     let mut i = 3_usize;
     while i < args.len() {
@@ -1154,7 +1170,9 @@ fn parse_openmc_core_args(args: &[String]) -> Result<(PathBuf, OpenMcCoreOpts), 
         }
         let val = args
             .get(i + 1)
-            .ok_or_else(|| format!("missing value after {flag}\n{EMIT_CORE_USAGE}"))?
+            .ok_or_else(|| {
+                CliError::Usage(format!("missing value after {flag}\n{EMIT_CORE_USAGE}"))
+            })?
             .as_str();
         match flag {
             "--preset" | "--presets" => opts.presets = parse_presets_arg(val)?,
@@ -1163,47 +1181,50 @@ fn parse_openmc_core_args(args: &[String]) -> Result<(PathBuf, OpenMcCoreOpts), 
             "--t-fuel" => {
                 opts.t_fuel_k = val
                     .parse()
-                    .map_err(|_| format!("invalid --t-fuel '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --t-fuel '{val}'")))?;
             }
             "--t-na" => {
-                opts.t_na_k =
-                    val.parse().map_err(|_| format!("invalid --t-na '{val}'"))?;
+                opts.t_na_k = val
+                    .parse()
+                    .map_err(|_| CliError::Usage(format!("invalid --t-na '{val}'")))?;
             }
             "--na-void" => {
                 opts.na_void_core = match val {
                     "none" => false,
                     "core" => true,
                     other => {
-                        return Err(format!("unknown --na-void '{other}' (none | core)"));
+                        return Err(CliError::Usage(format!(
+                            "unknown --na-void '{other}' (none | core)"
+                        )));
                     }
                 };
             }
             "--scp-ins" => {
                 let f: f64 = val
                     .parse()
-                    .map_err(|_| format!("invalid --scp-ins '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --scp-ins '{val}'")))?;
                 opts.scp_inner_ins = f;
                 opts.scp_outer_ins = f;
             }
             "--particles" => {
-                opts.particles = val
-                    .parse()
-                    .map_err(|_| format!("invalid --particles '{val}'"))?;
+                opts.particles = val.parse().map_err(|_| {
+                    CliError::Usage(format!("invalid --particles '{val}'"))
+                })?;
             }
             "--batches" => {
                 opts.batches = val
                     .parse()
-                    .map_err(|_| format!("invalid --batches '{val}'"))?;
+                    .map_err(|_| CliError::Usage(format!("invalid --batches '{val}'")))?;
             }
             "--inactive" => {
-                opts.inactive = val
-                    .parse()
-                    .map_err(|_| format!("invalid --inactive '{val}'"))?;
+                opts.inactive = val.parse().map_err(|_| {
+                    CliError::Usage(format!("invalid --inactive '{val}'"))
+                })?;
             }
             other => {
-                return Err(format!(
+                return Err(CliError::Usage(format!(
                     "emit-openmc-core: unknown flag '{other}'\n{EMIT_CORE_USAGE}"
-                ));
+                )));
             }
         }
         i += 2;
@@ -1214,33 +1235,22 @@ fn parse_openmc_core_args(args: &[String]) -> Result<(PathBuf, OpenMcCoreOpts), 
 /// CLI entrypoint for `atome-cli emit-openmc-core <out_dir> [options]`.
 #[allow(
     clippy::print_stdout,
-    clippy::print_stderr,
     reason = "CLI dispatch prints emitted OpenMC core deck summary"
 )]
 pub(crate) fn dispatch_emit_openmc_core(args: &[String]) -> ExitCode {
-    let (dir, opts) = match parse_openmc_core_args(args) {
-        Ok(v) => v,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
+    let res = (|| -> CliResult<()> {
+        let (dir, opts) = parse_openmc_core_args(args)?;
+        let paths = emit_openmc_core_decks(&dir, &opts)?;
+        for p in paths {
+            println!(
+                "emit-openmc-core ok: mode={} -> {}",
+                opts.mode.as_str(),
+                p.display()
+            );
         }
-    };
-    match emit_openmc_core_decks(&dir, &opts) {
-        Ok(paths) => {
-            for p in paths {
-                println!(
-                    "emit-openmc-core ok: mode={} -> {}",
-                    opts.mode.as_str(),
-                    p.display()
-                );
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("emit-openmc-core error: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(())
+    })();
+    crate::finish_cli_result("emit-openmc-core", res)
 }
 
 // ------------------------------------------------------------------------------------ //

@@ -65,6 +65,9 @@ pub enum CliError {
     /// Invalid CLI flag, argument count, or subcommand usage.
     #[error("usage error: {0}")]
     Usage(String),
+    /// Physics, convergence, parity, or accuracy verification gate failure.
+    #[error("gate failed: {0}")]
+    GateFailed(String),
     /// Uncategorized runtime failure from a subcommand driver.
     #[error("{0}")]
     Runtime(String),
@@ -73,19 +76,24 @@ pub enum CliError {
 impl CliError {
     // functions
 
-    /// Maps this error to a process exit code (`2` for usage errors, `1` otherwise).
+    /// Maps this error to a process exit code (`2` usage, `3` gate, `1` runtime).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::process::ExitCode;
+    /// use atome_sfr_bench::CliError;
+    ///
+    /// assert_eq!(CliError::Usage("bad flag".into()).exit_code(), ExitCode::from(2));
+    /// assert_eq!(CliError::GateFailed("drift".into()).exit_code(), ExitCode::from(3));
+    /// assert_eq!(CliError::Runtime("boom".into()).exit_code(), ExitCode::FAILURE);
+    /// ```
     #[must_use = "return this ExitCode from main"]
     pub fn exit_code(&self) -> ExitCode {
         match self {
             Self::Usage(_) => ExitCode::from(2),
+            Self::GateFailed(_) => ExitCode::from(3),
             _ => ExitCode::FAILURE,
         }
-    }
-}
-
-impl From<String> for CliError {
-    // required functions
-    fn from(msg: String) -> Self {
-        Self::Runtime(msg)
     }
 }

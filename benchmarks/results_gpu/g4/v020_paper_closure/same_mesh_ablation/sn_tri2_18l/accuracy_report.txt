@@ -1,0 +1,17 @@
+ATOME CE accuracy pass: DGFEM-P1 SN vs OpenMC CE (hom decks)
+=======================================================================
+Library : JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV
+Mesh    : Tri(2) x 18 planes | DGFEM-P1 SN tier precision (k <= 1e-7, D_hat <= 1e-7)
+Gates   : |dk| <= 32 pcm; fissile assembly power mean <= 0.6%, RMS <= 1%, max <= 2.1%
+          power against the C3-folded OpenMC reference when the core map and Atome's powers are C3-symmetric
+Reference spec: sigma_k <= 10 pcm and >= 600 active batches
+Data error   = rho(k_bundle) - rho(k_ce): bundle 33G cross sections vs OpenMC-condensed ones
+Solver error = rho(k_ce) - rho(k_openmc): DGFEM-P1 SN with OpenMC's own 33G cross sections
+
+[cmp] reference k=1.037985 +/- 2.5 pcm (648000000 active, max MOX power sigma NaN%)
+  Atome bundle XS : k=1.037167 dk=-81.8 pcm  power mean/RMS/max 0.42/0.48/1.08%  -> k FAIL | power PASS
+  Atome CE XS     : k=NaN               power mean/RMS/max NaN/NaN/NaN%
+  drho total -76.0 pcm = data NaN + solver NaN
+  (core not C3-symmetric: power gate on raw values)
+
+Overall: FAIL (1527.8 s). Attribution: attribution.csv; cross sections: xs_diff_1g.csv, xs_diff_groups.csv.

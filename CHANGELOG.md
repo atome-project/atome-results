@@ -9,20 +9,37 @@ The initial **`0.1.0`** release aligns with `atome-core 0.1.0` and `atome-nuclea
 | Version | Milestone | Status | Goal in `atome-results` |
 | :--- | :--- | :--- | :--- |
 | **`0.1.0`** | **M10 + M15** | Ready for release | One-folder-per-reactor layout, domain-named outputs, `G4`/`A100`/`L4`/`M2` scorecard, unified Cargo workspace, standalone PDFs, and multi-job CI |
-| **`0.2.0`** | **M11** | In progress *(VPS OpenMC + optional H100)* | Multi-seed `JEFF-3.3` Superphénix continuous-energy `OpenMC` `C - E` completion & optional `H100` slot |
-| **`0.4.0`** | **M20** | Planned | Multi-reactor validation (`studies/pwr/vera/`, low-void `studies/sfr/astrid/`, `studies/msr/msre/`/`studies/lfr/`) vs. OpenMC CE |
-| **`0.6.0`** | **M25** | Planned | Self-contained native 2D/1D lattice parity benchmarks & 3-cycle burnup validation |
-| **`0.8.0`** | **M30** | Planned | Zero-Fortran / zero-OpenMC production parity regression and whole-plant transient studies |
-| **`1.0.0`** | **M35** | Planned | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + `GLLS`-assimilated compendium |
+| **`0.2.0`** | **M11 + Thermal/PWR Suite** | Ready for release | `c5g7-bench` (OECD/NEA C5G7 2D), `VERA P1–P5`, 193-FA MIT `BEAVRS` (`978.41 ppm` vs `975.0 ppm`), `thermal-depletion-study` (`atom_err=5.43e-16`, `interp_err=14.539 pcm`, `gate=true`), `spx-het-sph` (`+0.0000 pcm`), `emit-openmc-pwr`, `colab_pwr_openmc_ce.sh`, native `--no-njoy` `JEFF-3.3` parity (`+22.9 pcm` SPX), live `v0.2.0` G4/A100 Gate 3 & A100 GRRT |
+| **`0.4.0`** | **M20** | Offline complete *(external CE pending)* | Multi-reactor validation (`studies/nuclear/pwr/vera/`, low-void `studies/nuclear/sfr/astrid/`, `studies/nuclear/msr/msre/`) vs. OpenMC CE |
+| **`0.6.0`** | **M25** | Offline complete *(external parity pending)* | Self-contained native 2D/1D lattice parity harness & multi-cycle 180-nuclide burnup validation |
+| **`0.8.0`** | **M30** | Offline complete *(external parity pending)* | Whole-plant transients (`ebr2`, `phenix`), `--oracle` dual-oracle dashboard, `NJOY`-free parity script, and `atome-ndgen` rename sync |
+| **`1.0.0`** | **M35** | Offline complete *(external archives pending)* | Multi-library (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`) + CSR `GPT`/`GLLS` assimilation harness & report |
 
 Details and numeric pass/fail gates: [doc/ROADMAP.md](doc/ROADMAP.md) · [doc/ROADMAP-VALIDATION-THRESHOLDS.md](doc/ROADMAP-VALIDATION-THRESHOLDS.md).
+
+---
+
+## [0.2.0] - 2026-12-31 — Multi-Reactor, Astrophysics, Cosmology & Performance Freeze
+
+### Added
+- **Track E stars & continuous-MC studies:** Added `studies/astro/stars/` (`stars-model`, `main_stars.pdf`: Type II SN, kilonova `GW170817`, `TDE`) and `studies/nuclear/mc/` (`mc-model`, `main_mc.pdf`), plus Cosmology (`FLRW`/`ΛCDM`/HUDF) coverage.
+- **CPU Pass 3 PMU & L4 `sm_89` Pass 2 GPU archives:** Archived full Apple M2 PMU (Pass 3) and NVIDIA L4 `sm_89` (Pass 2) microbenchmark/silicon-cert datasets across all layers.
+- **Documentation overhaul (`16/16` Typst PDFs, `0` warnings):** Upgraded `ATOME-GUIDE-01` (`guide/main_guide.typ`) and `ATOME-BENCH-01` (`benchmarks/main_benchmarks.typ`) to `v2.0`, synced `templates/references.yml`, updated all study reports, and verified `make scorecard` (`PASS=26 FAIL=0`).
+- **Nuclear / Astro study separation & 3 runnable astrophysics studies:** Moved reactor studies under `studies/nuclear/{sfr,pwr,msr}/` and added `studies/astro/black_hole/schwarzschild/` (`schwarzschild-bh-model`, `main_schwarzschild_bh.pdf`, live A100-80GB 18K True IMAX & v5 Planck+Lupton `asinh`), `studies/astro/black_hole/kerr/` (`kerr-bh-model`, `main_kerr_bh.pdf`, outgoing Kerr–Schild RK4 & Bardeen D-shadow), and `studies/astro/galaxy/` (`galaxy-nbody-model`, `main_galaxy.pdf`, Z-up spiral & major merger), bringing the workspace to **11 crates** and **12 Typst PDFs** (`make docs-astro`). Patched `atome-astro` in `.cargo/config.toml{,.example}` and added `atome-mc`/`atome-astro` sibling checkouts in `.github/workflows/ci.yml`.
+- **Reactor studies (`M20` / `M30`):** Added/upgraded runnable workspace models and standalone Typst reports for `studies/nuclear/sfr/astrid/` (`astrid-model`, `main_astrid.pdf`), `studies/nuclear/sfr/phenix/` (`phenix-model`, `main_phenix.pdf`), `studies/nuclear/sfr/ebr2/` (`ebr2-model`, `main_ebr2.pdf`, `SHRT-17` / `SHRT-45R`), `studies/nuclear/pwr/vera/` (`vera-model`, `main_vera.pdf`, `atome-sdk` `pwr` feature, VTU export unit test), and `studies/nuclear/msr/msre/` (`msre-model`, `main_msre.pdf`, `atome-sdk` `msr` feature), bringing the root workspace to **7 crates** (`atome-sfr-bench` + **6** study models). Added `.cargo/config.toml{,.example}` patches for `atome-pwr` and `atome-msr` (keeping `0` unused-patch Cargo warnings).
+- **CLI runners & reports (`M25` / `M30` / `M35`):** Added `lattice-burnup-study` (`runners/sfr-bench/src/studies_m25.rs`), `--oracle openmc|atome-mc|dual` + `oracle-dashboard` (`runners/sfr-bench/src/oracle.rs`), `multilib-glls-study` (`runners/sfr-bench/src/studies_m35.rs`), `scripts/check_njoy_free_parity.sh` (`< 10 pcm` gate), `runners/sfr-bench/README.md`, and `benchmarks/main_m35_assimilation.typ`.
+- **`Makefile` & verification integration:** Expanded `test` to run all workspace unit tests (`109` active passing across all `7` crates + `7` ignored timing baselines), `33` workspace doc-tests (`19` runner + `14` across the `6` study models), `3` prototype integration tests, and all `6` study binaries (`--locked`); verified `6/6` live OxCaml↔Rust `cross_language` tests; upgraded `scripts/check_rust_style.sh` to enforce unique canonical 90-col section banners (`72` files, `507` banners, `0 UNSAFE`, `0` issues); expanded `docs` to all `9/9` Typst PDFs (`0` warnings, adding `docs-studies` and `docs-m35`); and added `check-njoy-free-parity`, `lattice-burnup-study`, `multilib-glls-study`, and `oracle-dashboard`.
+
+### Changed
+- Synced `atome-ndgen` `M11` package rename (`atome_service_a` → `atome-ndgen`) across `runners/sfr-bench/tests/cross_language.rs` (plus `reconr-check`/`inventory-info` test), `scripts/bench_1968.sh`, `scripts/colab.sh`, and `guide/main_guide.typ` (retaining `ATOME_SERVICE_A_BIN` fallback in shell scripts/tests).
+- External/hardware items remain honestly open: Sunday `JEFF-3.3` OpenMC + GPU campaign, live `H100`, `> 10 MB` GitHub Releases, post-`0.1.0` `crates.io` patch removal, and external nuclear-data archive runs (`JEFF-3.3`/`4.0`, `ENDF/B-VIII.1`, `JENDL-5`, `NJOY2016`, `OpenMC`, `atome-mc`).
 
 ---
 
 ## [0.1.0] — Initial Release (`M10` + `M15` Multi-Repo Layout & CI)
 
 ### Added
-- Packed reactor studies under `studies/<family>/<name>/` (active: `studies/sfr/superphenix/`, incl. runnable `studies/sfr/superphenix/model` calling `atome-nuclear`'s `atome-sdk` with `features = ["sfr"]`; guide: `studies/README.md`), alongside `benchmarks/`, `guide/`, `templates/`, `scripts/`, `Makefile`, and `.github/workflows/ci.yml`.
+- Packed reactor studies under `studies/<family>/<name>/` (active: `studies/nuclear/sfr/superphenix/`, incl. runnable `studies/nuclear/sfr/superphenix/model` calling `atome-nuclear`'s `atome-sdk` with `features = ["sfr"]`; guide: `studies/README.md`), alongside `benchmarks/`, `guide/`, `templates/`, `scripts/`, `Makefile`, and `.github/workflows/ci.yml`.
 - Completed `G4 Blackwell` (`0.759 s`, `72.72`/`61.37 GiB` Hero `N=93`), `A100` 80 GB (`1.76 s`, `72.15`/`61.34 GiB` Hero `N=93`, `18.57 s` S-curve, `115.64 s` `deplete-3d`), and `L4` (`2.65 s`). See [doc/DONE-MILESTONES.md](doc/DONE-MILESTONES.md).
 - Added unified root Cargo workspace (`Cargo.toml`, `resolver = "3"`, `rust-version = "1.89"`, strict `[workspace.lints]`), `rustfmt.toml`, `deny.toml`, portable `.cargo/config.toml.example`, `scripts/check_rust_style.sh`, and multi-job CI (`typst-reports`, `rust-check` on Linux/macOS, `hygiene`, `msrv`, `ci-gate`).
 

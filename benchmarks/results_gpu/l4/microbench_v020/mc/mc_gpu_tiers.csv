@@ -1,0 +1,4 @@
+deck,backend,order,physics,is_toy_xs,histories_per_batch,active_histories,k_mean,se_pcm,wall_s,active_p_per_s,total_rounds
+icbep-godiva,gpu,auto,ce,true,100000,600000,1.074975,1432.72,0.022494,26674012.1,217
+spx-cmp-het,gpu,auto,ce,true,100000,600000,1.988558,1586.20,0.597885,1003537.6,8155
+fusion-dt-lipb,gpu,auto,ce,true,100000,600000,0.000015,0.00,0.055564,10798356.5,533

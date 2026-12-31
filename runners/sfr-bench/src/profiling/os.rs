@@ -13,6 +13,8 @@ use std::process::{Command, ExitCode, Stdio};
 
 use atome_kernel::cast::u64_to_f64;
 
+use crate::error::{CliError, CliResult};
+
 // - structures section                                                               - //
 
 /// Parsed `<frame>` symbol entry from an `xctrace` backtrace table.
@@ -248,8 +250,8 @@ fn parse_backtrace(row: &str, tables: &mut TraceTables) -> Option<u64> {
 /// Demangles symbols in one `c++filt` invocation without pipe deadlock (writes `stdin` on a
 /// scoped worker thread while draining `stdout` concurrently), falling back to raw names if
 /// unavailable.
-fn demangle_batch(raw_names: &[String]) -> HashMap<String, String> {
-    let mut map = HashMap::new();
+fn demangle_batch<'a>(raw_names: &[&'a str]) -> HashMap<&'a str, String> {
+    let mut map = HashMap::with_capacity(raw_names.len());
     if raw_names.is_empty() {
         return map;
     }
@@ -258,8 +260,8 @@ fn demangle_batch(raw_names: &[String]) -> HashMap<String, String> {
         .stdout(Stdio::piped())
         .spawn()
     else {
-        for r in raw_names {
-            map.insert(r.clone(), r.clone());
+        for &r in raw_names {
+            map.insert(r, r.to_owned());
         }
         return map;
     };
@@ -267,7 +269,7 @@ fn demangle_batch(raw_names: &[String]) -> HashMap<String, String> {
     let out_res = std::thread::scope(|s| {
         if let Some(mut stdin) = stdin_opt {
             s.spawn(move || {
-                for r in raw_names {
+                for &r in raw_names {
                     if stdin.write_all(r.as_bytes()).is_err()
                         || stdin.write_all(b"\n").is_err()
                     {
@@ -282,12 +284,12 @@ fn demangle_batch(raw_names: &[String]) -> HashMap<String, String> {
         && out.status.success()
     {
         let stdout = String::from_utf8_lossy(&out.stdout);
-        for (raw, dem) in raw_names.iter().zip(stdout.lines()) {
-            map.insert(raw.clone(), dem.trim().to_string());
+        for (&raw, dem) in raw_names.iter().zip(stdout.lines()) {
+            map.insert(raw, dem.trim().to_string());
         }
     }
-    for r in raw_names {
-        map.entry(r.clone()).or_insert_with(|| r.clone());
+    for &r in raw_names {
+        map.entry(r).or_insert_with(|| r.to_owned());
     }
     map
 }
@@ -317,11 +319,12 @@ pub(crate) fn parse_time_profile_xml(xml: &str) -> TraceSummary {
         }
     }
 
-    let mut self_raw: HashMap<String, u64> = HashMap::new();
-    let mut incl_raw: HashMap<String, u64> = HashMap::new();
-    let mut edge_raw: HashMap<(String, String), u64> = HashMap::new();
+    let mut self_raw: HashMap<&str, u64> = HashMap::new();
+    let mut incl_raw: HashMap<&str, u64> = HashMap::new();
+    let mut edge_raw: HashMap<(&str, &str), u64> = HashMap::new();
     let mut leaf_addrs: HashMap<u64, u64> = HashMap::new();
     let mut total_ns = 0_u64;
+    let mut seen: HashSet<&str> = HashSet::new();
 
     for (&bt_id, &w) in &bt_weights {
         let Some(fids) = tables.backtraces.get(&bt_id) else {
@@ -333,34 +336,34 @@ pub(crate) fn parse_time_profile_xml(xml: &str) -> TraceSummary {
         total_ns = total_ns.saturating_add(w);
         *leaf_addrs.entry(fids[0]).or_insert(0) += w;
         if let Some(f0) = tables.frames.get(&fids[0]) {
-            *self_raw.entry(f0.name.clone()).or_insert(0) += w;
+            *self_raw.entry(f0.name.as_str()).or_insert(0) += w;
             if fids.len() > 1
                 && let Some(f1) = tables.frames.get(&fids[1])
             {
                 *edge_raw
-                    .entry((f1.name.clone(), f0.name.clone()))
+                    .entry((f1.name.as_str(), f0.name.as_str()))
                     .or_insert(0) += w;
             }
         }
-        let mut seen = HashSet::new();
+        seen.clear();
         for &fid in fids {
             if let Some(fr) = tables.frames.get(&fid)
-                && seen.insert(fr.name.clone())
+                && seen.insert(fr.name.as_str())
             {
-                *incl_raw.entry(fr.name.clone()).or_insert(0) += w;
+                *incl_raw.entry(fr.name.as_str()).or_insert(0) += w;
             }
         }
     }
 
-    let mut unique_names: Vec<String> = incl_raw.keys().cloned().collect();
-    unique_names.sort();
+    let mut unique_names: Vec<&str> = incl_raw.keys().copied().collect();
+    unique_names.sort_unstable();
     let dem = demangle_batch(&unique_names);
 
     let mut leaf_symbols: Vec<SymbolStat> = incl_raw
         .into_iter()
         .map(|(raw, incl)| {
-            let self_ns = self_raw.get(&raw).copied().unwrap_or(0);
-            let demangled = dem.get(&raw).cloned().unwrap_or_else(|| raw.clone());
+            let self_ns = self_raw.get(raw).copied().unwrap_or(0);
+            let demangled = dem.get(raw).cloned().unwrap_or_else(|| raw.to_owned());
             SymbolStat {
                 demangled,
                 self_ns,
@@ -375,8 +378,12 @@ pub(crate) fn parse_time_profile_xml(xml: &str) -> TraceSummary {
         .into_iter()
         .map(|((caller, callee), w)| {
             (
-                dem.get(&caller).cloned().unwrap_or(caller),
-                dem.get(&callee).cloned().unwrap_or(callee),
+                dem.get(caller)
+                    .cloned()
+                    .unwrap_or_else(|| caller.to_owned()),
+                dem.get(callee)
+                    .cloned()
+                    .unwrap_or_else(|| callee.to_owned()),
                 w,
             )
         })
@@ -394,9 +401,13 @@ pub(crate) fn parse_time_profile_xml(xml: &str) -> TraceSummary {
 }
 
 /// Resolves a `u64` XML element with `id`/`ref` caching inside a `<row>`.
-fn resolve_elem_u64(row: &str, tag: &str, cache: &mut HashMap<u64, u64>) -> Option<u64> {
-    let needle = format!("<{tag}");
-    let pos = row.find(&needle)?;
+fn resolve_elem_u64(
+    row: &str,
+    tag: &str,
+    needle: &str,
+    cache: &mut HashMap<u64, u64>,
+) -> Option<u64> {
+    let pos = row.find(needle)?;
     let sub = &row[pos..];
     let gt = sub.find('>')?;
     let open = &sub[..=gt];
@@ -412,9 +423,13 @@ fn resolve_elem_u64(row: &str, tag: &str, cache: &mut HashMap<u64, u64>) -> Opti
 }
 
 /// Resolves an `f64` XML element with `id`/`ref` caching inside a `<row>`.
-fn resolve_elem_f64(row: &str, tag: &str, cache: &mut HashMap<u64, f64>) -> Option<f64> {
-    let needle = format!("<{tag}");
-    let pos = row.find(&needle)?;
+fn resolve_elem_f64(
+    row: &str,
+    tag: &str,
+    needle: &str,
+    cache: &mut HashMap<u64, f64>,
+) -> Option<f64> {
+    let pos = row.find(needle)?;
     let sub = &row[pos..];
     let gt = sub.find('>')?;
     let open = &sub[..=gt];
@@ -433,10 +448,10 @@ fn resolve_elem_f64(row: &str, tag: &str, cache: &mut HashMap<u64, f64>) -> Opti
 fn resolve_elem_str(
     row: &str,
     tag: &str,
+    needle: &str,
     cache: &mut HashMap<u64, String>,
 ) -> Option<String> {
-    let needle = format!("<{tag}");
-    let pos = row.find(&needle)?;
+    let pos = row.find(needle)?;
     let sub = &row[pos..];
     let gt = sub.find('>')?;
     let open = &sub[..=gt];
@@ -470,12 +485,16 @@ pub(crate) fn parse_counters_xml(xml: &str) -> HardwareCounters {
         let row = &xml[r_start..r_start + r_end_rel];
         cursor = r_start + r_end_rel + "</row>".len();
 
-        let Some(metric) = resolve_elem_str(row, "string", &mut str_cache) else {
+        let Some(metric) = resolve_elem_str(row, "string", "<string", &mut str_cache)
+        else {
             continue;
         };
-        let iv = resolve_elem_u64(row, "uint64", &mut u64_cache).unwrap_or(0);
-        let dv = resolve_elem_f64(row, "fixed-decimal", &mut f64_cache).unwrap_or(0.0);
-        let is_prec = resolve_elem_u64(row, "boolean", &mut bool_cache).unwrap_or(0) == 1;
+        let iv = resolve_elem_u64(row, "uint64", "<uint64", &mut u64_cache).unwrap_or(0);
+        let dv = resolve_elem_f64(row, "fixed-decimal", "<fixed-decimal", &mut f64_cache)
+            .unwrap_or(0.0);
+        let is_prec = resolve_elem_u64(row, "boolean", "<boolean", &mut bool_cache)
+            .unwrap_or(0)
+            == 1;
         let dst = if is_prec { &mut precise } else { &mut fallback };
         match metric.as_str() {
             "cycle" => {
@@ -500,9 +519,8 @@ pub(crate) fn parse_counters_xml(xml: &str) -> HardwareCounters {
 }
 
 /// Extracts either the `ref` or `id` attribute of `<tag ...>` for opaque identity matching.
-fn resolve_elem_attr_ref_or_id(row: &str, tag: &str) -> Option<u64> {
-    let needle = format!("<{tag}");
-    let pos = row.find(&needle)?;
+fn resolve_elem_attr_ref_or_id(row: &str, needle: &str) -> Option<u64> {
+    let pos = row.find(needle)?;
     let sub = &row[pos..];
     let gt = sub.find('>')?;
     let open = &sub[..=gt];
@@ -523,7 +541,8 @@ pub(crate) fn parse_cpu_usage_xml(xml: &str) -> Option<CpuUsageStats> {
         };
         let row = &xml[r_start..r_start + r_end_rel];
         cursor = r_start + r_end_rel + "</row>".len();
-        if let Some(pct) = resolve_elem_f64(row, "system-cpu-percent", &mut cache)
+        if let Some(pct) =
+            resolve_elem_f64(row, "system-cpu-percent", "<system-cpu-percent", &mut cache)
             && pct.is_finite()
         {
             sum += pct;
@@ -558,7 +577,9 @@ pub(crate) fn parse_core_type_xml(xml: &str) -> Option<CoreTypeStats> {
         };
         let row = &xml[r_start..r_start + r_end_rel];
         cursor = r_start + r_end_rel + "</row>".len();
-        let Some(arr) = resolve_elem_str(row, "uint64-array", &mut cache) else {
+        let Some(arr) =
+            resolve_elem_str(row, "uint64-array", "<uint64-array", &mut cache)
+        else {
             continue;
         };
         let mut it = arr.split_whitespace();
@@ -598,17 +619,22 @@ pub(crate) fn parse_pmc_ipc_xml(xml: &str) -> Option<PmcIpcStats> {
         let row = &xml[r_start..r_start + r_end_rel];
         cursor = r_start + r_end_rel + "</row>".len();
 
-        let Some(t_ns) = resolve_elem_u64(row, "sample-time", &mut time_cache) else {
+        let Some(t_ns) =
+            resolve_elem_u64(row, "sample-time", "<sample-time", &mut time_cache)
+        else {
             continue;
         };
-        let Some(tid) = resolve_elem_attr_ref_or_id(row, "thread") else {
+        let Some(tid) = resolve_elem_attr_ref_or_id(row, "<thread") else {
             continue;
         };
-        let Some(cid) = resolve_elem_u64(row, "core", &mut core_cache) else {
+        let Some(cid) = resolve_elem_u64(row, "core", "<core", &mut core_cache) else {
             continue;
         };
-        let state = resolve_elem_str(row, "thread-state", &mut state_cache);
-        let Some(pmc) = resolve_elem_str(row, "pmc-events", &mut pmc_cache) else {
+        let state =
+            resolve_elem_str(row, "thread-state", "<thread-state", &mut state_cache);
+        let Some(pmc) =
+            resolve_elem_str(row, "pmc-events", "<pmc-events", &mut pmc_cache)
+        else {
             continue;
         };
         if state.as_deref() != Some("Running") {
@@ -659,7 +685,8 @@ pub(crate) fn parse_stalls_xml(xml: &str) -> Vec<StallStat> {
         let row = &xml[r_start..r_start + r_end_rel];
         cursor = r_start + r_end_rel + "</row>".len();
 
-        let Some(remark) = resolve_elem_str(row, "event", &mut event_cache) else {
+        let Some(remark) = resolve_elem_str(row, "event", "<event", &mut event_cache)
+        else {
             continue;
         };
         let w = parse_weight(row, &mut tables);
@@ -676,14 +703,14 @@ pub(crate) fn parse_stalls_xml(xml: &str) -> Vec<StallStat> {
         *agg.entry((remark, f0.name.clone())).or_insert(0) += w;
     }
 
-    let mut unique: Vec<String> = raw_names.into_iter().collect();
-    unique.sort();
+    let mut unique: Vec<&str> = raw_names.iter().map(String::as_str).collect();
+    unique.sort_unstable();
     let dem = demangle_batch(&unique);
     let mut stats: Vec<StallStat> = agg
         .into_iter()
         .map(|((remark, raw), weight_ns)| StallStat {
             remark,
-            symbol: dem.get(&raw).cloned().unwrap_or(raw),
+            symbol: dem.get(raw.as_str()).cloned().unwrap_or(raw),
             weight_ns,
         })
         .collect();
@@ -702,7 +729,7 @@ fn resolve_atos_lines(summary: &TraceSummary, binary_path: &Path) -> Vec<(String
         summary.leaf_addrs.iter().map(|(&k, &v)| (k, v)).collect();
     sorted_addrs.sort_by_key(|a| std::cmp::Reverse(a.1));
 
-    let mut by_load: HashMap<String, Vec<(String, u64)>> = HashMap::new();
+    let mut by_load: HashMap<&str, Vec<(&str, u64)>> = HashMap::new();
     for (fid, w) in sorted_addrs.into_iter().take(160) {
         let Some(fr) = summary.tables.frames.get(&fid) else {
             continue;
@@ -718,15 +745,15 @@ fn resolve_atos_lines(summary: &TraceSummary, binary_path: &Path) -> Vec<(String
             continue;
         }
         by_load
-            .entry(bin.load_addr.clone())
+            .entry(bin.load_addr.as_str())
             .or_default()
-            .push((fr.addr.clone(), w));
+            .push((fr.addr.as_str(), w));
     }
 
     let mut loc_ns: HashMap<String, u64> = HashMap::new();
     for (load_addr, items) in by_load {
         let mut cmd = Command::new("atos");
-        cmd.arg("-o").arg(binary_path).arg("-l").arg(&load_addr);
+        cmd.arg("-o").arg(binary_path).arg("-l").arg(load_addr);
         for (addr, _) in &items {
             cmd.arg(addr);
         }
@@ -873,12 +900,11 @@ fn print_trace_report(
 fn load_optional_xml<T>(
     path: Option<&Path>,
     parse: impl FnOnce(&str) -> T,
-) -> Result<Option<T>, String> {
+) -> CliResult<Option<T>> {
     let Some(p) = path else {
         return Ok(None);
     };
-    let content =
-        fs::read_to_string(p).map_err(|e| format!("read {}: {e}", p.display()))?;
+    let content = fs::read_to_string(p)?;
     if content.trim().is_empty() {
         Ok(None)
     } else {
@@ -886,15 +912,14 @@ fn load_optional_xml<T>(
     }
 }
 
-/// Consumes the path argument immediately following `flag` or returns exit code `2`.
+/// Consumes the path argument immediately following `flag` or returns [`CliError::Usage`].
 fn take_path_arg<'a>(
     args: &'a [String],
     i: &mut usize,
     flag: &str,
-) -> Result<&'a Path, ExitCode> {
+) -> CliResult<&'a Path> {
     let Some(p) = args.get(*i + 1) else {
-        eprintln!("missing path after {flag}");
-        return Err(ExitCode::from(2));
+        return Err(CliError::Usage(format!("missing path after {flag}")));
     };
     *i += 1;
     Ok(Path::new(p))
@@ -902,97 +927,74 @@ fn take_path_arg<'a>(
 
 /// CLI entrypoint for `atome-cli profile analyze-xctrace <time_profile.xml> [options]`.
 pub(crate) fn dispatch_analyze_xctrace(args: &[String]) -> ExitCode {
-    let Some(xml_path) = args.get(3).filter(|s| !s.starts_with('-')) else {
-        eprintln!(
-            "usage: atome-cli profile analyze-xctrace <time_profile.xml> [--counters <metrics.xml>] [--cpu-usage <cpu.xml>] [--core-type <core.xml>] [--pmc <pmc.xml>] [--stalls <stalls.xml>] [--binary <bin>] [--top N] [--lines]"
-        );
-        return ExitCode::from(2);
-    };
-    let mut counters_path: Option<&Path> = None;
-    let mut cpu_usage_path: Option<&Path> = None;
-    let mut core_type_path: Option<&Path> = None;
-    let mut pmc_path: Option<&Path> = None;
-    let mut stalls_path: Option<&Path> = None;
-    let mut binary_path: Option<&Path> = None;
-    let mut top_n = 25usize;
-    let mut show_lines = false;
+    let res = (|| -> CliResult<()> {
+        let xml_path = args.get(3).filter(|s| !s.starts_with('-')).ok_or_else(|| {
+            CliError::Usage(
+                "usage: atome-cli profile analyze-xctrace <time_profile.xml> [--counters <metrics.xml>] [--cpu-usage <cpu.xml>] [--core-type <core.xml>] [--pmc <pmc.xml>] [--stalls <stalls.xml>] [--binary <bin>] [--top N] [--lines]"
+                    .to_owned(),
+            )
+        })?;
+        let mut counters_path: Option<&Path> = None;
+        let mut cpu_usage_path: Option<&Path> = None;
+        let mut core_type_path: Option<&Path> = None;
+        let mut pmc_path: Option<&Path> = None;
+        let mut stalls_path: Option<&Path> = None;
+        let mut binary_path: Option<&Path> = None;
+        let mut top_n = 25usize;
+        let mut show_lines = false;
 
-    let mut i = 4usize;
-    while i < args.len() {
-        let res = match args[i].as_str() {
-            "--counters" => {
-                take_path_arg(args, &mut i, "--counters").map(|p| counters_path = Some(p))
+        let mut i = 4usize;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--counters" => {
+                    counters_path = Some(take_path_arg(args, &mut i, "--counters")?);
+                }
+                "--cpu-usage" => {
+                    cpu_usage_path = Some(take_path_arg(args, &mut i, "--cpu-usage")?);
+                }
+                "--core-type" => {
+                    core_type_path = Some(take_path_arg(args, &mut i, "--core-type")?);
+                }
+                "--pmc" => pmc_path = Some(take_path_arg(args, &mut i, "--pmc")?),
+                "--stalls" => {
+                    stalls_path = Some(take_path_arg(args, &mut i, "--stalls")?);
+                }
+                "--binary" => {
+                    binary_path = Some(take_path_arg(args, &mut i, "--binary")?);
+                }
+                "--top" => {
+                    let n = args
+                        .get(i + 1)
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .ok_or_else(|| {
+                            CliError::Usage("missing integer after --top".to_owned())
+                        })?;
+                    top_n = n.max(1);
+                    i += 1;
+                }
+                "--lines" => show_lines = true,
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "unknown analyze-xctrace flag '{other}'"
+                    )));
+                }
             }
-            "--cpu-usage" => take_path_arg(args, &mut i, "--cpu-usage")
-                .map(|p| cpu_usage_path = Some(p)),
-            "--core-type" => take_path_arg(args, &mut i, "--core-type")
-                .map(|p| core_type_path = Some(p)),
-            "--pmc" => take_path_arg(args, &mut i, "--pmc").map(|p| pmc_path = Some(p)),
-            "--stalls" => {
-                take_path_arg(args, &mut i, "--stalls").map(|p| stalls_path = Some(p))
-            }
-            "--binary" => {
-                take_path_arg(args, &mut i, "--binary").map(|p| binary_path = Some(p))
-            }
-            "--top" => {
-                let Some(n) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok())
-                else {
-                    eprintln!("missing integer after --top");
-                    return ExitCode::from(2);
-                };
-                top_n = n.max(1);
-                i += 1;
-                Ok(())
-            }
-            "--lines" => {
-                show_lines = true;
-                Ok(())
-            }
-            other => {
-                eprintln!("unknown analyze-xctrace flag '{other}'");
-                Err(ExitCode::from(2))
-            }
+            i += 1;
+        }
+
+        let xml = fs::read_to_string(xml_path)?;
+        let summary = parse_time_profile_xml(&xml);
+        let extra = ExtraTraceMetrics {
+            counters: load_optional_xml(counters_path, parse_counters_xml)?,
+            cpu_usage: load_optional_xml(cpu_usage_path, parse_cpu_usage_xml)?.flatten(),
+            core_type: load_optional_xml(core_type_path, parse_core_type_xml)?.flatten(),
+            ipc: load_optional_xml(pmc_path, parse_pmc_ipc_xml)?.flatten(),
+            stalls: load_optional_xml(stalls_path, parse_stalls_xml)?.unwrap_or_default(),
         };
-        if let Err(code) = res {
-            return code;
-        }
-        i += 1;
-    }
-
-    let xml = match fs::read_to_string(xml_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("read {xml_path}: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    let summary = parse_time_profile_xml(&xml);
-    let extra = match (
-        load_optional_xml(counters_path, parse_counters_xml),
-        load_optional_xml(cpu_usage_path, parse_cpu_usage_xml),
-        load_optional_xml(core_type_path, parse_core_type_xml),
-        load_optional_xml(pmc_path, parse_pmc_ipc_xml),
-        load_optional_xml(stalls_path, parse_stalls_xml),
-    ) {
-        (Ok(c), Ok(cpu), Ok(ct), Ok(ipc), Ok(st)) => ExtraTraceMetrics {
-            counters: c,
-            cpu_usage: cpu.flatten(),
-            core_type: ct.flatten(),
-            ipc: ipc.flatten(),
-            stalls: st.unwrap_or_default(),
-        },
-        (a, b, c, d, e) => {
-            for err in [a.err(), b.err(), c.err(), d.err(), e.err()]
-                .into_iter()
-                .flatten()
-            {
-                eprintln!("{err}");
-            }
-            return ExitCode::from(1);
-        }
-    };
-    print_trace_report(&summary, &extra, binary_path, top_n, show_lines);
-    ExitCode::SUCCESS
+        print_trace_report(&summary, &extra, binary_path, top_n, show_lines);
+        Ok(())
+    })();
+    crate::finish_cli_result("profile analyze-xctrace", res)
 }
 
 // ------------------------------------------------------------------------------------ //
@@ -1068,7 +1070,8 @@ mod tests {
         let names: Vec<String> = (0..4_000)
             .map(|i| format!("_ZN10atome_test23very_long_symbol_name_{i:06}Ev"))
             .collect();
-        let out = demangle_batch(&names);
+        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let out = demangle_batch(&name_refs);
         assert_eq!(out.len(), names.len());
     }
 }

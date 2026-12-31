@@ -1,0 +1,27 @@
+ATOME CE accuracy pass: Trigonal-Z NEM vs OpenMC CE (hom decks)
+=======================================================================
+Library : JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV
+Mesh    : Tri(2) x 18 planes | NEM tier precision (k <= 1e-7, D_hat <= 1e-7)
+Gates   : |dk| <= 32 pcm; fissile assembly power mean <= 0.6%, RMS <= 1%, max <= 2.1%
+          power against the C3-folded OpenMC reference when the core map and Atome's powers are C3-symmetric
+Reference spec: sigma_k <= 10 pcm and >= 600 active batches
+Data error   = rho(k_bundle) - rho(k_ce): bundle 33G cross sections vs OpenMC-condensed ones
+Solver error = rho(k_ce) - rho(k_openmc): SP3 NEM with OpenMC's own 33G cross sections
+
+[cmp] reference k=1.037984 +/- 2.6 pcm (648 active, max MOX power sigma 0.11%)
+  Atome bundle XS : k=1.037503 dk=-48.1 pcm  power mean/RMS/max 0.24/0.29/0.81%  -> k FAIL | power PASS
+  Atome CE XS     : k=1.037210               power mean/RMS/max 0.24/0.29/0.74%
+  drho total -44.7 pcm = data +27.2 + solver -71.9
+  C3-folded power (gate basis): bundle 0.22/0.26/0.56% | CE XS 0.21/0.25/0.64% | OpenMC C3 tilt RMS 0.14%
+[c1d] reference k=1.004977 +/- 2.6 pcm (648 active, max MOX power sigma 0.10%)
+  Atome bundle XS : k=1.004097 dk=-88.0 pcm  power mean/RMS/max 0.37/0.45/1.33%  -> k FAIL | power PASS
+  Atome CE XS     : k=1.004177               power mean/RMS/max 0.45/0.54/1.11%
+  drho total -87.2 pcm = data -7.9 + solver -79.3
+  C3-folded power (gate basis): bundle 0.34/0.39/0.79% | CE XS 0.43/0.50/0.89% | OpenMC C3 tilt RMS 0.22%
+[nominal] reference k=1.057155 +/- 2.6 pcm (648 active, max MOX power sigma 0.11%)
+  Atome bundle XS : k=1.056960 dk=-19.4 pcm  power mean/RMS/max 0.37/0.47/1.33%  -> k PASS | power PASS
+  Atome CE XS     : k=1.056564               power mean/RMS/max 0.40/0.49/1.23%
+  drho total -17.4 pcm = data +35.5 + solver -52.9
+  C3-folded power (gate basis): bundle 0.15/0.19/0.54% | CE XS 0.20/0.23/0.49% | OpenMC C3 tilt RMS 0.43%
+
+Overall: FAIL (1196.0 s). Attribution: attribution.csv; cross sections: xs_diff_1g.csv, xs_diff_groups.csv.

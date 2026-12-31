@@ -1,0 +1,2 @@
+source,k_hom_aro,k_hom_ari,worth_hom_ref_pcm,worth_hom_std_pcm,k_aro_ref,k_aro_std_pcm,k_ari_ref,k_ari_std_pcm,worth_ref_pcm,worth_het_std_pcm,het_aro_shift_pcm,het_aro_std_pcm,self_shielding_shift_pcm,self_shielding_std_pcm,worth_hom_pcm,worth_err_pcm,max_rel_rate_err,iterations,wall_time_s
+openmc_vps_pooled,1.037984,0.946463,-9315.925,6.29,1.035759,6.23,0.949918,6.02,-8724.708,8.85,-206.916,6.28,591.218,10.85,-8724.708,+0.0000,3.212e-6,11,0.0424

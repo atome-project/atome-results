@@ -31,25 +31,25 @@ These are the concrete numeric pass/fail gates required before closing each mile
 | Check | Pass Threshold |
 | :--- | :--- |
 | Repository clone size | Shallow clone `< 50 MB` (binaries `> 10 MB` hosted on GitHub Releases with SHA-256 checksums) |
-| Reproducibility via `atome-sdk` | `make verify-all` reproduces all M10 results across every suite and compiles all Typst PDFs cleanly in CI |
+| Reproducibility via `atome-sdk` | `make check-all` verifies all 7 workspace crates (`109` active unit, `21` doc, `3` prototype tests + 6 study binaries) and compiles all 9 Typst PDFs cleanly with `0` warnings in CI |
 
 ## M20 — Expand Validation to Water, Lead, and Molten-Salt Reactors
 
 | Check | Pass Threshold |
 | :--- | :--- |
-| `studies/sfr/astrid/` reactivity and sodium void worth vs. OpenMC CE | `<= 32 pcm` nominal, `<= 15 pcm` voided; void worth `<= 47 pcm` and `<= 2.6%` (APOLLO3 on the same core type, Table 5.4) |
-| `studies/sfr/astrid/` fission-rate map vs. OpenMC CE | Fissile zones: mean `<= 0.6%`, max `<= 2.1%`; fertile zones: mean `<= 2%`, max `<= 5.7%` (APOLLO3, Table 5.5) |
-| `studies/sfr/astrid/` control rod worth and Doppler constants vs. OpenMC CE | Rod worth `<= 1.8%`; Doppler `<= 3%` fissile, `<= 4%` fertile (APOLLO3, Tables 5.10 and 5.13) |
-| `studies/pwr/vera/` and `studies/msr/msre/`/`studies/lfr/` reactivity vs. OpenMC CE | Within `±100 pcm` until the literature sprint finds APOLLO3's published value for that reactor type; then that value or tighter |
-| `studies/pwr/vera/` and `studies/msr/msre/`/`studies/lfr/` assembly power maps vs. OpenMC CE | Within `±1–2%`, with the same APOLLO3 tightening rule |
+| `studies/nuclear/sfr/astrid/` reactivity and sodium void worth vs. OpenMC CE | `<= 32 pcm` nominal, `<= 15 pcm` voided; void worth `<= 47 pcm` and `<= 2.6%` (APOLLO3 on the same core type, Table 5.4) |
+| `studies/nuclear/sfr/astrid/` fission-rate map vs. OpenMC CE | Fissile zones: mean `<= 0.6%`, max `<= 2.1%`; fertile zones: mean `<= 2%`, max `<= 5.7%` (APOLLO3, Table 5.5) |
+| `studies/nuclear/sfr/astrid/` control rod worth and Doppler constants vs. OpenMC CE | Rod worth `<= 1.8%`; Doppler `<= 3%` fissile, `<= 4%` fertile (APOLLO3, Tables 5.10 and 5.13) |
+| `studies/nuclear/pwr/vera/` and `studies/nuclear/msr/msre/`/`studies/lfr/` reactivity vs. OpenMC CE | Within `±100 pcm` until the literature sprint finds APOLLO3's published value for that reactor type; then that value or tighter |
+| `studies/nuclear/pwr/vera/` and `studies/nuclear/msr/msre/`/`studies/lfr/` assembly power maps vs. OpenMC CE | Within `±1–2%`, with the same APOLLO3 tightening rule |
 | Solver independence | Standalone Typst reports published with zero edits needed inside `atome-core` |
 
 ## M25 — Self-Contained Lattice & Multi-Cycle Burnup Validation
 
 | Check | Pass Threshold |
 | :--- | :--- |
-| Native 2D/1D lattice runs vs. OpenMC-assisted runs (`studies/sfr/superphenix/`, `studies/pwr/vera/` & `studies/sfr/astrid/`) | `<= 25 pcm` reactivity and `<= 0.5%` pin power RMS |
-| `studies/sfr/astrid/` with native 2D/1D cross sections vs. OpenMC CE | Every M20 `studies/sfr/astrid/` gate still met (those are APOLLO3's results with the same kind of scheme: 2D/1D plus reflector traverse) |
+| Native 2D/1D lattice runs vs. OpenMC-assisted runs (`studies/nuclear/sfr/superphenix/`, `studies/nuclear/pwr/vera/` & `studies/nuclear/sfr/astrid/`) | `<= 25 pcm` reactivity and `<= 0.5%` pin power RMS |
+| `studies/nuclear/sfr/astrid/` with native 2D/1D cross sections vs. OpenMC CE | Every M20 `studies/nuclear/sfr/astrid/` gate still met (those are APOLLO3's results with the same kind of scheme: 2D/1D plus reflector traverse) |
 | Lattice-step timing table | Published next to the APOLLO3 baselines (Faure 2019, Guasch 2023) with hardware stated |
 | Multi-cycle end-of-cycle inventories vs. OpenMC depletion | Fissile zones: major actinides `<= 0.2%`, minor actinides `<= 0.7%`, fission products `<= 0.7%`; fertile zones: major actinides `<= 1%`, minor actinides `<= 1.4%`, fission products `<= 4.4%` (APOLLO3 2D/1D after 1,080 EFPD for Pu-239, Np-237 and Cs-133, Table 5.12) |
 

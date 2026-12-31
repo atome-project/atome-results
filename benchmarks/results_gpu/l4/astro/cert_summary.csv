@@ -1,0 +1,6 @@
+stage,status,gpu,sm_arch,driver,detail
+1_nvcc_zero_spill,PASS,NVIDIA L4,sm_89,580.82.07,10/10 kernels 0B spill
+2_live_gpu_tests,PASS,NVIDIA L4,sm_89,580.82.07,ATOME_REQUIRE_GPU=1
+3_compute_sanitizer,PASS,NVIDIA L4,sm_89,580.82.07,4 tools x 3 crates 0 errors
+4_verify_oracles,PASS,NVIDIA L4,sm_89,580.82.07,11/11 oracles PASS
+5_gpu_microbench,PASS,NVIDIA L4,sm_89,580.82.07,suite=all

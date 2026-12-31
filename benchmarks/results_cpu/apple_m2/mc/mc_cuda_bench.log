@@ -1,0 +1,13 @@
+   Compiling atome-mc-kernel v0.1.0 (/Users/ugo/Info_projet_perso/atome-project/atome-mc/crates/atome-mc-kernel)
+   Compiling atome-mc-cuda v0.2.0 (/Users/ugo/Info_projet_perso/atome-project/atome-mc/crates/atome-mc-cuda)
+    Finished `bench` profile [optimized] target(s) in 1.30s
+     Running benches/mc_cuda_bench.rs (target/release/build/atome-mc-cuda/49670a97893e8fdf/out/mc_cuda_bench-49670a97893e8fdf)
+=== 1. ParticleBank push + compact_into ===
+  persistent SoA layout: 96 B/particle (budget <= 128 B/particle)
+  n=65536   | host=96 B/p (dev_aligned=6291456 B) | push=1.133 ms (57.82 M/s) | compact_into=0.363 ms (180.46 M/s) | total=1.497 ms | kept=26215 | digest=0x933ac20000000020
+  n=65536   | push_batch=0.878 ms (74.62 M/s)
+  n=262144  | host=96 B/p (dev_aligned=25165824 B) | push=2.726 ms (96.16 M/s) | compact_into=0.920 ms (285.03 M/s) | total=3.646 ms | kept=104858 | digest=0x3a75e88000000000
+  n=262144  | push_batch=2.553 ms (102.68 M/s)
+=== 2. canonical_reduce_f64 & reduce_tallies (262144 x 8) ===
+  canonical_reduce_f64 (262144 lanes) | med=0.142 ms (1842.84 M/s, 14.74 GB/s) | bits=0x40c61bed844d013d
+  reduce_tallies (262144 x 8)   | med=1.109 ms (1890.89 M/s, 15.13 GB/s) | t0=0x40c61bed844d013d t7=0x40c61bee2eb1c431

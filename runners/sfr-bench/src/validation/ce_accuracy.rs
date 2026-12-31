@@ -51,36 +51,39 @@ use super::openmc_decks::{
     HOM_MATERIAL_REGIONS, parse_presets_arg,
 };
 use crate::benchmarks::cpu_drivers::SolverTolTier;
+#[cfg(test)]
+use crate::benchmarks::spx_core::SPX_REGION_LUT;
 use crate::benchmarks::spx_core::{
     SpxSolveCtx, build_builtin_spx_v15_bundle, build_spx_hex_z_mesh,
     load_spx_core_map_for_preset, pack_spx_macro_xs_opts, resolve_spx_region_indices,
     spx_regions_3d,
 };
+use crate::error::{CliError, CliResult};
 
-// - constants section                                                                - //
-/// Feat 1 gate: critical k against the CE reference `[pcm]` (APOLLO3 / Faure 2019 nominal).
+// - gate constants section                                                           - //
+/// CE accuracy gate: critical k against the CE reference `[pcm]` (APOLLO3 / Faure 2019 nominal).
 const GATE_K_PCM: f64 = 32.0;
-/// Feat 1 gate: mean absolute fissile assembly power deviation `[%]`.
+/// CE accuracy gate: mean absolute fissile assembly power deviation `[%]`.
 const GATE_POWER_MEAN_PCT: f64 = 0.6;
-/// Feat 1 gate: RMS fissile assembly power deviation `[%]`.
+/// CE accuracy gate: RMS fissile assembly power deviation `[%]`.
 const GATE_POWER_RMS_PCT: f64 = 1.0;
-/// Feat 1 gate: maximum fissile assembly power deviation `[%]` (APOLLO3 / Faure 2019 Table 5.5).
+/// CE accuracy gate: maximum fissile assembly power deviation `[%]` (APOLLO3 / Faure 2019 Table 5.5).
 const GATE_POWER_MAX_PCT: f64 = 2.1;
-/// Feat 1 gate: `21-SCP` rod worth relative error (APOLLO3 / Faure 2019: `1.8 %`).
+/// CE accuracy gate: `21-SCP` rod worth relative error (APOLLO3 / Faure 2019: `1.8 %`).
 const GATE_ROD_REL: f64 = 0.018;
-/// Feat 1 gate: sodium void worth absolute error `[pcm]` (APOLLO3 / Faure 2019: `47 pcm`).
+/// CE accuracy gate: sodium void worth absolute error `[pcm]` (APOLLO3 / Faure 2019: `47 pcm`).
 const GATE_VOID_PCM: f64 = 47.0;
-/// Feat 1 gate: sodium void worth relative error.
+/// CE accuracy gate: sodium void worth relative error.
 const GATE_VOID_REL: f64 = 0.026;
-/// Feat 1 gate: Doppler constant `K_D` relative error (fissile core).
+/// CE accuracy gate: Doppler constant `K_D` relative error (fissile core).
 const GATE_KD_REL: f64 = 0.03;
 /// Doppler state pair `[K]`: exact temperature points of both the `OpenMC` JEFF-3.3 library
 /// and the bundle grid (no interpolation on either side); `ln(2500/600) = 1.43` doubles the
 /// worth of a `900 -> 1800 K` swing, so each state needs only `sigma_k <= ~6.5 pcm`.
 const DOPPLER_T_K: (f64, f64) = (600.0, 2500.0);
-/// Feat 1 reference spec: `OpenMC` k uncertainty `[pcm]`.
+/// CE reference spec: `OpenMC` k uncertainty `[pcm]`.
 const REF_MAX_SIGMA_K_PCM: f64 = 10.0;
-/// Feat 1 reference spec: minimum active batches.
+/// CE reference spec: minimum active batches.
 const REF_MIN_ACTIVE_BATCHES: u64 = 600;
 /// Energy released per fission used when a region gains fission it had no `kappa` for `[J]`.
 pub(super) const KAPPA_FALLBACK_J: f64 = 3.204e-11;
@@ -126,22 +129,22 @@ impl SwapMode {
         }
     }
 
-    fn parse(v: &str) -> Result<Self, String> {
+    fn parse(v: &str) -> CliResult<Self> {
         match v {
             "all" => Ok(Self::All),
             "transport" => Ok(Self::Transport),
             "transport-resolved" => Ok(Self::TransportResolved),
             "transport-unresolved" => Ok(Self::TransportUnresolved),
             "transport-axial" => Ok(Self::TransportAxial),
-            _ => Err(format!(
+            _ => Err(CliError::Usage(format!(
                 "--swap-modes: unknown mode '{v}' \
                  (all|transport|transport-resolved|transport-unresolved|transport-axial)"
-            )),
+            ))),
         }
     }
 }
 
-// - structures section                                                               - //
+// - cli options structures section                                                   - //
 /// Options for [`run_accuracy_pass`].
 #[derive(Clone, Debug)]
 #[allow(
@@ -150,58 +153,64 @@ impl SwapMode {
 )]
 pub(crate) struct AccuracyPassOpts {
     /// Presets to evaluate.
-    pub presets: Vec<SpxCorePreset>,
+    pub(crate) presets: Vec<SpxCorePreset>,
     /// Bundle directory (`None` = built-in synthetic v1.5).
-    pub bundle_dir: Option<PathBuf>,
+    pub(crate) bundle_dir: Option<PathBuf>,
     /// Directory holding `<preset>/statepoint.*.h5` from the `hom` decks.
-    pub openmc_dir: PathBuf,
+    pub(crate) openmc_dir: PathBuf,
     /// Isothermal fuel temperature `[K]` (must match the decks).
-    pub t_fuel_k: f64,
+    pub(crate) t_fuel_k: f64,
     /// Isothermal sodium / structure temperature `[K]` (must match the decks).
-    pub t_na_k: f64,
-    /// Radial subdivision of the Atome mesh (`Tri(2)` = the M10 accuracy model since
-    /// 2026-12-18: `Tri(1)` cannot resolve the flux dip of the absorber assemblies, rod worth
+    pub(crate) t_na_k: f64,
+    /// Radial subdivision of the Atome mesh (`Tri(2)` is the reference accuracy model since
+    /// `Tri(1)` cannot resolve the flux dip of the absorber assemblies, rod worth
     /// `-4.2 %` vs `-1.6 %` on CE data, and hides `+43 pcm` of ARO k mesh error).
-    pub subdivision: HexSubdivision,
+    pub(crate) subdivision: HexSubdivision,
     /// Axial planes.
-    pub nz: usize,
+    pub(crate) nz: usize,
     /// NEM convergence tier.
-    pub tol: SolverTolTier,
+    pub(crate) tol: SolverTolTier,
     /// Run the telescoping attributions of the data error.
-    pub attribution: bool,
-    /// Run detailed solver and `ic_mox` slowing-down diagnostics (Track B + Track A).
-    pub solver_diag: bool,
-    /// Skip solving `xs_bundle` and reuse CE results for Track B solver benchmarking.
-    pub ce_only: bool,
+    pub(crate) attribution: bool,
+    /// Run detailed solver-matrix and `ic_mox` slowing-down diagnostics.
+    pub(crate) solver_diag: bool,
+    /// Skip solving `xs_bundle` and reuse CE results for solver-only benchmarking.
+    pub(crate) ce_only: bool,
     /// Solver backend (`Nem` by default, or `Sn`).
-    pub solver_kind: AccuracySolverKind,
+    pub(crate) solver_kind: AccuracySolverKind,
     /// Quadrature used when `solver_kind == AccuracySolverKind::Sn`.
-    pub sn_quad: SnQuadrature,
+    pub(crate) sn_quad: SnQuadrature,
     /// Scattering order used when `solver_kind == AccuracySolverKind::Sn`.
-    pub sn_scatter: SnScatterOrder,
+    pub(crate) sn_scatter: SnScatterOrder,
+    /// Compress `S_N` angular flux with `ATG-TT` diagnostics (allocates full `psi_cap`).
+    pub(crate) sn_compress: bool,
+    /// Optional locked VPS `OpenMC` `summary.csv` for bundle-only same-mesh ablations.
+    pub(crate) ref_summary: Option<PathBuf>,
+    /// Optional directory containing `spx_ce_power_<preset>.csv` for `--ref-summary` mode.
+    pub(crate) ref_power_dir: Option<PathBuf>,
     /// Make every CE `(g_in, g_out)` Legendre series non-negative on `mu in [-1, 1]` before the
     /// `S_N` solve for diagnostic `OpenMC` multigroup angular-sampling parity.
-    pub legendre_fixup: bool,
+    pub(crate) legendre_fixup: bool,
     /// Keep only part of the CE `l >= 1` moments in the `S_N` run, with `Sigma_tr = Sigma_t - s1_out`
     /// recomputed from the kept moments so no `Sigma_t1` correction is applied (diagnostic).
-    pub aniso_part: AnisoPart,
+    pub(crate) aniso_part: AnisoPart,
     /// `Sigma_t1` of the CE-data solves (`Flux` by default; `Current` needs [`ACC_TALLY_CURRENT`]).
-    pub sig_t1: SigT1Mode,
+    pub(crate) sig_t1: SigT1Mode,
     /// Also compare `CMP` reactivity effects (rod, void and Doppler worths) against the
     /// `cmp_ari` / `cmp_void` / `cmp_dop600` / `cmp_dop2500` statepoints (see [`run_effects`]).
-    pub effects: bool,
+    pub(crate) effects: bool,
     /// Regions (`--swap-regions a,b`) whose bundle cross sections are replaced by the CE data in
     /// one extra solve per preset: the k change locates a data error without the full
     /// attribution.
-    pub swap_regions: Vec<String>,
+    pub(crate) swap_regions: Vec<String>,
     /// One extra solve per mode for the `--swap-regions` (`--swap-modes`, default `all`).
-    pub swap_modes: Vec<SwapMode>,
+    pub(crate) swap_modes: Vec<SwapMode>,
     /// Calibrate `Tri(1)` whole-core mesh-SPH equivalence factors against the `Tri(k)` reference.
-    pub mesh_sph: bool,
+    pub(crate) mesh_sph: bool,
     /// Optional path where calibrated mesh-SPH factors (`mu_{r,g}`) are saved as CSV.
-    pub mesh_sph_save: Option<PathBuf>,
+    pub(crate) mesh_sph_save: Option<PathBuf>,
     /// Optional path to pre-calibrated mesh-SPH factors CSV applied directly on `Tri(1)`.
-    pub mesh_sph_from: Option<PathBuf>,
+    pub(crate) mesh_sph_from: Option<PathBuf>,
 }
 
 impl Default for AccuracyPassOpts {
@@ -229,6 +238,9 @@ impl Default for AccuracyPassOpts {
                 n_azim: 12,
             },
             sn_scatter: SnScatterOrder::P3,
+            sn_compress: false,
+            ref_summary: None,
+            ref_power_dir: None,
             legendre_fixup: false,
             aniso_part: AnisoPart::All,
             sig_t1: SigT1Mode::Flux,
@@ -242,7 +254,7 @@ impl Default for AccuracyPassOpts {
     }
 }
 
-// - structures section                                                               - //
+// - nodal run structures section                                                     - //
 /// Result of a single nodal (`NEM`) or discrete-ordinates (`S_N`) eigenvalue solve.
 pub(super) struct NemRun {
     pub(super) keff: f64,
@@ -252,21 +264,14 @@ pub(super) struct NemRun {
     pub(super) secs: f64,
 }
 
-// - constants section                                                                - //
+// - nodal solver constants section                                                   - //
 /// Nodal `D_hat` update cap of the accuracy-pass NEM solves (the solver default is 80).
 const ACC_MAX_NODAL_ITERS: usize = 240;
 
-// - functions section                                                                - //
-/// Cold-start Trigonal-Z `NEM` eigenvalue solve returning `(NemRun, cell_g_phi0)` (`[cell * ng + g]`).
-pub(super) fn solve_nem_mode(
-    mesh: &HexZMesh,
-    xs: &MacroXsField,
-    mode: TransportMode,
-    tier: SolverTolTier,
-    n_hex: usize,
-    guess: Option<(&FluxVec, f64)>,
-) -> Result<(NemRun, Vec<f64>), String> {
-    let nem = TrigonalNemSolver::new(TrigonalNemConfig {
+// - nodal solver helpers section                                                     - //
+/// Constructs the accuracy-pass Trigonal-Z `NEM` solver for `(mode, tier)`.
+fn build_acc_nem_solver(mode: TransportMode, tier: SolverTolTier) -> TrigonalNemSolver {
+    TrigonalNemSolver::new(TrigonalNemConfig {
         mode,
         tl_order: TransverseLeakageOrder::Quadratic,
         precond: PrecondKind::Ic0,
@@ -276,12 +281,17 @@ pub(super) fn solve_nem_mode(
         // updates than the default 80 to reach the `precision` tolerance (rodded states).
         max_nodal_iters: ACC_MAX_NODAL_ITERS,
         ..Default::default()
-    });
-    let t0 = Instant::now();
-    let sol: NodalEigenSolution = nem
-        .solve_eigenvalue_with_guess(mesh, xs, &tier.eigen_tol(), guess)
-        .map_err(|e| format!("accuracy-pass NEM: {e:?}"))?;
-    let secs = t0.elapsed().as_secs_f64();
+    })
+}
+
+/// Accumulates sub-assembly powers and per-cell scalar flux `[cell * ng + g]` from a `NEM` solve.
+fn accumulate_nem_solution(
+    mesh: &HexZMesh,
+    xs: &MacroXsField,
+    n_hex: usize,
+    sol: NodalEigenSolution,
+    secs: f64,
+) -> CliResult<(NemRun, Vec<f64>)> {
     let op = &sol.nem_operator;
     let ng = xs.n_groups;
     let vols = mesh.cell_volumes();
@@ -291,8 +301,10 @@ pub(super) fn solve_nem_mode(
     for iz in 0..nz {
         for (sa_idx, slot) in sa.iter_mut().enumerate() {
             for sub in 0..cph {
-                let c = prism_cell_index(iz, sa_idx, sub, n_hex, cph)
-                    .ok_or_else(|| "accuracy-pass cell index overflow".to_string())?;
+                let c =
+                    prism_cell_index(iz, sa_idx, sub, n_hex, cph).ok_or_else(|| {
+                        CliError::Runtime("accuracy-pass cell index overflow".to_string())
+                    })?;
                 let mut p = 0.0_f64;
                 for g in 0..ng {
                     let phi = op.scalar_flux_at(&sol.flux.0, g, c);
@@ -315,6 +327,24 @@ pub(super) fn solve_nem_mode(
     ))
 }
 
+/// Cold-start Trigonal-Z `NEM` eigenvalue solve returning `(NemRun, cell_g_phi0)` (`[cell * ng + g]`).
+pub(super) fn solve_nem_mode(
+    mesh: &HexZMesh,
+    xs: &MacroXsField,
+    mode: TransportMode,
+    tier: SolverTolTier,
+    n_hex: usize,
+    guess: Option<(&FluxVec, f64)>,
+) -> CliResult<(NemRun, Vec<f64>)> {
+    let nem = build_acc_nem_solver(mode, tier);
+    let t0 = Instant::now();
+    let sol: NodalEigenSolution = nem
+        .solve_eigenvalue_with_guess(mesh, xs, &tier.eigen_tol(), guess)
+        .map_err(|e| CliError::Runtime(format!("accuracy-pass NEM: {e:?}")))?;
+    let secs = t0.elapsed().as_secs_f64();
+    accumulate_nem_solution(mesh, xs, n_hex, sol, secs)
+}
+
 /// Convenience wrapper running `solve_nem_mode` in `TransportMode::TransportSp3`.
 fn solve_nem(
     mesh: &HexZMesh,
@@ -322,7 +352,7 @@ fn solve_nem(
     tier: SolverTolTier,
     n_hex: usize,
     guess: Option<(&FluxVec, f64)>,
-) -> Result<NemRun, String> {
+) -> CliResult<NemRun> {
     Ok(solve_nem_mode(mesh, xs, TransportMode::TransportSp3, tier, n_hex, guess)?.0)
 }
 
@@ -336,55 +366,15 @@ fn solve_nem_mode_warm(
     n_hex: usize,
     setup: Option<&NemMeshSetup>,
     warm: Option<&NemWarmState>,
-) -> Result<(NemRun, Vec<f64>, NemWarmState), String> {
-    let nem = TrigonalNemSolver::new(TrigonalNemConfig {
-        mode,
-        tl_order: TransverseLeakageOrder::Quadratic,
-        precond: PrecondKind::Ic0,
-        d_hat_tol: tier.d_hat_tol(),
-        allow_upscatter: true,
-        // `Tri(2)` has 4x the nodes of `Tri(1)` and its `D_hat` fixed point needs more nodal
-        // updates than the default 80 to reach the `precision` tolerance (rodded states).
-        max_nodal_iters: ACC_MAX_NODAL_ITERS,
-        ..Default::default()
-    });
+) -> CliResult<(NemRun, Vec<f64>, NemWarmState)> {
+    let nem = build_acc_nem_solver(mode, tier);
     let t0 = Instant::now();
     let (sol, warm_out): (NodalEigenSolution, NemWarmState) = nem
         .solve_eigenvalue_warm(mesh, xs, &tier.eigen_tol(), setup, warm, None)
-        .map_err(|e| format!("accuracy-pass NEM: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("accuracy-pass NEM: {e:?}")))?;
     let secs = t0.elapsed().as_secs_f64();
-    let op = &sol.nem_operator;
-    let ng = xs.n_groups;
-    let vols = mesh.cell_volumes();
-    let (nz, cph) = (mesh.nz(), mesh.base_2d().cells_per_hex());
-    let mut sa = vec![0.0_f64; n_hex];
-    let mut cell_g_phi0 = vec![0.0_f64; vols.len() * ng];
-    for iz in 0..nz {
-        for (sa_idx, slot) in sa.iter_mut().enumerate() {
-            for sub in 0..cph {
-                let c = prism_cell_index(iz, sa_idx, sub, n_hex, cph)
-                    .ok_or_else(|| "accuracy-pass cell index overflow".to_string())?;
-                let mut p = 0.0_f64;
-                for g in 0..ng {
-                    let phi = op.scalar_flux_at(&sol.flux.0, g, c);
-                    cell_g_phi0[c * ng + g] = phi;
-                    p += (xs.kappa_prompt_sig_f(c, g) + xs.kappa_decay_sig_f(c, g)) * phi;
-                }
-                *slot += p * vols[c];
-            }
-        }
-    }
-    Ok((
-        NemRun {
-            keff: sol.keff,
-            flux: sol.flux,
-            sa_power: sa,
-            updates: sol.nodal_updates,
-            secs,
-        },
-        cell_g_phi0,
-        warm_out,
-    ))
+    let (run, cell_g_phi0) = accumulate_nem_solution(mesh, xs, n_hex, sol, secs)?;
+    Ok((run, cell_g_phi0, warm_out))
 }
 
 /// Runs a `CMFD`-accelerated `SnPrismSolver` eigenvalue solve, warm-starting from a `Basic`-tier
@@ -396,7 +386,7 @@ fn solve_sn_mode(
     opts: &AccuracyPassOpts,
     n_hex: usize,
     init_guess: Option<(&[f64], f64)>,
-) -> Result<(NemRun, Vec<f64>), String> {
+) -> CliResult<(NemRun, Vec<f64>)> {
     let nem_warm;
     let effective_guess = if let Some(g) = init_guess {
         Some(g)
@@ -423,33 +413,46 @@ fn solve_sn_mode(
         verbose: true,
     });
     let t0 = Instant::now();
-    let (sol, psi_atg) = solver
-        .solve_eigenvalue_compressed(
-            mesh,
-            xs,
-            aniso,
-            &opts.tol.eigen_tol(),
-            effective_guess,
-            1.0e-5,
-            true,
-        )
-        .map_err(|e| format!("accuracy-pass SN: {e:?}"))?;
-    let m_atg = psi_atg.manifest();
-    tracing::info!(
-        accepted = m_atg.accepted,
-        ratio = m_atg.compression_ratio,
-        phi0_rel_err = m_atg.phi0_rel_l2_err,
-        delta_keff_pcm = m_atg.delta_keff_pcm,
-        proj_dense_gib = m_atg.proj_220k_96ang_33g_dense_gib,
-        proj_tt_gib = m_atg.proj_220k_96ang_33g_tt_gib,
-        "S_N angular flux ATG-TT compression summary"
-    );
+    let sol = if opts.sn_compress {
+        let (s, psi_atg) = solver
+            .solve_eigenvalue_compressed(
+                mesh,
+                xs,
+                aniso,
+                &opts.tol.eigen_tol(),
+                effective_guess,
+                1.0e-5,
+                true,
+            )
+            .map_err(|e| CliError::Runtime(format!("accuracy-pass SN: {e:?}")))?;
+        let m_atg = psi_atg.manifest();
+        tracing::debug!(
+            accepted = m_atg.accepted,
+            ratio = m_atg.compression_ratio,
+            phi0_rel_err = m_atg.phi0_rel_l2_err,
+            delta_keff_pcm = m_atg.delta_keff_pcm,
+            proj_dense_gib = m_atg.proj_220k_96ang_33g_dense_gib,
+            proj_tt_gib = m_atg.proj_220k_96ang_33g_tt_gib,
+            "S_N angular flux ATG-TT compression summary"
+        );
+        s
+    } else {
+        solver
+            .solve_eigenvalue_with_guess(
+                mesh,
+                xs,
+                aniso,
+                &opts.tol.eigen_tol(),
+                effective_guess,
+            )
+            .map_err(|e| CliError::Runtime(format!("accuracy-pass SN: {e:?}")))?
+    };
     let secs = t0.elapsed().as_secs_f64();
     if !sol.converged {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "accuracy-pass SN did not converge after {} sweeps",
             sol.total_sweeps
-        ));
+        )));
     }
     let ng = xs.n_groups;
     let vols = mesh.cell_volumes();
@@ -458,8 +461,12 @@ fn solve_sn_mode(
     for iz in 0..nz {
         for (sa_idx, slot) in sa.iter_mut().enumerate() {
             for sub in 0..cph {
-                let c = prism_cell_index(iz, sa_idx, sub, n_hex, cph)
-                    .ok_or_else(|| "accuracy-pass SN cell index overflow".to_string())?;
+                let c =
+                    prism_cell_index(iz, sa_idx, sub, n_hex, cph).ok_or_else(|| {
+                        CliError::Runtime(
+                            "accuracy-pass SN cell index overflow".to_string(),
+                        )
+                    })?;
                 let mut p = 0.0_f64;
                 for g in 0..ng {
                     p += (xs.kappa_prompt_sig_f(c, g) + xs.kappa_decay_sig_f(c, g))
@@ -481,7 +488,7 @@ fn solve_sn_mode(
     ))
 }
 
-// - structures section                                                               - //
+// - power metrics structures section                                                 - //
 /// Power-map metrics of one Atome run against `OpenMC`.
 #[derive(Clone, Copy, Debug)]
 struct PowerMetrics {
@@ -499,11 +506,11 @@ struct PowerMetrics {
     openmc_c3_asym_rms: f64,
 }
 
-// - constants section                                                                - //
+// - symmetry constants section                                                       - //
 /// Largest Atome `C3` asymmetry RMS `[%]` for which the model counts as `C3`-symmetric.
 const C3_ATOME_ASYM_MAX_PCT: f64 = 0.05;
 
-// - functions section                                                                - //
+// - symmetry analysis helpers section                                                - //
 /// The two 120-degree images of every assembly when the core map is `C3`-symmetric (every
 /// image exists with the same zone), else `None`.
 fn c3_orbits(map: &CoreMap) -> Option<Vec<[usize; 2]>> {
@@ -535,10 +542,10 @@ fn power_metrics(
     map: &CoreMap,
     atome: &[f64],
     openmc: &[f64],
-) -> Result<PowerMetrics, String> {
+) -> CliResult<PowerMetrics> {
     let cmp = compare_mox_sa_powers(map, atome, openmc)?;
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+        .map_err(|e| CliError::Runtime(format!("mkdir '{}': {e}", out_dir.display())))?;
     write_power_comparison_outputs(out_dir, preset, map, &cmp)?;
     let (mut sum, mut n) = (0.0_f64, 0_usize);
     for (i, sa) in map.assemblies.iter().enumerate() {
@@ -593,7 +600,7 @@ fn power_metrics(
     })
 }
 
-// - structures section                                                               - //
+// - attribution structures section                                                   - //
 /// One telescoping step of the data-error attribution.
 #[derive(Clone, Debug)]
 struct AttributionStep {
@@ -605,30 +612,30 @@ struct AttributionStep {
 /// Accuracy-pass record of one preset.
 #[derive(Clone, Debug)]
 pub(crate) struct PresetAccuracy {
-    pub preset: String,
-    pub k_openmc: f64,
-    pub sigma_k_pcm: f64,
-    pub n_active: u64,
-    pub openmc_power_rel_std_max_pct: f64,
-    pub reference_ok: bool,
-    pub k_bundle: f64,
-    pub k_ce: f64,
-    pub dk_total_pcm: f64,
-    pub drho_total_pcm: f64,
-    pub drho_data_pcm: f64,
-    pub drho_solver_pcm: f64,
-    pub power_bundle: (f64, f64, f64),
-    pub power_ce: (f64, f64, f64),
+    pub(crate) preset: String,
+    pub(crate) k_openmc: f64,
+    pub(crate) sigma_k_pcm: f64,
+    pub(crate) n_active: u64,
+    pub(crate) openmc_power_rel_std_max_pct: f64,
+    pub(crate) reference_ok: bool,
+    pub(crate) k_bundle: f64,
+    pub(crate) k_ce: f64,
+    pub(crate) dk_total_pcm: f64,
+    pub(crate) drho_total_pcm: f64,
+    pub(crate) drho_data_pcm: f64,
+    pub(crate) drho_solver_pcm: f64,
+    pub(crate) power_bundle: (f64, f64, f64),
+    pub(crate) power_ce: (f64, f64, f64),
     /// Bundle power `(mean, RMS, max)` against the `C3`-folded reference (the gate basis when set).
-    pub power_bundle_c3: Option<(f64, f64, f64)>,
+    pub(crate) power_bundle_c3: Option<(f64, f64, f64)>,
     /// CE-data power `(mean, RMS, max)` against the `C3`-folded reference.
-    pub power_ce_c3: Option<(f64, f64, f64)>,
+    pub(crate) power_ce_c3: Option<(f64, f64, f64)>,
     /// `OpenMC`'s own `C3` asymmetry RMS `[%]` (fission-source tilt of the reference).
-    pub openmc_c3_asym_rms_pct: f64,
-    pub gate_k: bool,
-    pub gate_power: bool,
-    pub updates_bundle: usize,
-    pub secs_bundle: f64,
+    pub(crate) openmc_c3_asym_rms_pct: f64,
+    pub(crate) gate_k: bool,
+    pub(crate) gate_power: bool,
+    pub(crate) updates_bundle: usize,
+    pub(crate) secs_bundle: f64,
 }
 
 impl PresetAccuracy {
@@ -641,16 +648,16 @@ impl PresetAccuracy {
 /// Full output of [`run_accuracy_pass`].
 #[derive(Clone, Debug)]
 pub(crate) struct AccuracySummary {
-    pub presets: Vec<PresetAccuracy>,
+    pub(crate) presets: Vec<PresetAccuracy>,
     /// Reactivity-effect comparisons (`--effects`), empty otherwise.
-    pub effects: Vec<EffectResult>,
-    pub errors: Vec<String>,
-    pub wall_time_s: f64,
+    pub(crate) effects: Vec<EffectResult>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) wall_time_s: f64,
 }
 
 impl AccuracySummary {
     // functions
-    /// Whether every preset ran without error and passed every Feat 1 gate measured here.
+    /// Whether every preset ran without error and passed every CE accuracy gate measured here.
     pub(crate) fn passes(&self) -> bool {
         self.errors.is_empty()
             && !self.presets.is_empty()
@@ -659,9 +666,9 @@ impl AccuracySummary {
     }
 }
 
-// - functions section                                                                - //
+// - deck validation helpers section                                                  - //
 /// Verifies `deck_meta.json` alongside statepoint `sp` declares `"mode": "hom"`.
-fn check_deck_mode(sp: &Path) -> Result<(), String> {
+fn check_deck_mode(sp: &Path) -> CliResult<()> {
     let Some(dir) = sp.parent() else {
         return Ok(());
     };
@@ -669,22 +676,23 @@ fn check_deck_mode(sp: &Path) -> Result<(), String> {
     if let Ok(text) = fs::read_to_string(&meta)
         && !text.replace(' ', "").contains("\"mode\":\"hom\"")
     {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "'{}' is not a hom deck: the accuracy pass condenses per-material tallies of the \
              homogenized decks (emit-openmc-core --mode hom)",
             meta.display()
-        ));
+        )));
     }
     Ok(())
 }
 
 /// Writes calibrated per-`(region, group)` mesh-SPH equivalence factors to a CSV file.
-fn save_mesh_sph_csv(path: &Path, res: &MeshSphResult) -> Result<(), String> {
+fn save_mesh_sph_csv(path: &Path, res: &MeshSphResult) -> CliResult<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("create dir '{}': {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            CliError::Runtime(format!("create dir '{}': {e}", parent.display()))
+        })?;
     }
     let mut text = format!(
         "# n_regions={},n_groups={}\nregion,group,mu\n",
@@ -696,13 +704,18 @@ fn save_mesh_sph_csv(path: &Path, res: &MeshSphResult) -> Result<(), String> {
             let _ = writeln!(text, "{r},{g},{mu:.12e}");
         }
     }
-    fs::write(path, text).map_err(|e| format!("write '{}': {e}", path.display()))
+    fs::write(path, text)
+        .map_err(|e| CliError::Runtime(format!("write '{}': {e}", path.display())))
 }
 
 /// Loads per-`(region, group)` mesh-SPH factors from a CSV written by [`save_mesh_sph_csv`].
-fn load_mesh_sph_csv(path: &Path) -> Result<(usize, usize, Vec<f64>), String> {
+#[allow(
+    clippy::too_many_lines,
+    reason = "CSV parser keeping header and row validation inline for diagnostics"
+)]
+fn load_mesh_sph_csv(path: &Path) -> CliResult<(usize, usize, Vec<f64>)> {
     let text = fs::read_to_string(path)
-        .map_err(|e| format!("read '{}': {e}", path.display()))?;
+        .map_err(|e| CliError::Runtime(format!("read '{}': {e}", path.display())))?;
     let mut dims: Option<(usize, usize)> = None;
     let mut mu_rg = Vec::new();
     let mut seen = Vec::new();
@@ -718,20 +731,28 @@ fn load_mesh_sph_csv(path: &Path) -> Result<(usize, usize, Vec<f64>), String> {
                 let kv = part.trim();
                 if let Some(v) = kv.strip_prefix("n_regions=") {
                     nr = Some(v.trim().parse::<usize>().map_err(|e| {
-                        format!("{}:{}: bad n_regions: {e}", path.display(), lineno + 1)
+                        CliError::Runtime(format!(
+                            "{}:{}: bad n_regions: {e}",
+                            path.display(),
+                            lineno + 1
+                        ))
                     })?);
                 } else if let Some(v) = kv.strip_prefix("n_groups=") {
                     ng = Some(v.trim().parse::<usize>().map_err(|e| {
-                        format!("{}:{}: bad n_groups: {e}", path.display(), lineno + 1)
+                        CliError::Runtime(format!(
+                            "{}:{}: bad n_groups: {e}",
+                            path.display(),
+                            lineno + 1
+                        ))
                     })?);
                 }
             }
             if let (Some(r), Some(g)) = (nr, ng) {
                 if r == 0 || g == 0 {
-                    return Err(format!(
+                    return Err(CliError::Runtime(format!(
                         "{}: n_regions and n_groups must be > 0",
                         path.display()
-                    ));
+                    )));
                 }
                 dims = Some((r, g));
                 mu_rg = vec![1.0_f64; r * g];
@@ -743,53 +764,77 @@ fn load_mesh_sph_csv(path: &Path) -> Result<(usize, usize, Vec<f64>), String> {
             continue;
         }
         let (n_regions, n_groups) = dims.ok_or_else(|| {
-            format!("{}: missing # n_regions,n_groups header", path.display())
+            CliError::Runtime(format!(
+                "{}: missing # n_regions,n_groups header",
+                path.display()
+            ))
         })?;
         let mut cols = line.split(',');
-        let r: usize = cols
-            .next()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| format!("{}:{}: bad region", path.display(), lineno + 1))?;
-        let g: usize = cols
-            .next()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| format!("{}:{}: bad group", path.display(), lineno + 1))?;
-        let mu: f64 = cols
-            .next()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| format!("{}:{}: bad mu", path.display(), lineno + 1))?;
+        let r: usize =
+            cols.next()
+                .and_then(|s| s.trim().parse().ok())
+                .ok_or_else(|| {
+                    CliError::Runtime(format!(
+                        "{}:{}: bad region",
+                        path.display(),
+                        lineno + 1
+                    ))
+                })?;
+        let g: usize =
+            cols.next()
+                .and_then(|s| s.trim().parse().ok())
+                .ok_or_else(|| {
+                    CliError::Runtime(format!(
+                        "{}:{}: bad group",
+                        path.display(),
+                        lineno + 1
+                    ))
+                })?;
+        let mu: f64 =
+            cols.next()
+                .and_then(|s| s.trim().parse().ok())
+                .ok_or_else(|| {
+                    CliError::Runtime(format!(
+                        "{}:{}: bad mu",
+                        path.display(),
+                        lineno + 1
+                    ))
+                })?;
         if cols.next().is_some()
             || r >= n_regions
             || g >= n_groups
             || !mu.is_finite()
             || mu <= 0.0
         {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "{}:{}: invalid row '{line}'",
                 path.display(),
                 lineno + 1
-            ));
+            )));
         }
         let idx = r * n_groups + g;
         if seen[idx] {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "{}:{}: duplicate entry for region={r}, group={g}",
                 path.display(),
                 lineno + 1
-            ));
+            )));
         }
         seen[idx] = true;
         mu_rg[idx] = mu;
     }
     let (n_regions, n_groups) = dims.ok_or_else(|| {
-        format!("{}: missing # n_regions,n_groups header", path.display())
+        CliError::Runtime(format!(
+            "{}: missing # n_regions,n_groups header",
+            path.display()
+        ))
     })?;
     if !seen.iter().all(|&x| x) {
-        return Err(format!(
+        return Err(CliError::Runtime(format!(
             "{}: expected {} entries, missing rows",
             path.display(),
             n_regions * n_groups
-        ));
+        )));
     }
     Ok((n_regions, n_groups, mu_rg))
 }
@@ -834,7 +879,7 @@ fn mox_sa_power_rms_pct(map: &CoreMap, sa_a: &[f64], sa_b: &[f64]) -> f64 {
     (sq / usize_to_f64(n)).sqrt()
 }
 
-// - structures section                                                               - //
+// - preset setup structures section                                                  - //
 /// Mesh, cross sections, and `OpenMC` reference tallies prepared for one preset in [`run_preset`].
 struct PresetSetup {
     map: CoreMap,
@@ -857,7 +902,7 @@ struct PresetSolveOut {
     nem_warm_attr: Option<NemWarmState>,
 }
 
-// - functions section                                                                - //
+// - preset evaluation helpers section                                                - //
 /// Builds the preset mesh, packs bundle cross sections, loads `OpenMC` reference tallies, and
 /// condenses the CE-substituted cross-section field.
 fn build_preset_setup(
@@ -866,18 +911,18 @@ fn build_preset_setup(
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
     sp: &Path,
-) -> Result<PresetSetup, String> {
+) -> CliResult<PresetSetup> {
     check_deck_mode(sp)?;
     let map = load_spx_core_map_for_preset(Some(preset))?.map;
     let n_hex = map.assemblies.len();
     let ng = bundle.manifest().num_groups;
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(opts.nz)
-        .ok_or_else(|| format!("invalid nz {}", opts.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", opts.nz)))?;
     let (mesh, ax_kinds, _) =
         build_spx_hex_z_mesh(&map, opts.subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
     let regs = spx_regions_3d(&map, &mesh, &ax_kinds, lut, (0.0, 0.0, 0.0))?;
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)
+        .map_err(|e| CliError::Runtime(format!("pattern: {e:?}")))?;
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol = opts.tol.eigen_tol();
@@ -893,7 +938,7 @@ fn build_preset_setup(
     let n_cols = n_hex * mesh.nz();
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(opts.t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
     let xs_bundle = pack_spx_macro_xs_opts(
         &ctx,
         &regs,
@@ -904,16 +949,18 @@ fn build_preset_setup(
     )?;
 
     let sp_sa = load_openmc_core_statepoint(sp, 1)
-        .map_err(|e| format!("load '{}': {e:?}", sp.display()))?;
-    let load = |id: u32| -> Result<OpenMcTally, String> {
+        .map_err(|e| CliError::Runtime(format!("load '{}': {e:?}", sp.display())))?;
+    let load = |id: u32| -> CliResult<OpenMcTally> {
         load_openmc_tally(sp, id)
-            .map_err(|e| format!("load tally {id} of '{}': {e:?}", sp.display()))?
+            .map_err(|e| {
+                CliError::Runtime(format!("load tally {id} of '{}': {e:?}", sp.display()))
+            })?
             .2
             .ok_or_else(|| {
-                format!(
+                CliError::Runtime(format!(
                     "'{}' has no tally {id}: rerun OpenMC on decks from this emit-openmc-core",
                     sp.display()
-                )
+                ))
             })
     };
     let (t_rates, t_scat, t_chi) = (
@@ -958,7 +1005,7 @@ fn run_tri1_mesh_sph_check(
     n_regions: usize,
     rb: &NemRun,
     pb: &[f64],
-) -> Result<(), String> {
+) -> CliResult<()> {
     let ng = setup.xs_bundle.n_groups;
     let n_hex = setup.map.assemblies.len();
     let (mesh_1, ax_1, _) = build_spx_hex_z_mesh(
@@ -971,7 +1018,7 @@ fn run_tri1_mesh_sph_check(
     )?;
     let regs_1 = spx_regions_3d(&setup.map, &mesh_1, &ax_1, lut, (0.0, 0.0, 0.0))?;
     let xs_1 = coarsen_macro_xs_tri_k_to_tri1(&setup.mesh, &mesh_1, &setup.xs_bundle)
-        .map_err(|e| format!("mesh-sph coarsen: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("mesh-sph coarsen: {e}")))?;
     if opts.mesh_sph {
         let nem_sph = TrigonalNemSolver::new(TrigonalNemConfig {
             mode: TransportMode::TransportSp3,
@@ -1001,7 +1048,7 @@ fn run_tri1_mesh_sph_check(
             &opts.tol.eigen_tol(),
             &sph_cfg,
         )
-        .map_err(|e| format!("mesh-sph calibrate: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("mesh-sph calibrate: {e}")))?;
         let cal_s = t_cal.elapsed().as_secs_f64();
         if let Some(save_path) = &opts.mesh_sph_save {
             save_mesh_sph_csv(save_path, &sph_res)?;
@@ -1013,7 +1060,7 @@ fn run_tri1_mesh_sph_check(
             );
         }
         let xs_1_sph = apply_region_sph_to_macro_xs(&xs_1, &regs_1, &sph_res.mu_rg)
-            .map_err(|e| format!("mesh-sph apply tri1: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("mesh-sph apply tri1: {e}")))?;
         let (run_t1, _, _) = solve_nem_mode_warm(
             &mesh_1,
             &xs_1_sph,
@@ -1041,12 +1088,12 @@ fn run_tri1_mesh_sph_check(
     } else if let Some(from_path) = &opts.mesh_sph_from {
         let (n_r, n_g, mu_rg) = load_mesh_sph_csv(from_path)?;
         if n_r != n_regions || n_g != ng {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "mesh-sph shape mismatch: file has {n_r}x{n_g}, expected {n_regions}x{ng}"
-            ));
+            )));
         }
         let xs_1_sph = apply_region_sph_to_macro_xs(&xs_1, &regs_1, &mu_rg)
-            .map_err(|e| format!("mesh-sph apply tri1: {e}"))?;
+            .map_err(|e| CliError::Runtime(format!("mesh-sph apply tri1: {e}")))?;
         let (run_t1, _, _) = solve_nem_mode_warm(
             &mesh_1,
             &xs_1_sph,
@@ -1078,27 +1125,28 @@ fn solve_preset_nem(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
-) -> Result<PresetSolveOut, String> {
+) -> CliResult<PresetSolveOut> {
     let n_regions = bundle.manifest().region_ids.len();
     let ng = setup.xs_bundle.n_groups;
     let n_hex = setup.map.assemblies.len();
     let nem_setup = NemMeshSetup::build(&setup.mesh)
-        .map_err(|e| format!("accuracy-pass nem setup: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("accuracy-pass nem setup: {e:?}")))?;
 
     let (rb, pb, rc, pc, warm_b) = if opts.subdivision == HexSubdivision::Tri(1)
         && let Some(from_path) = &opts.mesh_sph_from
     {
         let (n_r, n_g, mu_rg) = load_mesh_sph_csv(from_path)?;
         if n_r != n_regions || n_g != ng {
-            return Err(format!(
+            return Err(CliError::Runtime(format!(
                 "mesh-sph shape mismatch: file has {n_r}x{n_g}, expected {n_regions}x{ng}"
-            ));
+            )));
         }
         let xs_bundle_sph =
             apply_region_sph_to_macro_xs(&setup.xs_bundle, &setup.regs, &mu_rg)
-                .map_err(|e| format!("mesh-sph apply bundle: {e}"))?;
-        let xs_ce_sph = apply_region_sph_to_macro_xs(&setup.xs_ce, &setup.regs, &mu_rg)
-            .map_err(|e| format!("mesh-sph apply ce: {e}"))?;
+                .map_err(|e| CliError::Runtime(format!("mesh-sph apply bundle: {e}")))?;
+        let xs_ce_sph =
+            apply_region_sph_to_macro_xs(&setup.xs_ce, &setup.regs, &mu_rg)
+                .map_err(|e| CliError::Runtime(format!("mesh-sph apply ce: {e}")))?;
         println!(
             "  [mesh-sph] loaded '{}' ({n_r} regions x {n_g} groups) for Tri(1)",
             from_path.display()
@@ -1179,7 +1227,7 @@ fn solve_preset_sn(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
-) -> Result<PresetSolveOut, String> {
+) -> CliResult<PresetSolveOut> {
     let n_hex = setup.map.assemblies.len();
     let l_max = opts.sn_scatter.max_l();
     let aniso_bundle = build_bundle_aniso_scatter(
@@ -1306,7 +1354,7 @@ fn solve_preset_fvm(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
-) -> Result<PresetSolveOut, String> {
+) -> CliResult<PresetSolveOut> {
     let n_hex = setup.map.assemblies.len();
     let (kc, sa_c, secs_c, phi0_c) = solve_fvm_mode(
         &setup.mesh,
@@ -1417,35 +1465,23 @@ fn append_preset_xs_diff_rows(
         let s_out_c: Vec<f64> = (0..ng)
             .map(|g| (0..ng).filter(|&d| d != g).map(|d| rx.s0[d * ng + g]).sum())
             .collect();
-        let quantities: [(&str, Vec<f64>, Vec<f64>); 6] = [
-            (
-                "sig_t",
-                setup.xs_bundle.cell_sig_t(c0).to_vec(),
-                rx.sig_t.clone(),
-            ),
-            (
-                "sig_a",
-                setup.xs_bundle.cell_sig_a(c0).to_vec(),
-                rx.sig_a.clone(),
-            ),
-            (
-                "nu_sig_f",
-                setup.xs_bundle.cell_nu_sig_f(c0).to_vec(),
-                rx.nu_sig_f.clone(),
-            ),
+        let quantities: [(&str, &[f64], &[f64]); 6] = [
+            ("sig_t", setup.xs_bundle.cell_sig_t(c0), &rx.sig_t),
+            ("sig_a", setup.xs_bundle.cell_sig_a(c0), &rx.sig_a),
+            ("nu_sig_f", setup.xs_bundle.cell_nu_sig_f(c0), &rx.nu_sig_f),
             (
                 "sig_tr",
-                setup.xs_bundle.cell_sig_tr(c0).to_vec(),
-                setup.xs_ce.cell_sig_tr(c0).to_vec(),
+                setup.xs_bundle.cell_sig_tr(c0),
+                setup.xs_ce.cell_sig_tr(c0),
             ),
-            ("sig_s_out", s_out_b, s_out_c),
+            ("sig_s_out", &s_out_b, &s_out_c),
             (
                 "chi",
-                setup.xs_bundle.cell_chi(c0).to_vec(),
-                setup.xs_ce.cell_chi(c0).to_vec(),
+                setup.xs_bundle.cell_chi(c0),
+                setup.xs_ce.cell_chi(c0),
             ),
         ];
-        for (q, vb, vc) in &quantities {
+        for &(q, vb, vc) in &quantities {
             let col = |v: &[f64]| -> f64 {
                 v.iter().zip(&rx.flux).map(|(x, f)| x * f).sum::<f64>() / fsum
             };
@@ -1487,7 +1523,7 @@ fn append_preset_attribution_rows(
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
     rows: &mut Rows,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let n_hex = setup.map.assemblies.len();
     let with_t1 = |xs: MacroXsField, only: Option<&[usize]>| -> MacroXsField {
         match &setup.sig_t1 {
@@ -1502,7 +1538,7 @@ fn append_preset_attribution_rows(
             }
         }
     };
-    let mut steps: Vec<AttributionStep> = Vec::new();
+    let mut steps: Vec<AttributionStep> = Vec::with_capacity(4 + setup.ce.len());
     let class_seq: [(&str, XsClasses); 4] = [
         (
             "fission (nu_sig_f, chi)",
@@ -1557,7 +1593,7 @@ fn append_preset_attribution_rows(
     drop(warm_prev);
     let mut k_prev = solve_out.run_b.keff;
     let mut warm_prev = solve_out.nem_warm_attr.clone();
-    let mut done: Vec<usize> = Vec::new();
+    let mut done: Vec<usize> = Vec::with_capacity(setup.ce.len());
     for &r in setup.ce.keys() {
         done.push(r);
         let xs_s = with_t1(
@@ -1618,7 +1654,7 @@ fn run_preset(
     opts: &AccuracyPassOpts,
     sp: &Path,
     rows: &mut Rows,
-) -> Result<PresetAccuracy, String> {
+) -> CliResult<PresetAccuracy> {
     let setup = build_preset_setup(preset, bundle, lut, opts, sp)?;
     let n_hex = setup.map.assemblies.len();
     let solve_out = match opts.solver_kind {
@@ -1728,7 +1764,7 @@ fn run_preset(
     })
 }
 
-// - structures section                                                               - //
+// - csv row structures section                                                       - //
 /// CSV accumulators written by [`run_accuracy_pass`].
 struct Rows {
     xs_1g: String,
@@ -1740,28 +1776,28 @@ struct Rows {
 #[derive(Clone, Debug)]
 pub(crate) struct EffectResult {
     /// `rod_21scp`, `na_void_core` or `doppler_kd`.
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// Atome value `[pcm]` (worth, or `K_D` for Doppler).
-    pub atome: f64,
+    pub(crate) atome: f64,
     /// Same value from NEM solves on each state's CE-condensed cross sections `[pcm]` (`None`
     /// without the tallies): `ce_data - openmc` is the solver error, `atome - ce_data` the
     /// data error.
-    pub ce_data: Option<f64>,
+    pub(crate) ce_data: Option<f64>,
     /// `OpenMC` CE value `[pcm]`.
-    pub openmc: f64,
+    pub(crate) openmc: f64,
     /// 1-sigma of [`Self::openmc`] from the two statepoints `[pcm]`.
-    pub openmc_sigma: f64,
+    pub(crate) openmc_sigma: f64,
     /// `atome - openmc` `[pcm]`.
-    pub abs_err: f64,
+    pub(crate) abs_err: f64,
     /// `atome / openmc - 1`.
-    pub rel_err: f64,
+    pub(crate) rel_err: f64,
     /// Every gate of this effect met.
-    pub pass: bool,
+    pub(crate) pass: bool,
     /// Reference noise small enough to decide the gate (`sigma <= gate / 4`).
-    pub reference_ok: bool,
+    pub(crate) reference_ok: bool,
 }
 
-// - functions section                                                                - //
+// - accuracy pass runner section                                                     - //
 /// CE-condensed region cross sections of the newest statepoint in `<openmc_dir>/<sub>`, and
 /// the current-weighted `Sigma_t1` under `--sig-t1 current*`. `None` if the state has no
 /// statepoint.
@@ -1777,22 +1813,25 @@ fn ce_state_data(
     sub: &str,
     ng: usize,
     lut: SfrRegionIndices,
-) -> Result<
+) -> CliResult<
     Option<(
         BTreeMap<usize, RegionCeXs>,
         Option<BTreeMap<usize, RegionSigT1>>,
     )>,
-    String,
 > {
     let dir = opts.openmc_dir.join(sub);
     let Some(sp) = resolve_preset_statepoint(Some(&dir), SpxCorePreset::Cmp, true) else {
         return Ok(None);
     };
-    let load = |id: u32| -> Result<OpenMcTally, String> {
+    let load = |id: u32| -> CliResult<OpenMcTally> {
         load_openmc_tally(&sp, id)
-            .map_err(|e| format!("load tally {id} of '{}': {e:?}", sp.display()))?
+            .map_err(|e| {
+                CliError::Runtime(format!("load tally {id} of '{}': {e:?}", sp.display()))
+            })?
             .2
-            .ok_or_else(|| format!("'{}' has no tally {id}", sp.display()))
+            .ok_or_else(|| {
+                CliError::Runtime(format!("'{}' has no tally {id}", sp.display()))
+            })
     };
     let ce = condense_region_xs(
         &load(ACC_TALLY_RATES)?,
@@ -1826,7 +1865,7 @@ fn substitute_ce_state(
     ),
     classes: XsClasses,
     only: Option<&[usize]>,
-) -> Result<MacroXsField, String> {
+) -> CliResult<MacroXsField> {
     let xs_ce = substitute_ce_xs(xs, regs, ce, classes, only)?;
     Ok(match t1.filter(|_| classes.transport) {
         None => xs_ce,
@@ -1859,12 +1898,15 @@ fn run_region_swaps(
         Option<&BTreeMap<usize, RegionSigT1>>,
     ),
     (run_b, k_ref): (&NemRun, f64),
-) -> Result<(), String> {
+) -> CliResult<()> {
     let idx = opts
         .swap_regions
         .iter()
-        .map(|n| lut_index_by_name(lut, n).ok_or_else(|| format!("unknown region '{n}'")))
-        .collect::<Result<Vec<usize>, String>>()?;
+        .map(|n| {
+            lut_index_by_name(lut, n)
+                .ok_or_else(|| CliError::Usage(format!("unknown region '{n}'")))
+        })
+        .collect::<CliResult<Vec<usize>>>()?;
     // `transport-axial`: the same reference with `Sigma_t1` from the axial current alone.
     let t1_axial: Option<BTreeMap<usize, RegionSigT1>> = t1.map(|m| {
         m.iter()
@@ -1887,11 +1929,11 @@ fn run_region_swaps(
             }
         };
         let t1_used = if mode == SwapMode::TransportAxial {
-            Some(
-                t1_axial
-                    .as_ref()
-                    .ok_or("--swap-modes transport-axial needs --sig-t1 current")?,
-            )
+            Some(t1_axial.as_ref().ok_or_else(|| {
+                CliError::Usage(
+                    "--swap-modes transport-axial needs --sig-t1 current".to_string(),
+                )
+            })?)
         } else {
             t1
         };
@@ -1911,9 +1953,12 @@ fn run_region_swaps(
             SwapMode::All | SwapMode::Transport => None,
         };
         if let Some(keep_resolved) = keep_resolved {
-            let t1 = t1.ok_or(
-                "--swap-modes transport-(un)resolved|axial needs --sig-t1 current",
-            )?;
+            let t1 = t1.ok_or_else(|| {
+                CliError::Usage(
+                    "--swap-modes transport-(un)resolved|axial needs --sig-t1 current"
+                        .to_string(),
+                )
+            })?;
             restore_bundle_transport(
                 &mut xs_s,
                 xs_bundle,
@@ -2003,7 +2048,7 @@ fn ce_state_xs(
     regs: &[usize],
     ng: usize,
     lut: SfrRegionIndices,
-) -> Result<Option<MacroXsField>, String> {
+) -> CliResult<Option<MacroXsField>> {
     let Some((ce, t1)) = ce_state_data(opts, sub, ng, lut)? else {
         return Ok(None);
     };
@@ -2031,12 +2076,12 @@ fn effect_state_attribution(
     mesh: &HexZMesh,
     n_hex: usize,
     base: &NemRun,
-) -> Result<Vec<(String, f64)>, String> {
+) -> CliResult<Vec<(String, f64)>> {
     let Some((ce, t1)) = ce_state_data(opts, sub, ng, lut)? else {
         return Ok(Vec::new());
     };
     let data = (&ce, t1.as_ref());
-    let one = |cls: XsClasses, only: Option<&[usize]>| -> Result<f64, String> {
+    let one = |cls: XsClasses, only: Option<&[usize]>| -> CliResult<f64> {
         let x = substitute_ce_state(opts, xs, regs, data, cls, only)?;
         let run = solve_nem(mesh, &x, opts.tol, n_hex, Some((&base.flux, base.keff)))?;
         Ok(drho_pcm(base.keff, run.keff))
@@ -2086,17 +2131,14 @@ fn effect_state_attribution(
 }
 
 /// `OpenMC` k and 1-sigma of the newest statepoint in `<openmc_dir>/<sub>` (`None` if absent).
-fn effect_reference(
-    opts: &AccuracyPassOpts,
-    sub: &str,
-) -> Result<Option<(f64, f64)>, String> {
+fn effect_reference(opts: &AccuracyPassOpts, sub: &str) -> CliResult<Option<(f64, f64)>> {
     let dir = opts.openmc_dir.join(sub);
     let Some(sp) = resolve_preset_statepoint(Some(&dir), SpxCorePreset::Cmp, true) else {
         return Ok(None);
     };
     check_deck_mode(&sp)?;
     let (k, s, _) = load_openmc_tally(&sp, 1)
-        .map_err(|e| format!("load '{}': {e:?}", sp.display()))?;
+        .map_err(|e| CliError::Runtime(format!("load '{}': {e:?}", sp.display())))?;
     Ok(Some((k, s * 1.0e5)))
 }
 
@@ -2105,8 +2147,8 @@ fn worth_and_sigma((k1, s1): (f64, f64), (k2, s2): (f64, f64)) -> (f64, f64) {
     (drho_pcm(k1, k2), (s1 / (k1 * k1)).hypot(s2 / (k2 * k2)))
 }
 
-/// Compares Atome's `CMP` reactivity effects (Trigonal-Z NEM, bundle cross sections, the M10
-/// model) with `OpenMC` CE statepoints, one sub-directory of `--openmc-dir` per state:
+/// Compares Atome's `CMP` reactivity effects (Trigonal-Z NEM with bundle cross sections)
+/// with `OpenMC` CE statepoints, one sub-directory of `--openmc-dir` per state:
 ///
 /// - **rod worth**: `cmp` (all rods out) -> `cmp_ari` (`emit-openmc-core --scp-ins 1`, the 21
 ///   `SCP`), gate `|rel| <= 1.8 %`;
@@ -2131,18 +2173,18 @@ fn run_effects(
     bundle: &NuclearDataBundle,
     lut: SfrRegionIndices,
     opts: &AccuracyPassOpts,
-) -> Result<Vec<EffectResult>, String> {
+) -> CliResult<Vec<EffectResult>> {
     let map = load_spx_core_map_for_preset(Some(SpxCorePreset::Cmp))?.map;
     let n_hex = map.assemblies.len();
     let ng = bundle.manifest().num_groups;
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(opts.nz)
-        .ok_or_else(|| format!("invalid nz {}", opts.nz))?;
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", opts.nz)))?;
     let (mesh, ax_kinds, _) =
         build_spx_hex_z_mesh(&map, opts.subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
     let regs_aro = spx_regions_3d(&map, &mesh, &ax_kinds, lut, (0.0, 0.0, 0.0))?;
     let regs_ari = spx_regions_3d(&map, &mesh, &ax_kinds, lut, (1.0, 1.0, 0.0))?;
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)
+        .map_err(|e| CliError::Runtime(format!("pattern: {e:?}")))?;
     let neut =
         FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
     let tol = opts.tol.eigen_tol();
@@ -2164,13 +2206,13 @@ fn run_effects(
             prism_cell_index(idx % nz, idx / nz, 0, n_hex, cph).map(|c| regs_aro[c])
         })
         .collect::<Option<Vec<usize>>>()
-        .ok_or_else(|| "prism cell overflow".to_string())?;
+        .ok_or_else(|| CliError::Runtime("prism cell overflow".to_string()))?;
     let is_mox = |r: usize| r == lut.ic_mox || r == lut.oc_mox;
     let is_fuel_zone =
         |r: usize| is_mox(r) || r == lut.rad_blanket || r == lut.ax_blanket;
     let rho_na = SodiumFinkLeibowitz
         .density(Kelvin::new(opts.t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| format!("Na density: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
     let t_fuel = vec![opts.t_fuel_k; n_cols];
     let t_na = vec![opts.t_na_k; n_cols];
     let rho = vec![rho_na; n_cols];
@@ -2188,8 +2230,9 @@ fn run_effects(
     // solve on that state's CE-condensed cross sections. The CE-data k splits the state's k
     // error (and every worth error) into a data part (bundle vs CE data) and a solver part (CE
     // data vs `OpenMC`), as `run_preset` does for the all-rods-out core.
-    let nem_setup = NemMeshSetup::build(&mesh)
-        .map_err(|e| format!("accuracy-pass effects nem setup: {e:?}"))?;
+    let nem_setup = NemMeshSetup::build(&mesh).map_err(|e| {
+        CliError::Runtime(format!("accuracy-pass effects nem setup: {e:?}"))
+    })?;
     let solve = |label: &str,
                  sub: &str,
                  regs: &[usize],
@@ -2197,7 +2240,7 @@ fn run_effects(
                  tn: &[f64],
                  rh: &[f64],
                  warm_in: Option<&NemWarmState>|
-     -> Result<(NemRun, Option<f64>, NemWarmState), String> {
+     -> CliResult<(NemRun, Option<f64>, NemWarmState)> {
         let xs = pack_spx_macro_xs_opts(&ctx, regs, te, tn, rh, true)?;
         let (run, _, warm_b) = solve_nem_mode_warm(
             &mesh,
@@ -2324,21 +2367,23 @@ fn run_effects(
         (Some(e0), Some(e1)) => {
             let (t_lo, t_hi) = DOPPLER_T_K;
             let ln_t = (t_hi / t_lo).ln();
+            let mut t_buf = vec![t_lo; n_cols];
             let (lo, lo_ce, lo_warm) = solve(
                 "Doppler 600 K",
                 "cmp_dop600",
                 &regs_aro,
-                &vec![t_lo; n_cols],
+                &t_buf,
                 &t_na_fuel_zone(t_lo),
                 &rho,
                 aro_warm.as_ref(),
             )?;
             drop(aro_warm.take());
+            t_buf.fill(t_hi);
             let (hi, hi_ce, hi_warm) = solve(
                 "Doppler 2500 K",
                 "cmp_dop2500",
                 &regs_aro,
-                &vec![t_hi; n_cols],
+                &t_buf,
                 &t_na_fuel_zone(t_hi),
                 &rho,
                 Some(&lo_warm),
@@ -2350,15 +2395,16 @@ fn run_effects(
                 let mut xs_csv = String::from(
                     "state,region,quantity,group,bundle,ce,rel_diff_pct,flux_frac\n",
                 );
-                let mut rows: Vec<Vec<(String, f64)>> = Vec::new();
+                let mut rows: Vec<Vec<(String, f64)>> = Vec::with_capacity(2);
                 for (label, sub, t, run) in [
                     ("600K", "cmp_dop600", t_lo, &lo),
                     ("2500K", "cmp_dop2500", t_hi, &hi),
                 ] {
+                    t_buf.fill(t);
                     let xs = pack_spx_macro_xs_opts(
                         &ctx,
                         &regs_aro,
-                        &vec![t; n_cols],
+                        &t_buf,
                         &t_na_fuel_zone(t),
                         &rho,
                         true,
@@ -2413,10 +2459,12 @@ fn run_effects(
                         );
                     }
                 }
-                fs::write(out_dir.join("doppler_attribution.csv"), csv)
-                    .map_err(|e| format!("write doppler_attribution.csv: {e}"))?;
-                fs::write(out_dir.join("doppler_xs_groups.csv"), xs_csv)
-                    .map_err(|e| format!("write doppler_xs_groups.csv: {e}"))?;
+                fs::write(out_dir.join("doppler_attribution.csv"), csv).map_err(|e| {
+                    CliError::Runtime(format!("write doppler_attribution.csv: {e}"))
+                })?;
+                fs::write(out_dir.join("doppler_xs_groups.csv"), xs_csv).map_err(
+                    |e| CliError::Runtime(format!("write doppler_xs_groups.csv: {e}")),
+                )?;
             }
             let kd_a = drho_pcm(lo.keff, hi.keff) / ln_t;
             let (wo, so) = worth_and_sigma(e0, e1);
@@ -2489,11 +2537,248 @@ fn run_effects(
         println!("  {m}: no OpenMC statepoint, effect not evaluated");
     }
     fs::write(out_dir.join("effects.csv"), csv)
-        .map_err(|e| format!("write effects.csv: {e}"))?;
+        .map_err(|e| CliError::Runtime(format!("write effects.csv: {e}")))?;
     if !missing.is_empty() {
-        return Err(format!("missing reference states: {}", missing.join("; ")));
+        return Err(CliError::Runtime(format!(
+            "missing reference states: {}",
+            missing.join("; ")
+        )));
     }
     Ok(out)
+}
+
+/// Loads `(k_mean, se_conservative_pcm, active_histories)` for `preset` from a locked VPS
+/// `OpenMC` `summary.csv`.
+fn load_vps_summary_entry(
+    summary_path: &Path,
+    preset: SpxCorePreset,
+) -> CliResult<(f64, f64, u64)> {
+    let text = fs::read_to_string(summary_path).map_err(|e| {
+        CliError::Runtime(format!("read '{}': {e}", summary_path.display()))
+    })?;
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let hdr_line = lines.next().ok_or_else(|| {
+        CliError::Runtime(format!("empty '{}'", summary_path.display()))
+    })?;
+    let hdr: Vec<&str> = hdr_line.split(',').map(str::trim).collect();
+    let col = |name: &str| {
+        hdr.iter().position(|&h| h == name).ok_or_else(|| {
+            CliError::Runtime(format!(
+                "missing col '{name}' in '{}'",
+                summary_path.display()
+            ))
+        })
+    };
+    let c_state = col("state")?;
+    let c_k = col("k_mean")?;
+    let c_se = col("se_conservative_pcm")?;
+    let c_hist = hdr.iter().position(|&h| h == "active_histories");
+    let target = preset.as_str();
+    for line in lines {
+        let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+        if cols.get(c_state).copied() == Some(target) {
+            let k: f64 = cols
+                .get(c_k)
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| CliError::Runtime(format!("bad k_mean for '{target}'")))?;
+            let se: f64 =
+                cols.get(c_se).and_then(|s| s.parse().ok()).ok_or_else(|| {
+                    CliError::Runtime(format!("bad se_conservative_pcm for '{target}'"))
+                })?;
+            let hist: u64 = c_hist
+                .and_then(|i| cols.get(i))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            return Ok((k, se, hist));
+        }
+    }
+    Err(CliError::Runtime(format!(
+        "preset '{target}' not found in '{}'",
+        summary_path.display()
+    )))
+}
+
+/// Loads `openmc_norm` per-SA powers ordered by `sa_idx` from `spx_ce_power_<preset>.csv`.
+fn load_ref_power_csv(path: &Path, n_hex: usize) -> CliResult<Vec<f64>> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| CliError::Runtime(format!("read '{}': {e}", path.display())))?;
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let hdr_line = lines
+        .next()
+        .ok_or_else(|| CliError::Runtime(format!("empty '{}'", path.display())))?;
+    let hdr: Vec<&str> = hdr_line.split(',').map(str::trim).collect();
+    let c_sa = hdr.iter().position(|&h| h == "sa_idx").ok_or_else(|| {
+        CliError::Runtime(format!("missing sa_idx in '{}'", path.display()))
+    })?;
+    let c_omc = hdr
+        .iter()
+        .position(|&h| h == "openmc_norm")
+        .ok_or_else(|| {
+            CliError::Runtime(format!("missing openmc_norm in '{}'", path.display()))
+        })?;
+    let mut out = vec![0.0_f64; n_hex];
+    for line in lines {
+        let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+        let Some(idx) = cols.get(c_sa).and_then(|s| s.parse::<usize>().ok()) else {
+            continue;
+        };
+        if idx < n_hex {
+            let v = cols
+                .get(c_omc)
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            out[idx] = if v.is_finite() { v } else { 0.0 };
+        }
+    }
+    Ok(out)
+}
+
+/// Runs a bundle-only solve for `preset` against a locked VPS `OpenMC` `summary.csv` (and optional
+/// `spx_ce_power_<preset>.csv`) without requiring HDF5 statepoints.
+#[allow(
+    clippy::too_many_lines,
+    reason = "bundle-only mesh setup, solver dispatch, and optional power CSV scoring"
+)]
+fn run_preset_from_ref_csv(
+    out_dir: &Path,
+    preset: SpxCorePreset,
+    bundle: &NuclearDataBundle,
+    lut: SfrRegionIndices,
+    opts: &AccuracyPassOpts,
+    summary_path: &Path,
+) -> CliResult<PresetAccuracy> {
+    let (k_openmc, sigma_k_pcm, active_hist) =
+        load_vps_summary_entry(summary_path, preset)?;
+    let map = load_spx_core_map_for_preset(Some(preset))?.map;
+    let n_hex = map.assemblies.len();
+    let ng = bundle.manifest().num_groups;
+    let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(opts.nz)
+        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", opts.nz)))?;
+    let (mesh, ax_kinds, _) =
+        build_spx_hex_z_mesh(&map, opts.subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
+    let regs = spx_regions_3d(&map, &mesh, &ax_kinds, lut, (0.0, 0.0, 0.0))?;
+    let pattern = MeshSparsityPattern::build(&mesh)
+        .map_err(|e| CliError::Runtime(format!("pattern: {e:?}")))?;
+    let neut =
+        FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
+    let tol = opts.tol.eigen_tol();
+    let ctx = SpxSolveCtx {
+        bundle,
+        lut,
+        mesh: &mesh,
+        pattern: &pattern,
+        neut: &neut,
+        tol: &tol,
+        cmfd: None,
+    };
+    let n_cols = n_hex * mesh.nz();
+    let rho_na = SodiumFinkLeibowitz
+        .density(Kelvin::new(opts.t_na_k), Pascal::new(2.0e5))
+        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
+    let xs_bundle = pack_spx_macro_xs_opts(
+        &ctx,
+        &regs,
+        &vec![opts.t_fuel_k; n_cols],
+        &vec![opts.t_na_k; n_cols],
+        &vec![rho_na; n_cols],
+        true,
+    )?;
+    let run_b = match opts.solver_kind {
+        AccuracySolverKind::Nem => {
+            let nem_setup = NemMeshSetup::build(&mesh)
+                .map_err(|e| CliError::Runtime(format!("nem setup: {e:?}")))?;
+            solve_nem_mode_warm(
+                &mesh,
+                &xs_bundle,
+                TransportMode::TransportSp3,
+                opts.tol,
+                n_hex,
+                Some(&nem_setup),
+                None,
+            )?
+            .0
+        }
+        AccuracySolverKind::Sn => {
+            let l_max = opts.sn_scatter.max_l();
+            let aniso = build_bundle_aniso_scatter(
+                bundle,
+                lut,
+                &regs,
+                &xs_bundle,
+                opts.t_na_k,
+                l_max,
+            )?;
+            solve_sn_mode(&mesh, &xs_bundle, Some(&aniso), opts, n_hex, None)?.0
+        }
+        AccuracySolverKind::Fvm => {
+            let (kb, sa_b, secs_b, _) = solve_fvm_mode(
+                &mesh,
+                &xs_bundle,
+                TransportMode::TransportSp3,
+                opts.tol,
+                n_hex,
+                None,
+            )?;
+            NemRun {
+                keff: kb,
+                flux: FluxVec(Vec::new()),
+                sa_power: sa_b,
+                updates: 0,
+                secs: secs_b,
+            }
+        }
+    };
+    let p_b = opts
+        .ref_power_dir
+        .as_ref()
+        .map(|d| d.join(format!("spx_ce_power_{}.csv", preset.as_str())))
+        .filter(|p| p.is_file())
+        .map(|p| {
+            let openmc_sa = load_ref_power_csv(&p, n_hex)?;
+            power_metrics(
+                &out_dir.join(preset.as_str()).join("bundle_xs"),
+                preset,
+                &map,
+                &run_b.sa_power,
+                &openmc_sa,
+            )
+        })
+        .transpose()?;
+    let dk_total_pcm = (run_b.keff - k_openmc) * 1.0e5;
+    let gate_k = dk_total_pcm.abs() <= GATE_K_PCM;
+    let (power_bundle, power_bundle_c3, openmc_c3_asym_rms_pct, gate_power) = match p_b {
+        Some(pm) => {
+            let (m, r, x) = pm.c3.unwrap_or((pm.mean, pm.rms, pm.max));
+            let gp = m <= GATE_POWER_MEAN_PCT
+                && r <= GATE_POWER_RMS_PCT
+                && x <= GATE_POWER_MAX_PCT;
+            ((pm.mean, pm.rms, pm.max), pm.c3, pm.openmc_c3_asym_rms, gp)
+        }
+        None => ((f64::NAN, f64::NAN, f64::NAN), None, f64::NAN, true),
+    };
+    Ok(PresetAccuracy {
+        preset: preset.as_str().to_string(),
+        k_openmc,
+        sigma_k_pcm,
+        n_active: active_hist,
+        openmc_power_rel_std_max_pct: f64::NAN,
+        reference_ok: sigma_k_pcm <= REF_MAX_SIGMA_K_PCM,
+        k_bundle: run_b.keff,
+        k_ce: f64::NAN,
+        dk_total_pcm,
+        drho_total_pcm: drho_pcm(k_openmc, run_b.keff),
+        drho_data_pcm: f64::NAN,
+        drho_solver_pcm: f64::NAN,
+        power_bundle,
+        power_ce: (f64::NAN, f64::NAN, f64::NAN),
+        power_bundle_c3,
+        power_ce_c3: None,
+        openmc_c3_asym_rms_pct,
+        gate_k,
+        gate_power,
+        updates_bundle: run_b.updates,
+        secs_bundle: run_b.secs,
+    })
 }
 
 /// Runs the accuracy pass over `opts.presets` and writes `accuracy_summary.csv`,
@@ -2505,14 +2790,13 @@ fn run_effects(
 pub(crate) fn run_accuracy_pass(
     out_dir: &Path,
     opts: &AccuracyPassOpts,
-) -> Result<AccuracySummary, String> {
+) -> CliResult<AccuracySummary> {
     let t0 = Instant::now();
     fs::create_dir_all(out_dir)
-        .map_err(|e| format!("mkdir '{}': {e}", out_dir.display()))?;
+        .map_err(|e| CliError::Runtime(format!("mkdir '{}': {e}", out_dir.display())))?;
     let bundle = match &opts.bundle_dir {
-        Some(dir) => {
-            atome_io::load_bundle(dir).map_err(|e| format!("load bundle: {e:?}"))?
-        }
+        Some(dir) => atome_io::load_bundle(dir)
+            .map_err(|e| CliError::Runtime(format!("load bundle: {e:?}")))?,
         None => build_builtin_spx_v15_bundle()?,
     };
     let lut = resolve_spx_region_indices(&bundle)?;
@@ -2524,33 +2808,42 @@ pub(crate) fn run_accuracy_pass(
         ),
         attribution: String::from("preset,kind,step,drho_pcm\n"),
     };
-    let mut failed_steps: Vec<String> = Vec::new();
+    let mut failed_steps: Vec<String> = Vec::with_capacity(4);
     let mut presets = Vec::with_capacity(opts.presets.len());
+    let use_ref_csv = opts.openmc_dir.as_os_str().is_empty();
     for &preset in &opts.presets {
-        let Some(sp) = resolve_preset_statepoint(Some(&opts.openmc_dir), preset, single)
-        else {
-            let msg = format!(
-                "no statepoint for preset '{}' under '{}'",
-                preset.as_str(),
-                opts.openmc_dir.display()
-            );
-            eprintln!("accuracy-pass [{}] FAIL (error): {msg}", preset.as_str());
-            failed_steps.push(format!("{}: {msg}", preset.as_str()));
-            continue;
+        let res = if use_ref_csv {
+            let Some(summary_path) = opts.ref_summary.as_deref() else {
+                return Err(CliError::Usage(
+                    "neither --openmc-dir nor --ref-summary provided".to_owned(),
+                ));
+            };
+            run_preset_from_ref_csv(out_dir, preset, &bundle, lut, opts, summary_path)
+        } else {
+            let Some(sp) =
+                resolve_preset_statepoint(Some(&opts.openmc_dir), preset, single)
+            else {
+                let msg = format!(
+                    "no statepoint for preset '{}' under '{}'",
+                    preset.as_str(),
+                    opts.openmc_dir.display()
+                );
+                failed_steps.push(format!("{}: {msg}", preset.as_str()));
+                continue;
+            };
+            run_preset(out_dir, preset, &bundle, lut, opts, &sp, &mut rows)
         };
-        match run_preset(out_dir, preset, &bundle, lut, opts, &sp, &mut rows) {
+        match res {
             Ok(p) => presets.push(p),
             Err(msg) => {
-                eprintln!("accuracy-pass [{}] FAIL (error): {msg}", preset.as_str());
                 failed_steps.push(format!("{}: {msg}", preset.as_str()));
             }
         }
     }
-    let effects = if opts.effects {
+    let effects = if opts.effects && !use_ref_csv {
         match run_effects(out_dir, &bundle, lut, opts) {
             Ok(e) => e,
             Err(msg) => {
-                eprintln!("accuracy-pass [effects] FAIL (error): {msg}");
                 failed_steps.push(format!("effects: {msg}"));
                 Vec::new()
             }
@@ -2586,20 +2879,25 @@ fn write_outputs(
     library_id: &str,
     s: &AccuracySummary,
     rows: &Rows,
-) -> Result<(), String> {
+) -> CliResult<()> {
     let mut csv = String::from(
         "preset,k_openmc,sigma_k_pcm,n_active,openmc_power_rel_std_max_pct,reference_ok,k_bundle,k_ce,dk_total_pcm,drho_total_pcm,drho_data_pcm,drho_solver_pcm,power_mean_pct,power_rms_pct,power_max_pct,ce_power_mean_pct,ce_power_rms_pct,ce_power_max_pct,gate_k,gate_power,nem_updates,nem_secs,c3_power_mean_pct,c3_power_rms_pct,c3_power_max_pct,openmc_c3_asym_rms_pct\n",
     );
+    let solver_tag = match opts.solver_kind {
+        AccuracySolverKind::Nem => "SP3-NEM",
+        AccuracySolverKind::Sn => "DGFEM-P1 SN",
+        AccuracySolverKind::Fvm => "SP3-FVM",
+    };
     let mut rep = format!(
-        "ATOME M10 Feat 1 accuracy pass: Trigonal-Z NEM vs OpenMC CE (hom decks)\n\
+        "ATOME CE accuracy pass: {solver_tag} vs OpenMC CE (hom decks)\n\
          =======================================================================\n\
          Library : {library_id}\n\
-         Mesh    : {:?} x {} planes | NEM tier {} (k <= {:e}, D_hat <= {:e})\n\
+         Mesh    : {:?} x {} planes | {solver_tag} tier {} (k <= {:e}, D_hat <= {:e})\n\
          Gates   : |dk| <= {GATE_K_PCM} pcm; fissile assembly power mean <= {GATE_POWER_MEAN_PCT}%, RMS <= {GATE_POWER_RMS_PCT}%, max <= {GATE_POWER_MAX_PCT}%\n\
          \x20         power against the C3-folded OpenMC reference when the core map and Atome's powers are C3-symmetric\n\
          Reference spec: sigma_k <= {REF_MAX_SIGMA_K_PCM} pcm and >= {REF_MIN_ACTIVE_BATCHES} active batches\n\
          Data error   = rho(k_bundle) - rho(k_ce): bundle 33G cross sections vs OpenMC-condensed ones\n\
-         Solver error = rho(k_ce) - rho(k_openmc): SP3 NEM with OpenMC's own 33G cross sections\n\n",
+         Solver error = rho(k_ce) - rho(k_openmc): {solver_tag} with OpenMC's own 33G cross sections\n\n",
         opts.subdivision,
         opts.nz,
         opts.tol.as_str(),
@@ -2651,7 +2949,7 @@ fn write_outputs(
             if p.reference_ok {
                 ""
             } else {
-                "  [reference below Feat 1 spec: provisional]"
+                "  [reference below CE reference spec: provisional]"
             },
             p.k_bundle,
             p.dk_total_pcm,
@@ -2693,29 +2991,34 @@ fn write_outputs(
         ("xs_diff_groups.csv", rows.xs_groups.as_str()),
         ("attribution.csv", rows.attribution.as_str()),
     ] {
-        fs::write(out_dir.join(name), body).map_err(|e| format!("write {name}: {e}"))?;
+        fs::write(out_dir.join(name), body)
+            .map_err(|e| CliError::Runtime(format!("write {name}: {e}")))?;
     }
     Ok(())
 }
 
-// - constants section                                                                - //
+// - cli usage constants section                                                      - //
 /// Usage string printed by `atome-cli accuracy-pass` on missing or invalid arguments.
-const ACCURACY_USAGE: &str = "usage: atome-cli accuracy-pass <out_dir> --openmc-dir <dir> [--presets cmp,c1d,nominal|all] [--bundle <dir>] [--t-fuel <K>] [--t-na <K>] [--subdivision hex1|tri1|tri2 (default tri2)] [--nz N] [--tol precision|basic] [--no-attribution] [--solver-diag] [--ce-only] [--solver nem|sn] [--sn-quad s4|s6|s8|cl2x12|cl3x12|cl4x12] [--sn-scatter p0|p1|p3] [--legendre-fixup] [--aniso-part all|diag|offdiag] [--sig-t1 flux|current|current-l1] [--effects] [--swap-regions r1,r2] [--swap-modes all|transport|transport-resolved|transport-unresolved|transport-axial,...] [--mesh-sph] [--mesh-sph-save <path>] [--mesh-sph-from <path>]";
+const ACCURACY_USAGE: &str = "usage: atome-cli accuracy-pass <out_dir> (--openmc-dir <dir> | --ref-summary <csv> [--ref-power-dir <dir>]) [--presets cmp,c1d,nominal|all] [--bundle <dir>] [--t-fuel <K>] [--t-na <K>] [--subdivision hex1|tri1|tri2 (default tri2)] [--nz N] [--tol precision|basic] [--no-attribution] [--solver-diag] [--ce-only] [--solver nem|sn|fvm] [--sn-quad s4|s6|s8|cl2x12|cl3x12|cl4x12] [--sn-scatter p0|p1|p3] [--sn-compress] [--legendre-fixup] [--aniso-part all|diag|offdiag] [--sig-t1 flux|current|current-l1] [--effects] [--swap-regions r1,r2] [--swap-modes all|transport|transport-resolved|transport-unresolved|transport-axial,...] [--mesh-sph] [--mesh-sph-save <path>] [--mesh-sph-from <path>]";
 
-// - functions section                                                                - //
+// - cli dispatch section                                                             - //
 /// Parses `atome-cli accuracy-pass` CLI flags into `(out_dir, AccuracyPassOpts)`.
 #[allow(
     clippy::too_many_lines,
     reason = "flat CLI flag match, one arm per accuracy-pass option"
 )]
-fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), String> {
-    let out = PathBuf::from(args.get(2).ok_or(ACCURACY_USAGE)?);
+fn parse_accuracy_args(args: &[String]) -> CliResult<(PathBuf, AccuracyPassOpts)> {
+    let out = PathBuf::from(
+        args.get(2)
+            .ok_or_else(|| CliError::Usage(ACCURACY_USAGE.to_owned()))?,
+    );
     let mut o = AccuracyPassOpts::default();
     let mut openmc_set = false;
     let mut i = 3_usize;
-    let val = |i: usize, flag: &str| -> Result<&String, String> {
-        args.get(i + 1)
-            .ok_or_else(|| format!("{flag} requires a value\n{ACCURACY_USAGE}"))
+    let val = |i: usize, flag: &str| -> CliResult<&String> {
+        args.get(i + 1).ok_or_else(|| {
+            CliError::Usage(format!("{flag} requires a value\n{ACCURACY_USAGE}"))
+        })
     };
     while i < args.len() {
         match args[i].as_str() {
@@ -2732,12 +3035,12 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
             "--t-fuel" => {
                 o.t_fuel_k = val(i, "--t-fuel")?
                     .parse()
-                    .map_err(|_| "invalid --t-fuel".to_string())?;
+                    .map_err(|_| CliError::Usage("invalid --t-fuel".to_string()))?;
             }
             "--t-na" => {
                 o.t_na_k = val(i, "--t-na")?
                     .parse()
-                    .map_err(|_| "invalid --t-na".to_string())?;
+                    .map_err(|_| CliError::Usage("invalid --t-na".to_string()))?;
             }
             "--subdivision" => {
                 o.subdivision = match val(i, "--subdivision")?.as_str() {
@@ -2745,16 +3048,16 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                     "tri1" => HexSubdivision::Tri(1),
                     "tri2" => HexSubdivision::Tri(2),
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "unknown --subdivision '{other}' (hex1 | tri1 | tri2)"
-                        ));
+                        )));
                     }
                 };
             }
             "--nz" => {
                 o.nz = val(i, "--nz")?
                     .parse()
-                    .map_err(|_| "invalid --nz".to_string())?;
+                    .map_err(|_| CliError::Usage("invalid --nz".to_string()))?;
             }
             "--tol" => o.tol = SolverTolTier::parse(val(i, "--tol")?)?,
             "--no-attribution" => {
@@ -2793,7 +3096,7 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                 o.swap_modes = val(i, "--swap-modes")?
                     .split(',')
                     .map(|m| SwapMode::parse(m.trim()))
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .collect::<CliResult<Vec<_>>>()?;
             }
             "--sig-t1" => {
                 o.sig_t1 = match val(i, "--sig-t1")?.as_str() {
@@ -2802,9 +3105,9 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                     "current-l1" => SigT1Mode::CurrentL1,
                     "current-s1" => SigT1Mode::CurrentS1,
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "unknown --sig-t1 '{other}' (flux | current | current-l1 | current-s1)"
-                        ));
+                        )));
                     }
                 };
             }
@@ -2814,9 +3117,9 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                     "diag" => AnisoPart::Diag,
                     "offdiag" => AnisoPart::OffDiag,
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "unknown --aniso-part '{other}' (all | diag | offdiag)"
-                        ));
+                        )));
                     }
                 };
             }
@@ -2826,9 +3129,9 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                     "sn" => AccuracySolverKind::Sn,
                     "fvm" => AccuracySolverKind::Fvm,
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "unknown --solver '{other}' (nem | sn | fvm)"
-                        ));
+                        )));
                     }
                 };
             }
@@ -2850,11 +3153,22 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                         n_azim: 12,
                     },
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "unknown --sn-quad '{other}' (s4|s6|s8|cl2x12|cl3x12|cl4x12)"
-                        ));
+                        )));
                     }
                 };
+            }
+            "--sn-compress" => {
+                o.sn_compress = true;
+                i += 1;
+                continue;
+            }
+            "--ref-summary" => {
+                o.ref_summary = Some(PathBuf::from(val(i, "--ref-summary")?));
+            }
+            "--ref-power-dir" => {
+                o.ref_power_dir = Some(PathBuf::from(val(i, "--ref-power-dir")?));
             }
             "--sn-scatter" => {
                 o.sn_scatter = match val(i, "--sn-scatter")?.as_str() {
@@ -2862,7 +3176,9 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                     "p1" => SnScatterOrder::P1,
                     "p3" => SnScatterOrder::P3,
                     other => {
-                        return Err(format!("unknown --sn-scatter '{other}' (p0|p1|p3)"));
+                        return Err(CliError::Usage(format!(
+                            "unknown --sn-scatter '{other}' (p0|p1|p3)"
+                        )));
                     }
                 };
             }
@@ -2878,79 +3194,78 @@ fn parse_accuracy_args(args: &[String]) -> Result<(PathBuf, AccuracyPassOpts), S
                 o.mesh_sph_from = Some(PathBuf::from(val(i, "--mesh-sph-from")?));
             }
             other => {
-                return Err(format!(
+                return Err(CliError::Usage(format!(
                     "unknown accuracy-pass flag '{other}'\n{ACCURACY_USAGE}"
-                ));
+                )));
             }
         }
         i += 2;
     }
-    if !openmc_set {
-        return Err(format!("--openmc-dir is required\n{ACCURACY_USAGE}"));
+    if !openmc_set && o.ref_summary.is_none() {
+        return Err(CliError::Usage(format!(
+            "--openmc-dir or --ref-summary is required\n{ACCURACY_USAGE}"
+        )));
     }
     if o.presets.is_empty() {
-        return Err("at least one preset is required".to_string());
+        return Err(CliError::Usage(
+            "at least one preset is required".to_string(),
+        ));
     }
     Ok((out, o))
 }
 
-/// CLI entry point of `accuracy-pass`: exits `0` when every Feat 1 gate measured passes, `3` when
+/// CLI entry point of `accuracy-pass`: exits `0` when every CE accuracy gate measured passes, `3` when
 /// the run completed but a gate failed, `1` on error and `2` on bad arguments.
 pub(crate) fn dispatch_accuracy_pass(args: &[String]) -> ExitCode {
-    let (out, opts) = match parse_accuracy_args(args) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("accuracy-pass argument error: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_accuracy_pass(&out, &opts) {
-        Ok(s) => {
-            for p in &s.presets {
-                println!(
-                    "accuracy-pass [{}] {}: OpenMC k={:.6}+/-{:.1}pcm | Atome k={:.6} dk={:+.1}pcm (data {:+.1}, solver {:+.1}) | power mean/RMS/max {:.2}/{:.2}/{:.2}%{}{}",
-                    p.preset,
-                    verdict(p.passes()),
-                    p.k_openmc,
-                    p.sigma_k_pcm,
-                    p.k_bundle,
-                    p.dk_total_pcm,
-                    p.drho_data_pcm,
-                    p.drho_solver_pcm,
-                    p.power_bundle.0,
-                    p.power_bundle.1,
-                    p.power_bundle.2,
-                    p.power_bundle_c3.map_or(String::new(), |c| format!(
-                        " (C3-folded {:.2}/{:.2}/{:.2}%)",
-                        c.0, c.1, c.2
-                    )),
-                    if p.reference_ok {
-                        ""
-                    } else {
-                        " [provisional reference]"
-                    }
-                );
-            }
-            for err in &s.errors {
-                eprintln!("accuracy-pass ERROR: {err}");
-            }
+    let res = (|| -> CliResult<()> {
+        let (out, opts) = parse_accuracy_args(args)?;
+        let s = run_accuracy_pass(&out, &opts)?;
+        for p in &s.presets {
             println!(
-                "accuracy-pass report -> {}",
-                out.join("accuracy_report.txt").display()
+                "accuracy-pass [{}] {}: OpenMC k={:.6}+/-{:.1}pcm | Atome k={:.6} dk={:+.1}pcm (data {:+.1}, solver {:+.1}) | power mean/RMS/max {:.2}/{:.2}/{:.2}%{}{}",
+                p.preset,
+                verdict(p.passes()),
+                p.k_openmc,
+                p.sigma_k_pcm,
+                p.k_bundle,
+                p.dk_total_pcm,
+                p.drho_data_pcm,
+                p.drho_solver_pcm,
+                p.power_bundle.0,
+                p.power_bundle.1,
+                p.power_bundle.2,
+                p.power_bundle_c3.map_or(String::new(), |c| format!(
+                    " (C3-folded {:.2}/{:.2}/{:.2}%)",
+                    c.0, c.1, c.2
+                )),
+                if p.reference_ok {
+                    ""
+                } else {
+                    " [provisional reference]"
+                }
             );
-            if s.passes() {
-                ExitCode::SUCCESS
-            } else if !s.errors.is_empty() {
-                ExitCode::from(1)
-            } else {
-                ExitCode::from(3)
-            }
         }
-        Err(e) => {
-            eprintln!("accuracy-pass error: {e}");
-            ExitCode::from(1)
+        for err in &s.errors {
+            tracing::warn!(step_error = %err, "accuracy-pass step error");
         }
-    }
+        println!(
+            "accuracy-pass report -> {}",
+            out.join("accuracy_report.txt").display()
+        );
+        if s.passes() {
+            Ok(())
+        } else if !s.errors.is_empty() {
+            Err(CliError::Runtime(format!(
+                "accuracy-pass finished with {} error(s)",
+                s.errors.len()
+            )))
+        } else {
+            Err(CliError::GateFailed(
+                "one or more CE accuracy gates failed".to_string(),
+            ))
+        }
+    })();
+    crate::finish_cli_result("accuracy-pass", res)
 }
 
 // ------------------------------------------------------------------------------------ //
@@ -3098,20 +3413,8 @@ mod tests {
         );
     }
 
-    fn lut() -> SfrRegionIndices {
-        SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        }
+    const fn lut() -> SfrRegionIndices {
+        SPX_REGION_LUT
     }
 
     fn tally(
@@ -3448,6 +3751,62 @@ mod tests {
         assert_eq!(o.subdivision, HexSubdivision::Hex1);
         assert_eq!(o.presets, vec![SpxCorePreset::Cmp]);
         assert!(!o.attribution);
+        assert!(!o.sn_compress);
+        let (_, r) = parse_accuracy_args(&a(&[
+            "atome-cli",
+            "accuracy-pass",
+            "/o",
+            "--ref-summary",
+            "/s/summary.csv",
+            "--ref-power-dir",
+            "/s/v23_tri2",
+            "--solver",
+            "sn",
+            "--subdivision",
+            "tri2",
+            "--nz",
+            "40",
+            "--presets",
+            "cmp",
+        ]))
+        .unwrap();
+        assert_eq!(r.ref_summary, Some(PathBuf::from("/s/summary.csv")));
+        assert_eq!(r.ref_power_dir, Some(PathBuf::from("/s/v23_tri2")));
+        assert_eq!(r.solver_kind, AccuracySolverKind::Sn);
+        assert_eq!(r.subdivision, HexSubdivision::Tri(2));
+        assert_eq!(r.nz, 40);
+        assert!(!r.sn_compress);
+    }
+
+    #[test]
+    fn load_vps_summary_and_ref_power_csv_work() {
+        let dir = std::env::temp_dir()
+            .join(format!("atome_vps_csv_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sum_p = dir.join("summary.csv");
+        fs::write(
+            &sum_p,
+            "state,mode,seeds_done,seeds_total,active_histories,k_mean,se_within_pcm,se_between_pcm,se_conservative_pcm\n\
+cmp,hom,8,8,648000000,1.037985,2.52,1.82,2.52\n",
+        )
+        .unwrap();
+        let (k, se, h) = load_vps_summary_entry(&sum_p, SpxCorePreset::Cmp).unwrap();
+        assert!((k - 1.037_985).abs() < 1e-12);
+        assert!((se - 2.52).abs() < 1e-12);
+        assert_eq!(h, 648_000_000);
+        let pwr_p = dir.join("spx_ce_power_cmp.csv");
+        fs::write(
+            &pwr_p,
+            "sa_idx,q,r,ring,zone,atome_norm,openmc_norm,diff_pct\n\
+0,-17,0,17,SteelReflector,0.0,0.0,NaN\n\
+1,0,0,0,InnerCoreMox,1.05,1.04,0.96\n",
+        )
+        .unwrap();
+        let pwrs = load_ref_power_csv(&pwr_p, 3).unwrap();
+        assert!((pwrs[1] - 1.04).abs() < 1e-12);
+        assert_eq!(pwrs[2], 0.0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

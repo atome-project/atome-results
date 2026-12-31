@@ -1,0 +1,53 @@
+[cpu_pmu] [1/15] xctrace 3-mode PMU: core/csr_transpose
+[cpu_pmu]     IPC=4.71  L1D_ld=1.67 MPKI  L1D_tot=2.95 MPKI  dTLB=0.00 MPKI  BrMiss=0.83 MPKI  TMA=64.0/26.6/2.0/7.4%
+[cpu_pmu] [2/15] xctrace 3-mode PMU: core/pav_increasing_f64
+[cpu_pmu]     IPC=3.97  L1D_ld=0.06 MPKI  L1D_tot=0.78 MPKI  dTLB=0.00 MPKI  BrMiss=1.23 MPKI  TMA=52.1/25.9/6.3/15.6%
+[cpu_pmu] [3/15] xctrace 3-mode PMU: core/tdma_solve
+[cpu_pmu]     IPC=2.58  L1D_ld=0.05 MPKI  L1D_tot=0.16 MPKI  dTLB=0.00 MPKI  BrMiss=1.28 MPKI  TMA=33.1/60.0/1.3/5.6%
+[cpu_pmu] [4/15] xctrace 3-mode PMU: core/tdma_solve_batch4
+[cpu_pmu]     IPC=5.09  L1D_ld=0.03 MPKI  L1D_tot=0.09 MPKI  dTLB=0.00 MPKI  BrMiss=0.66 MPKI  TMA=66.7/26.0/1.4/5.8%
+[cpu_pmu] [5/15] xctrace 3-mode PMU: mc/mc_cuda_bench_host
+[cpu_pmu]     IPC=4.41  L1D_ld=6.07 MPKI  L1D_tot=38.32 MPKI  dTLB=0.38 MPKI  BrMiss=0.10 MPKI  TMA=57.6/39.5/2.0/0.9%
+[cpu_pmu] [6/15] xctrace 3-mode PMU: nuclear/spmv_fine
+[cpu_pmu]     IPC=2.49  L1D_ld=30.85 MPKI  L1D_tot=37.72 MPKI  dTLB=0.42 MPKI  BrMiss=0.20 MPKI  TMA=42.3/32.1/13.1/12.5%
+[cpu_pmu] [7/15] xctrace 3-mode PMU: nuclear/ic0_fine
+[cpu_pmu]     IPC=2.82  L1D_ld=13.23 MPKI  L1D_tot=15.91 MPKI  dTLB=0.22 MPKI  BrMiss=0.16 MPKI  TMA=44.2/28.9/13.3/13.6%
+[cpu_pmu] [8/15] xctrace 3-mode PMU: nuclear/pcg_fine
+[cpu_pmu]     IPC=2.68  L1D_ld=8.84 MPKI  L1D_tot=15.12 MPKI  dTLB=0.46 MPKI  BrMiss=0.34 MPKI  TMA=42.8/31.8/11.3/14.0%
+[cpu_pmu] [9/15] xctrace 3-mode PMU: nuclear/tdma_fine
+[cpu_pmu]     IPC=4.42  L1D_ld=0.02 MPKI  L1D_tot=0.02 MPKI  dTLB=0.00 MPKI  BrMiss=0.12 MPKI  TMA=57.9/38.6/2.8/0.7%
+[cpu_pmu] [10/15] xctrace 3-mode PMU: nuclear/continuous_mc_godiva_1t
+[cpu_pmu]     IPC=3.40  L1D_ld=2.13 MPKI  L1D_tot=2.79 MPKI  dTLB=0.62 MPKI  BrMiss=1.80 MPKI  TMA=46.4/21.8/3.4/28.4%
+[cpu_pmu] [11/15] xctrace 3-mode PMU: nuclear/continuous_mc_godiva_4t
+[cpu_pmu]     IPC=3.38  L1D_ld=1.89 MPKI  L1D_tot=2.99 MPKI  dTLB=0.93 MPKI  BrMiss=1.83 MPKI  TMA=45.4/23.5/4.0/27.1%
+[cpu_pmu] [12/15] xctrace 3-mode PMU: ndgen/ndgen_kernels_pu241
+[cpu_pmu]     IPC=5.78  L1D_ld=1.27 MPKI  L1D_tot=1.82 MPKI  dTLB=0.01 MPKI  BrMiss=0.33 MPKI  TMA=69.1/19.0/7.0/5.0%
+[cpu_pmu] [13/15] xctrace 3-mode PMU: astro/astro_kerr_grrt
+[cpu_pmu]     IPC=2.70  L1D_ld=0.09 MPKI  L1D_tot=0.11 MPKI  dTLB=0.01 MPKI  BrMiss=0.86 MPKI  TMA=37.8/53.0/2.3/6.9%
+[cpu_pmu] [14/15] xctrace 3-mode PMU: astro/astro_galaxy_lbvh
+[cpu_pmu]     IPC=2.02  L1D_ld=2.38 MPKI  L1D_tot=2.65 MPKI  dTLB=0.02 MPKI  BrMiss=4.77 MPKI  TMA=32.3/36.0/6.3/25.3%
+[cpu_pmu] [15/15] xctrace 3-mode PMU: astro/astro_stars_bench
+[cpu_pmu]     IPC=3.02  L1D_ld=0.10 MPKI  L1D_tot=0.13 MPKI  dTLB=0.00 MPKI  BrMiss=0.58 MPKI  TMA=44.4/49.9/2.1/3.6%
+[cpu_pmu] Wrote 15 PMU rows -> /Users/ugo/Info_projet_perso/atome-project/atome-results/export/cpu_after_pass3/pmu/cpu_pmu_counters.csv
+[cpu_pmu] Wrote PMU report -> /Users/ugo/Info_projet_perso/atome-project/atome-results/export/cpu_after_pass3/pmu/cpu_pmu_report.md
+
+| Layer | Workload | Mode | Wall (ms) | IPC | L1D Ld / St / Tot MPKI | dTLB MPKI | Branch MPKI | MemSpec (Raw / MPMI) | TMA (Use / Proc / Del / Disc %) |
+| :--- | :--- | :---: | ---: | ---: | :---: | ---: | ---: | :---: | :---: |
+| `core` | `csr_transpose` | `fixed_time` | 7560 | **4.71** | 1.67 / 1.29 / 2.95 | 0.003 | 0.829 | 715,194 / 42.1 | 64.0 / 26.6 / 2.0 / 7.4 |
+| `core` | `pav_increasing_f64` | `fixed_time` | 6506 | **3.97** | 0.06 / 0.72 / 0.78 | 0.003 | 1.233 | 851,674 / 55.3 | 52.1 / 25.9 / 6.3 / 15.6 |
+| `core` | `tdma_solve` | `fixed_time` | 6515 | **2.58** | 0.05 / 0.11 / 0.16 | 0.004 | 1.284 | 549,827 / 54.5 | 33.1 / 60.0 / 1.3 / 5.6 |
+| `core` | `tdma_solve_batch4` | `fixed_time` | 6243 | **5.09** | 0.03 / 0.06 / 0.09 | 0.002 | 0.665 | 542,589 / 28.4 | 66.7 / 26.0 / 1.4 / 5.8 |
+| `mc` | `mc_cuda_bench_host` | `fixed_work` | 5108 | **4.41** | 6.07 / 32.25 / 38.32 | 0.379 | 0.102 | 256 / 0.2 | 57.6 / 39.5 / 2.0 / 0.9 |
+| `nuclear` | `spmv_fine` | `fixed_time` | 15975 | **2.49** | 30.85 / 6.87 / 37.72 | 0.422 | 0.203 | 112,188 / 5.9 | 42.3 / 32.1 / 13.1 / 12.5 |
+| `nuclear` | `ic0_fine` | `fixed_time` | 17881 | **2.82** | 13.23 / 2.67 / 15.91 | 0.219 | 0.164 | 252,477 / 6.0 | 44.2 / 28.9 / 13.3 / 13.6 |
+| `nuclear` | `pcg_fine` | `fixed_time` | 45985 | **2.68** | 8.84 / 6.27 / 15.12 | 0.457 | 0.344 | 440,622 / 49.4 | 42.8 / 31.8 / 11.3 / 14.0 |
+| `nuclear` | `tdma_fine` | `fixed_time` | 7954 | **4.42** | 0.02 / 0.00 / 0.02 | 0.003 | 0.118 | 65,018 / 6.6 | 57.9 / 38.6 / 2.8 / 0.7 |
+| `nuclear` | `continuous_mc_godiva_1t` | `fixed_work` | 5110 | **3.40** | 2.13 / 0.66 / 2.79 | 0.623 | 1.799 | 61,194 / 36.0 | 46.4 / 21.8 / 3.4 / 28.4 |
+| `nuclear` | `continuous_mc_godiva_4t` | `fixed_work` | 5168 | **3.38** | 1.89 / 1.10 / 2.99 | 0.934 | 1.829 | 67,718 / 39.4 | 45.4 / 23.5 / 4.0 / 27.1 |
+| `ndgen` | `ndgen_kernels_pu241` | `fixed_time` | 17898 | **5.78** | 1.27 / 0.55 / 1.82 | 0.009 | 0.334 | 2,208,351 / 10.0 | 69.1 / 19.0 / 7.0 / 5.0 |
+| `astro` | `astro_kerr_grrt` | `fixed_work` | 6088 | **2.70** | 0.09 / 0.02 / 0.11 | 0.006 | 0.857 | 939,462 / 169.5 | 37.8 / 53.0 / 2.3 / 6.9 |
+| `astro` | `astro_galaxy_lbvh` | `fixed_work` | 5187 | **2.02** | 2.38 / 0.27 / 2.65 | 0.017 | 4.773 | 9,934 / 4.8 | 32.3 / 36.0 / 6.3 / 25.3 |
+| `astro` | `astro_stars_bench` | `fixed_work` | 5160 | **3.02** | 0.10 / 0.03 / 0.13 | 0.004 | 0.582 | 10,187 / 0.9 | 44.4 / 49.9 / 2.1 / 3.6 |
+
+_Note: Apple Silicon `xctrace` reports `l1d_load_miss`/`l1d_store_miss`/`l1d_tlb_miss` and `discarded_branch` (`discarded_cond_branch` + `discarded_other_branch`) directly; LLC miss % and total dynamic branch count are Linux `perf`-only counters._
+

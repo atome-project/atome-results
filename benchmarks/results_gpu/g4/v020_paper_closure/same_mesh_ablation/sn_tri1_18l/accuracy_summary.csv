@@ -1,0 +1,2 @@
+preset,k_openmc,sigma_k_pcm,n_active,openmc_power_rel_std_max_pct,reference_ok,k_bundle,k_ce,dk_total_pcm,drho_total_pcm,drho_data_pcm,drho_solver_pcm,power_mean_pct,power_rms_pct,power_max_pct,ce_power_mean_pct,ce_power_rms_pct,ce_power_max_pct,gate_k,gate_power,nem_updates,nem_secs,c3_power_mean_pct,c3_power_rms_pct,c3_power_max_pct,openmc_c3_asym_rms_pct
+cmp,1.03798500,2.52,648000000,NaN,true,1.03692101,NaN,-106.40,-98.86,NaN,NaN,0.6115,0.6856,1.3679,NaN,NaN,NaN,false,false,74,325.68,0.6090,0.6740,1.2871,0.1364

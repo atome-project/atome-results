@@ -17,7 +17,6 @@ use atome_cuda::gpu_bench::{
     write_micro_bench_csv, write_precond_ablation_csv, write_stage_breakdown_csv,
 };
 use atome_cuda::{GpuCram16Engine, GpuSp3Solver, GpuSubchannelEngine, PrecondPrecision};
-use atome_data::SfrRegionIndices;
 use atome_data::{AssemblyZone, EigenTol, GpuBufferLayout};
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::HexSubdivision;
@@ -34,8 +33,9 @@ use atome_th::{
 use crate::backend::{ComputeBackend, CudaBackendCtx};
 use crate::benchmarks::nem_cmfd::build_spx_ecco33_xs;
 use crate::benchmarks::spx_core::{
-    build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, load_spx_core_map,
+    SPX_REGION_LUT, build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, load_spx_core_map,
 };
+use crate::error::{CliError, CliResult};
 use crate::gpu::bench::ptx_cache_dir_from_opt;
 use crate::gpu::oracle::closed_chain_csr;
 
@@ -128,7 +128,7 @@ struct ProfileGpuOpts {
 
 // - functions section                                                                - //
 /// Parses a comma-separated `--kernels` token list (or `all`/empty) into a [`KernelSelection`].
-fn parse_kernel_selection(spec: &str) -> Result<KernelSelection, String> {
+fn parse_kernel_selection(spec: &str) -> CliResult<KernelSelection> {
     let trimmed = spec.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
         return Ok(KernelSelection::all());
@@ -149,9 +149,9 @@ fn parse_kernel_selection(spec: &str) -> Result<KernelSelection, String> {
             "precond_ablation" | "precond" => sel.precond_ablation = true,
             "atg_int8" | "atg" => sel.atg_int8 = true,
             other => {
-                return Err(format!(
+                return Err(CliError::Usage(format!(
                     "profile-gpu: unknown kernel '{other}' (expected all | spmv | spmv_dot | pcg | scatter | pin_recon | cram | th | pcie | spx33g | precond_ablation | atg_int8)"
-                ));
+                )));
             }
         }
     }
@@ -164,36 +164,38 @@ fn parse_usize_arg(
     i: &mut usize,
     flag: &str,
     min_v: usize,
-) -> Result<usize, String> {
+) -> CliResult<usize> {
     let Some(val) = args.get(*i + 1) else {
-        return Err(format!("{flag} requires an integer value"));
+        return Err(CliError::Usage(format!("{flag} requires an integer value")));
     };
     let parsed = val
         .parse::<usize>()
-        .map_err(|_| format!("invalid {flag} value '{val}'"))?;
+        .map_err(|_| CliError::Usage(format!("invalid {flag} value '{val}'")))?;
     if parsed < min_v {
-        return Err(format!("{flag} must be >= {min_v}, got {parsed}"));
+        return Err(CliError::Usage(format!(
+            "{flag} must be >= {min_v}, got {parsed}"
+        )));
     }
     *i += 2;
     Ok(parsed)
 }
 
 /// Consumes the path value after `flag` and advances `i` by two.
-fn parse_path_arg(args: &[String], i: &mut usize, flag: &str) -> Result<PathBuf, String> {
+fn parse_path_arg(args: &[String], i: &mut usize, flag: &str) -> CliResult<PathBuf> {
     let Some(val) = args.get(*i + 1) else {
-        return Err(format!("{flag} requires a path value"));
+        return Err(CliError::Usage(format!("{flag} requires a path value")));
     };
     *i += 2;
     Ok(PathBuf::from(val))
 }
 
 /// Parses command-line arguments for `atome-cli profile-gpu`.
-fn parse_profile_gpu_args(args: &[String]) -> Result<ProfileGpuOpts, String> {
+fn parse_profile_gpu_args(args: &[String]) -> CliResult<ProfileGpuOpts> {
     let Some(dir) = args.get(2) else {
-        return Err(
+        return Err(CliError::Usage(
             "usage: atome-cli profile-gpu <out_dir> [--kernels all|spmv,spmv_dot,pcg,scatter,pin_recon,cram,th,pcie,spx33g,precond_ablation] [--precond f32|f64] [--iters N] [--warmup N] [--batch B] [--spx-nz N] [--th-nz N] [--cram-zones N] [--bundle DIR] [--device ID] [--ptx-cache DIR] [--compare BASELINE_DIR]"
                 .to_owned(),
-        );
+        ));
     };
     let mut opts = ProfileGpuOpts {
         out_dir: PathBuf::from(dir),
@@ -215,22 +217,26 @@ fn parse_profile_gpu_args(args: &[String]) -> Result<ProfileGpuOpts, String> {
         match args[i].as_str() {
             "--kernels" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--kernels requires a comma-separated list".to_owned());
+                    return Err(CliError::Usage(
+                        "--kernels requires a comma-separated list".to_owned(),
+                    ));
                 };
                 opts.kernels = parse_kernel_selection(val)?;
                 i += 2;
             }
             "--precond" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err("--precond requires f32 or f64".to_owned());
+                    return Err(CliError::Usage(
+                        "--precond requires f32 or f64".to_owned(),
+                    ));
                 };
                 opts.precond = match val.trim().to_ascii_lowercase().as_str() {
                     "f32" => PrecondPrecision::F32,
                     "f64" => PrecondPrecision::F64,
                     other => {
-                        return Err(format!(
+                        return Err(CliError::Usage(format!(
                             "invalid --precond '{other}' (expected f32 or f64)"
-                        ));
+                        )));
                     }
                 };
                 i += 2;
@@ -240,10 +246,10 @@ fn parse_profile_gpu_args(args: &[String]) -> Result<ProfileGpuOpts, String> {
             "--batch" => {
                 let b = parse_usize_arg(args, &mut i, "--batch", 1)?;
                 if b > GpuBufferLayout::MAX_BATCH_SIZE {
-                    return Err(format!(
+                    return Err(CliError::Usage(format!(
                         "--batch {b} exceeds GpuBufferLayout::MAX_BATCH_SIZE ({})",
                         GpuBufferLayout::MAX_BATCH_SIZE
-                    ));
+                    )));
                 }
                 opts.batch = b;
             }
@@ -263,7 +269,9 @@ fn parse_profile_gpu_args(args: &[String]) -> Result<ProfileGpuOpts, String> {
                 opts.compare_dir = Some(parse_path_arg(args, &mut i, "--compare")?);
             }
             other => {
-                return Err(format!("profile-gpu: unknown flag '{other}'"));
+                return Err(CliError::Usage(format!(
+                    "profile-gpu: unknown flag '{other}'"
+                )));
             }
         }
     }
@@ -275,14 +283,11 @@ fn parse_profile_gpu_args(args: &[String]) -> Result<ProfileGpuOpts, String> {
 fn build_ecco33_spx_operator(
     spx_nz: usize,
     bundle_dir: Option<&Path>,
-) -> Result<
-    (
-        atome_mesh::HexZMesh,
-        atome_data::MacroXsField,
-        MultiGroupOperator,
-    ),
-    String,
-> {
+) -> CliResult<(
+    atome_mesh::HexZMesh,
+    atome_data::MacroXsField,
+    MultiGroupOperator,
+)> {
     if let Some(dir) = bundle_dir {
         let setup = build_spx_conf1_op_with_nz(
             "tri1",
@@ -291,11 +296,11 @@ fn build_ecco33_spx_operator(
             Some(dir),
         )?;
         if setup.n_groups != 33 {
-            return Err(format!(
+            return Err(CliError::Usage(format!(
                 "profile-gpu --bundle expected 33-group bundle, got {} groups in {}",
                 setup.n_groups,
                 dir.display()
-            ));
+            )));
         }
         println!(
             "[profile-gpu] loaded real 33G bundle '{}'",
@@ -304,22 +309,12 @@ fn build_ecco33_spx_operator(
         return Ok((setup.mesh, setup.xs, setup.op));
     }
     let nz_segs = axial_zone_layers(spx_nz).ok_or_else(|| {
-        format!("--spx-nz {spx_nz} must split cleanly into 5 axial Superphénix zones")
+        CliError::Usage(format!(
+            "--spx-nz {spx_nz} must split cleanly into 5 axial Superphénix zones"
+        ))
     })?;
     let map = load_spx_core_map()?.map;
-    let lut = SfrRegionIndices {
-        ic_mox: 0,
-        oc_mox: 1,
-        rad_blanket: 2,
-        ax_blanket: 3,
-        scp_abs: 4,
-        scp_foll: 5,
-        sac_abs: 6,
-        dimep_dil: 7,
-        neutron_guide: 7,
-        steel_refl: 8,
-        na_plenum: 9,
-    };
+    let lut = SPX_REGION_LUT;
     let (mesh, _, regs) = build_spx_hex_z_mesh(
         &map,
         HexSubdivision::Tri(1),
@@ -329,16 +324,14 @@ fn build_ecco33_spx_operator(
         (0.0, 0.0, 0.0),
     )?;
     let xs = build_spx_ecco33_xs(&regs, lut)?;
-    let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| format!("profile-gpu pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)?;
     let op = MultiGroupOperator::assemble_with_pattern(
         TransportMode::TransportSp3,
         &mesh,
         &xs,
         PrecondKind::BlockJacobi,
         &pattern,
-    )
-    .map_err(|e| format!("profile-gpu assemble 33G: {e:?}"))?;
+    )?;
     Ok((mesh, xs, op))
 }
 
@@ -358,7 +351,7 @@ fn run_precond_ablation(
         &MultiGroupOperator,
     ),
     rows: &mut Vec<GpuKernelBenchRow>,
-) -> Result<Vec<PrecondAblationRow>, String> {
+) -> CliResult<Vec<PrecondAblationRow>> {
     let eigen_cfg = EigenConfig {
         precond: PrecondKind::BlockJacobi,
         ..EigenConfig::default()
@@ -389,8 +382,7 @@ fn run_precond_ablation(
                 opts.batch,
                 opts.warmup,
                 opts.iters,
-            )
-            .map_err(|e| format!("ablate pcg_1g {}: {e:?}", precond.as_str()))?
+            )?
         };
         let profile = {
             let sp3 = GpuSp3Solver::new(&ctx.rt, &ctx.lib);
@@ -403,8 +395,7 @@ fn run_precond_ablation(
                 &tol,
                 None,
                 &mut ctx.sp3_cache,
-            )
-            .map_err(|e| format!("ablate spx33g {}: {e:?}", precond.as_str()))?
+            )?
         };
         ctx.record_bytes(pcg_row.bytes_per_iter.saturating_add(profile.bytes_moved));
         let eff_bw = if profile.gpu_fine_pcg_s > 0.0 {
@@ -425,8 +416,7 @@ fn run_precond_ablation(
                 profile.total_s <= spec.m10_sp3_33g_limit_s
                     && profile.peak_vram_mib <= spec.m10_vram_limit_mib,
             ),
-        )
-        .map_err(|e| format!("ablate row {}: {e:?}", precond.as_str()))?;
+        )?;
         out.push(PrecondAblationRow {
             precond: precond.as_str().to_owned(),
             pcg_1g_iters: mean_iters,
@@ -467,7 +457,7 @@ fn run_neutronics_micro_benches(
     rows: &mut Vec<GpuKernelBenchRow>,
     stages: &mut Vec<GpuStageBreakdownRow>,
     ablation: &mut Vec<PrecondAblationRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if !opts.kernels.needs_spx_33g_op() {
         return Ok(());
     }
@@ -484,10 +474,9 @@ fn run_neutronics_micro_benches(
         if opts.kernels.spmv || opts.kernels.spmv_dot {
             let bsr0 = op
                 .within_group_sp3_bsr(0)
-                .ok_or_else(|| "group 0 missing SP3 BSR".to_owned())?;
-            let (r_spmv, r_dot) = sp3
-                .bench_spmv_and_dot(bsr0, spec, opts.batch, opts.warmup, opts.iters)
-                .map_err(|e| format!("bench spmv/dot: {e:?}"))?;
+                .ok_or_else(|| CliError::Runtime("group 0 missing SP3 BSR".to_owned()))?;
+            let (r_spmv, r_dot) =
+                sp3.bench_spmv_and_dot(bsr0, spec, opts.batch, opts.warmup, opts.iters)?;
             moved = moved.saturating_add(r_spmv.bytes_per_iter + r_dot.bytes_per_iter);
             if opts.kernels.spmv {
                 rows.push(r_spmv);
@@ -497,26 +486,23 @@ fn run_neutronics_micro_benches(
             }
         }
         if opts.kernels.pcg {
-            let (r, _) = sp3
-                .bench_within_group_pcg_with_precond(
-                    &op,
-                    0,
-                    1.0e-8,
-                    80,
-                    opts.precond,
-                    spec,
-                    opts.batch,
-                    opts.warmup,
-                    opts.iters,
-                )
-                .map_err(|e| format!("bench pcg_1g: {e:?}"))?;
+            let (r, _) = sp3.bench_within_group_pcg_with_precond(
+                &op,
+                0,
+                1.0e-8,
+                80,
+                opts.precond,
+                spec,
+                opts.batch,
+                opts.warmup,
+                opts.iters,
+            )?;
             moved = moved.saturating_add(r.bytes_per_iter);
             rows.push(r);
         }
         if opts.kernels.scatter {
-            let r = sp3
-                .bench_scatter_33g(&op, spec, opts.batch, opts.warmup, opts.iters)
-                .map_err(|e| format!("bench scatter_33g: {e:?}"))?;
+            let r =
+                sp3.bench_scatter_33g(&op, spec, opts.batch, opts.warmup, opts.iters)?;
             moved = moved.saturating_add(r.bytes_per_iter);
             rows.push(r);
         }
@@ -550,8 +536,7 @@ fn run_neutronics_micro_benches(
                 &tol,
                 None,
                 &mut ctx.sp3_cache,
-            )
-            .map_err(|e| format!("bench spx33g_stages: {e:?}"))?
+            )?
         };
         ctx.record_bytes(profile.bytes_moved);
         ctx.sp3_cache.clear();
@@ -568,8 +553,7 @@ fn run_neutronics_micro_benches(
             profile.peak_vram_mib,
             format!("<= {:.2}s", spec.m10_sp3_33g_limit_s),
             Some(passed),
-        )
-        .map_err(|e| format!("spx33g row: {e:?}"))?;
+        )?;
         rows.push(stage_row);
         *stages = stage_rows_from_fullcore_33g(&profile);
     }
@@ -586,7 +570,7 @@ fn run_aux_kernel_benches(
     opts: &ProfileGpuOpts,
     spec: &GpuPeakSpec,
     rows: &mut Vec<GpuKernelBenchRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if opts.kernels.pin_recon {
         let map = load_spx_core_map()?.map;
         let mut offsets = Vec::with_capacity(map.assemblies.len() + 1);
@@ -602,18 +586,15 @@ fn run_aux_kernel_benches(
             offsets.push(cur);
         }
         let sp3 = GpuSp3Solver::new(&ctx.rt, &ctx.lib);
-        let r = sp3
-            .bench_pin_recon(&offsets, spec, opts.batch, opts.warmup, opts.iters)
-            .map_err(|e| format!("bench pin_recon: {e:?}"))?;
+        let r =
+            sp3.bench_pin_recon(&offsets, spec, opts.batch, opts.warmup, opts.iters)?;
         ctx.record_bytes(r.bytes_per_iter);
         rows.push(r);
     }
     if opts.kernels.cram {
         let n_nuc = 16_usize;
         let csr = closed_chain_csr(n_nuc, 0)?;
-        let cu = csr
-            .to_cusparse_i32()
-            .map_err(|e| format!("bench cram csr: {e:?}"))?;
+        let cu = csr.to_cusparse_i32()?;
         let mut zone_vals = Vec::with_capacity(opts.cram_zones);
         for z in 0..opts.cram_zones {
             let scale = 1.0 + 0.015 * usize_to_f64(z % 64);
@@ -624,29 +605,26 @@ fn run_aux_kernel_benches(
         let n_init_base = vec![1.0e-3_f64; n_nuc];
         let n_inits = vec![n_init_base.as_slice(); opts.cram_zones];
         let eng = GpuCram16Engine::new(&ctx.rt, &ctx.lib);
-        let r = eng
-            .bench_batched_kernel_only(
-                n_nuc,
-                &cu.row_ptr,
-                &cu.col_idx,
-                &val_refs,
-                &dts,
-                &n_inits,
-                spec,
-                opts.batch,
-                opts.warmup,
-                opts.iters,
-            )
-            .map_err(|e| format!("bench cram16: {e:?}"))?;
+        let r = eng.bench_batched_kernel_only(
+            n_nuc,
+            &cu.row_ptr,
+            &cu.col_idx,
+            &val_refs,
+            &dts,
+            &n_inits,
+            spec,
+            opts.batch,
+            opts.warmup,
+            opts.iters,
+        )?;
         ctx.record_bytes(r.bytes_per_iter);
         rows.push(r);
     }
     if opts.kernels.pcie {
         let sp3 = GpuSp3Solver::new(&ctx.rt, &ctx.lib);
         let n_f64 = 220_560 * 33 * 2;
-        let (r_h2d, r_d2h) = sp3
-            .bench_pcie_transfer(n_f64, spec, opts.batch, opts.warmup, opts.iters)
-            .map_err(|e| format!("bench pcie: {e:?}"))?;
+        let (r_h2d, r_d2h) =
+            sp3.bench_pcie_transfer(n_f64, spec, opts.batch, opts.warmup, opts.iters)?;
         ctx.record_bytes(r_h2d.bytes_per_iter + r_d2h.bytes_per_iter);
         rows.push(r_h2d);
         rows.push(r_d2h);
@@ -702,52 +680,44 @@ fn run_one_th_split_group(
     power_sa_w: f64,
     mdot_sa_kg_s: f64,
     rows: &mut Vec<GpuKernelBenchRow>,
-) -> Result<usize, String> {
+) -> CliResult<usize> {
     let sub = GpuSubchannelEngine::new(&ctx.rt, &ctx.lib);
     let cfg = SubchannelConfig::default();
     let (pwr, mdot, tin) =
         build_synthetic_th_inputs(sub_spec, n_sa, power_sa_w, mdot_sa_kg_s);
-    let (f_ms, t_ms, f_b, t_b) = sub
-        .bench_homogeneous_batch_split(
-            sub_spec,
-            &pwr,
-            &mdot,
-            &tin,
-            2.0e5,
-            &cfg,
-            opts.warmup,
-            opts.iters,
-        )
-        .map_err(|e| format!("bench {group_tag} th split: {e:?}"))?;
+    let (f_ms, t_ms, f_b, t_b) = sub.bench_homogeneous_batch_split(
+        sub_spec,
+        &pwr,
+        &mdot,
+        &tin,
+        2.0e5,
+        &cfg,
+        opts.warmup,
+        opts.iters,
+    )?;
     let vram = atome_cuda::sample_used_vram_mib(&ctx.rt);
-    rows.push(
-        GpuKernelBenchRow::from_samples(
-            format!("th_{group_tag}_fluid"),
-            format!("{n_sa}SAx{}L", opts.th_nz),
-            opts.batch,
-            &f_ms,
-            f_b,
-            peak_spec,
-            vram,
-            ">=65% peak",
-            None,
-        )
-        .map_err(|e| format!("th_{group_tag}_fluid: {e:?}"))?,
-    );
-    rows.push(
-        GpuKernelBenchRow::from_samples(
-            format!("th_{group_tag}_tdma"),
-            format!("{}pins", n_sa * sub_spec.graph.n_pins),
-            opts.batch,
-            &t_ms,
-            t_b,
-            peak_spec,
-            vram,
-            ">=65% peak",
-            None,
-        )
-        .map_err(|e| format!("th_{group_tag}_tdma: {e:?}"))?,
-    );
+    rows.push(GpuKernelBenchRow::from_samples(
+        format!("th_{group_tag}_fluid"),
+        format!("{n_sa}SAx{}L", opts.th_nz),
+        opts.batch,
+        &f_ms,
+        f_b,
+        peak_spec,
+        vram,
+        ">=65% peak",
+        None,
+    )?);
+    rows.push(GpuKernelBenchRow::from_samples(
+        format!("th_{group_tag}_tdma"),
+        format!("{}pins", n_sa * sub_spec.graph.n_pins),
+        opts.batch,
+        &t_ms,
+        t_b,
+        peak_spec,
+        vram,
+        ">=65% peak",
+        None,
+    )?);
     Ok(f_b + t_b)
 }
 
@@ -758,7 +728,7 @@ fn run_th_split_benches(
     opts: &ProfileGpuOpts,
     spec: &GpuPeakSpec,
     rows: &mut Vec<GpuKernelBenchRow>,
-) -> Result<(), String> {
+) -> CliResult<()> {
     if !opts.kernels.th {
         return Ok(());
     }
@@ -780,12 +750,11 @@ fn run_th_split_benches(
         .count();
     let dz = vec![1.0_f64 / usize_to_f64(opts.th_nz); opts.th_nz];
     let mox_spec = SubchannelAssemblySpec {
-        graph: SubchannelGraph::hex_271_pin().map_err(|e| format!("mox graph: {e:?}"))?,
+        graph: SubchannelGraph::hex_271_pin()?,
         dz_m: dz.clone(),
         k_orif_inlet: 16.5,
         boiling_margin_k: 10.0,
-        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(48, 16))
-            .map_err(|e| format!("mox mesh: {e:?}"))?,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(48, 16))?,
         fuel: MoxFuelSpec::oxide_sfr_inner(),
         clad: Clad316TiSpec::default(),
         gap: GapModel::default(),
@@ -796,13 +765,11 @@ fn run_th_split_benches(
     )?;
     if n_rb > 0 {
         let rb_spec = SubchannelAssemblySpec {
-            graph: SubchannelGraph::hex_91_pin()
-                .map_err(|e| format!("rb graph: {e:?}"))?,
+            graph: SubchannelGraph::hex_91_pin()?,
             dz_m: dz,
             k_orif_inlet: 260.0,
             boiling_margin_k: 10.0,
-            pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(48, 16))
-                .map_err(|e| format!("rb mesh: {e:?}"))?,
+            pin_mesh: RadialMesh::try_new(PinGeometry::sfr_blanket_pin(48, 16))?,
             fuel: MoxFuelSpec::oxide_sfr_blanket(),
             clad: Clad316TiSpec::default(),
             gap: GapModel::default(),
@@ -818,17 +785,17 @@ fn run_th_split_benches(
 
 /// Executes the `profile-gpu` suite, writes CSV/summary/metadata artifacts, and optionally
 /// compares against a baseline `gpu_micro_bench.csv`.
-fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> Result<(), String> {
+fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> CliResult<()> {
     let t_total = Instant::now();
-    fs::create_dir_all(&opts.out_dir).map_err(|e| format!("mkdir out_dir: {e}"))?;
+    fs::create_dir_all(&opts.out_dir)?;
     let mut ctx = CudaBackendCtx::init(
         opts.device,
         &ptx_cache_dir_from_opt(opts.ptx_cache_dir.clone()),
     )?;
     let spec = query_device_peak_spec(&ctx.rt);
     let dev_label = format!("{} ({})", ctx.rt.info.name, ctx.rt.info.arch.sm_tag());
-    let mut rows = Vec::new();
-    let mut stages = Vec::new();
+    let mut rows = Vec::with_capacity(8);
+    let mut stages = Vec::with_capacity(4);
     let mut ablation = Vec::new();
 
     run_neutronics_micro_benches(
@@ -845,12 +812,9 @@ fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> Result<(), String> {
     let mut atg_summary = String::new();
     if opts.kernels.atg_int8 {
         let eng = atome_cuda::GpuAtgInt8Engine::new(&ctx.rt, &ctx.lib);
-        let atg_rows = eng
-            .benchmark_atg_int8_vs_fp64(opts.warmup, opts.iters)
-            .map_err(|e| format!("atg_int8 bench: {e}"))?;
+        let atg_rows = eng.benchmark_atg_int8_vs_fp64(opts.warmup, opts.iters)?;
         let csv_path = opts.out_dir.join("atg_int8_bench.csv");
-        atome_cuda::write_atg_int8_csv(&csv_path, &atg_rows)
-            .map_err(|e| format!("write atg_int8_bench.csv: {e}"))?;
+        atome_cuda::write_atg_int8_csv(&csv_path, &atg_rows)?;
         atg_summary.push_str("\nATG Blackwell INT8 -> i64 -> FP64 vs. Native FP64:\n");
         atg_summary.push_str(&atome_cuda::format_atg_int8_csv(&atg_rows));
     }
@@ -862,30 +826,27 @@ fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> Result<(), String> {
             } else {
                 dir.join("gpu_micro_bench.csv")
             };
-            let base = read_micro_bench_csv(&base_csv).map_err(|e| {
-                format!("read --compare baseline {}: {e:?}", base_csv.display())
-            })?;
+            let base = read_micro_bench_csv(&base_csv)?;
             Some(compare_bench_rows(&base, &rows))
         }
         None => None,
     };
 
-    write_micro_bench_csv(&opts.out_dir.join("gpu_micro_bench.csv"), &rows)
-        .map_err(|e| format!("write micro CSV: {e:?}"))?;
-    write_stage_breakdown_csv(&opts.out_dir.join("gpu_stage_breakdown.csv"), &stages)
-        .map_err(|e| format!("write stages CSV: {e:?}"))?;
+    write_micro_bench_csv(&opts.out_dir.join("gpu_micro_bench.csv"), &rows)?;
+    write_stage_breakdown_csv(&opts.out_dir.join("gpu_stage_breakdown.csv"), &stages)?;
     let mut summary_txt =
         format_gpu_bench_summary(&dev_label, &spec, &rows, &stages, compare.as_deref());
     if !ablation.is_empty() {
-        write_precond_ablation_csv(&opts.out_dir.join("precond_ablation.csv"), &ablation)
-            .map_err(|e| format!("write precond ablation CSV: {e:?}"))?;
+        write_precond_ablation_csv(
+            &opts.out_dir.join("precond_ablation.csv"),
+            &ablation,
+        )?;
         summary_txt.push_str(&format_precond_ablation_summary(&ablation));
     }
     if !atg_summary.is_empty() {
         summary_txt.push_str(&atg_summary);
     }
-    fs::write(opts.out_dir.join("gpu_bench_summary.txt"), &summary_txt)
-        .map_err(|e| format!("write summary txt: {e}"))?;
+    fs::write(opts.out_dir.join("gpu_bench_summary.txt"), &summary_txt)?;
 
     let mut backend = ComputeBackend::Cuda(ctx);
     let dur = t_total.elapsed();
@@ -902,20 +863,11 @@ fn run_profile_gpu_impl(opts: &ProfileGpuOpts) -> Result<(), String> {
 
 /// CLI entry point for `atome-cli profile-gpu`.
 pub(crate) fn dispatch_profile_gpu(args: &[String]) -> ExitCode {
-    let opts = match parse_profile_gpu_args(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    };
-    match run_profile_gpu_impl(&opts) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("profile-gpu error: {err}");
-            ExitCode::from(1)
-        }
-    }
+    let res = (|| -> CliResult<()> {
+        let opts = parse_profile_gpu_args(args)?;
+        run_profile_gpu_impl(&opts)
+    })();
+    crate::finish_cli_result("profile-gpu", res)
 }
 
 // ------------------------------------------------------------------------------------ //

@@ -1,0 +1,11 @@
+    Finished `bench` profile [optimized] target(s) in 0.05s
+     Running benches/mc_cuda_bench.rs (/content/atome_local/cargo_target/release/build/atome-mc-cuda/15d90a5375f54545/out/mc_cuda_bench-15d90a5375f54545)
+=== 1. ParticleBank push + compact_into ===
+  persistent SoA layout: 96 B/particle (budget <= 128 B/particle)
+  n=65536   | host=96 B/p (dev_aligned=6291456 B) | push=1.947 ms (33.66 M/s) | compact_into=0.520 ms (125.96 M/s) | total=2.467 ms | kept=26215 | digest=0x933ac20000000020
+  n=65536   | push_batch=1.678 ms (39.05 M/s)
+  n=262144  | host=96 B/p (dev_aligned=25165824 B) | push=8.292 ms (31.61 M/s) | compact_into=3.408 ms (76.93 M/s) | total=11.700 ms | kept=104858 | digest=0x3a75e88000000000
+  n=262144  | push_batch=9.194 ms (28.51 M/s)
+=== 2. canonical_reduce_f64 & reduce_tallies (262144 x 8) ===
+  canonical_reduce_f64 (262144 lanes) | med=0.359 ms (729.77 M/s, 5.84 GB/s) | bits=0x40c61bed844d013d
+  reduce_tallies (262144 x 8)   | med=2.978 ms (704.12 M/s, 5.63 GB/s) | t0=0x40c61bed844d013d t7=0x40c61bee2eb1c431

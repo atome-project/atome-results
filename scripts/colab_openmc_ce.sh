@@ -74,6 +74,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 # shellcheck source=scripts/lib/openmc.sh
 source "${SCRIPT_DIR}/lib/openmc.sh"
 
@@ -227,9 +228,9 @@ run_cmd "${ATOME_BIN}" spx-ce-bench "${CE_OUT_DIR}" \
   ${BACKEND_ARGS[@]+"${BACKEND_ARGS[@]}"} \
   ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 
-# M10 Feat 1 accuracy pass (hom decks only): Trigonal-Z NEM vs OpenMC CE, with the k error split
-# into data (bundle vs OpenMC-condensed 33G cross sections) and solver parts. Exit 3 = a Feat 1
-# gate failed; keep going so the results are still packed.
+# Continuous-energy accuracy pass (hom decks only): Trigonal-Z NEM vs OpenMC CE, with the k error
+# split into data (bundle vs OpenMC-condensed 33G cross sections) and solver parts. Exit 3 = an
+# accuracy gate failed; keep going so the results are still packed.
 ACC_RC=0
 if [[ "${ACCURACY_PASS}" -eq 1 && "${MODE}" == "hom" ]]; then
   echo "[m10-ce] accuracy pass (NEM ${NEM_TOL})..."

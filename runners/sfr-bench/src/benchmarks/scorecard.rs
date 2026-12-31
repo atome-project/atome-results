@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 7a OECD/NEA SFR burnup, Phénix EOL CRW (`IAEA-TECDOC-1742`), Superphénix NRI,
-//! reproducible M7a scorecard driver, and CLI subcommand dispatch.
+//! OECD/NEA SFR burnup, Phénix EOL CRW (`IAEA-TECDOC-1742`), Superphénix NRI,
+//! reproducible scorecard driver, and CLI subcommand dispatch.
 
 #[cfg(test)]
 use crate::spx_presets::SpxCorePreset;
@@ -45,12 +45,13 @@ use crate::demos::transient::{
     TransientXsProv, build_transient_bundle, calibrate_b10_for_dollars, jeff8_lambdas,
     rz_cell_to_th_map, solve_coupled_steady_with_backend,
 };
+use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 use crate::{
     demo_deplete_bundle, detect_host_hardware, pack_zone_macro_xs, uniform_edges,
 };
 
-// - structures section                                                               - //
+// - oecd context structures section                                                  - //
 
 /// Shared geometry, nuclear-data provider, solver config, and thermal power `[W]` for an
 /// `OECD/NEA` SFR burnup cycle.
@@ -70,7 +71,7 @@ struct OecdCtx<'a> {
     n_steps: usize,
 }
 
-// - functions section                                                                - //
+// - oecd step solver section                                                         - //
 
 /// Packs zone-averaged Bondarenko XS, solves the 2D `RZ` eigenvalue problem with optional warm
 /// start `last_eig`, and returns `(k_eff, zone_fluxes)`.
@@ -79,7 +80,7 @@ fn solve_oecd_step_state(
     dens: &[Vec<f64>],
     last_eig: &RefCell<Option<(FluxVec, f64)>>,
     backend: &mut ComputeBackend,
-) -> Result<(f64, Vec<Vec<f64>>), String> {
+) -> CliResult<(f64, Vec<Vec<f64>>)> {
     let xs = pack_zone_macro_xs(ctx.provider, ctx.mesh, ctx.chain, dens, ctx.temps)?;
     let op = MultiGroupOperator::assemble_with_pattern(
         ctx.neut.mode,
@@ -87,16 +88,14 @@ fn solve_oecd_step_state(
         &xs,
         ctx.neut.config.precond,
         ctx.pattern,
-    )
-    .map_err(|e| format!("oecd assemble: {e:?}"))?;
+    )?;
     let (keff, flux, _) = {
         let b = last_eig.borrow();
         let guess = b.as_ref().map(|(f, k)| (f, *k));
         backend.solve_eigen_rz(ctx.mesh, &xs, &op, ctx.neut, ctx.tol, guess)?
     };
-    *last_eig.borrow_mut() = Some((flux.clone(), keff));
-    let phi =
-        normalize_power(&op, &flux, ctx.p_th).map_err(|e| format!("oecd norm: {e:?}"))?;
+    let phi = normalize_power(&op, &flux, ctx.p_th)?;
+    *last_eig.borrow_mut() = Some((flux, keff));
     let mut zf = vec![vec![0.0_f64; 2]; 2];
     for (c, (&r, &v)) in ctx
         .mesh
@@ -119,10 +118,7 @@ fn solve_oecd_step_state(
 
 /// Builds a 2-zone (core / blanket) uniform `RZ` mesh (`100 × 100 cm`) and returns `(mesh,
 /// zone_volumes_cm3)`.
-fn build_oecd_mesh_with_dims(
-    n_r: usize,
-    n_z: usize,
-) -> Result<(RzMesh, [f64; 2]), String> {
+fn build_oecd_mesh_with_dims(n_r: usize, n_z: usize) -> CliResult<(RzMesh, [f64; 2])> {
     let n_r = n_r.max(10);
     let n_z = n_z.max(20);
     let r_edges = uniform_edges(100.0, n_r);
@@ -137,8 +133,7 @@ fn build_oecd_mesh_with_dims(
             ));
         }
     }
-    let mesh = RzMesh::new(r_edges, z_edges, regs, BoundaryCond::Vacuum)
-        .map_err(|e| format!("oecd RzMesh: {e:?}"))?;
+    let mesh = RzMesh::new(r_edges, z_edges, regs, BoundaryCond::Vacuum)?;
     let mut zone_vols = [0.0_f64; 2];
     for (&r, &v) in mesh.cell_regions().iter().zip(mesh.cell_volumes()) {
         zone_vols[r] += v;
@@ -148,12 +143,12 @@ fn build_oecd_mesh_with_dims(
 
 /// Builds the `fast` (`20 × 20`) or standard (`60 × 60`) `OECD` test `RZ` mesh and zone volumes.
 #[cfg(test)]
-fn build_oecd_mesh_and_vols(fast: bool) -> Result<(RzMesh, [f64; 2]), String> {
+fn build_oecd_mesh_and_vols(fast: bool) -> CliResult<(RzMesh, [f64; 2])> {
     let (n_r, n_z) = if fast { (20, 20) } else { (60, 60) };
     build_oecd_mesh_with_dims(n_r, n_z)
 }
 
-// - structures section                                                               - //
+// - oecd core spec section                                                           - //
 
 /// Initial nuclide number densities `[atom/(b·cm)]` and temperatures `[K]` for one `OECD/NEA`
 /// benchmark core variant.
@@ -177,7 +172,7 @@ struct OecdCoreSummary {
     k_pts: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - oecd core runner section                                                         - //
 
 /// Runs one 365-EFPD `OECD/NEA` SFR core depletion cycle and computes burnup and fissile `Pu`
 /// mass-balance metrics.
@@ -187,11 +182,13 @@ fn run_single_oecd_core(
     builder: &BundleBatemanBuilder<'_>,
     cfg: &BurnupConfig,
     backend: &mut ComputeBackend,
-) -> Result<OecdCoreSummary, String> {
+) -> CliResult<OecdCoreSummary> {
     let mut dens = spec.dens_init.to_vec();
     let pu_boc = dens[0][1] * ctx.zone_vols[0] + dens[1][1] * ctx.zone_vols[1];
-    let mut stepper = BurnupStepper::new(builder, ctx.zone_vols.to_vec(), *cfg)
-        .map_err(|e| format!("oecd stepper ({}): {e:?}", spec.label))?;
+    let mut stepper =
+        BurnupStepper::new(builder, ctx.zone_vols.to_vec(), *cfg).map_err(|e| {
+            CliError::Runtime(format!("oecd stepper ({}): {e:?}", spec.label))
+        })?;
     let (k_boc, k_eoc, br_boc, br_eoc, k_pts) =
         execute_oecd_cycle(ctx, &mut stepper, &mut dens, backend)?;
     let pu_eoc = dens[0][1] * ctx.zone_vols[0] + dens[1][1] * ctx.zone_vols[1];
@@ -199,12 +196,14 @@ fn run_single_oecd_core(
     let delta_rho_pcm = ((k_eoc - k_boc) / (k_eoc * k_boc)) * 1.0e5;
     let m_hm_kg =
         atome_depletion::heavy_metal_mass_kg(ctx.bundle, ctx.chain, ctx.zone_vols, &dens)
-            .map_err(|e| format!("oecd hm mass ({}): {e:?}", spec.label))?;
+            .map_err(|e| {
+                CliError::Runtime(format!("oecd hm mass ({}): {e:?}", spec.label))
+            })?;
     let bu_gwd_thm = atome_depletion::specific_burnup_gwd_per_thm(
         ctx.p_th * 365.0 * 86_400.0,
         m_hm_kg,
     )
-    .map_err(|e| format!("oecd bu ({}): {e:?}", spec.label))?;
+    .map_err(|e| CliError::Runtime(format!("oecd bu ({}): {e:?}", spec.label)))?;
     Ok(OecdCoreSummary {
         label: spec.label,
         bu_gwd_thm,
@@ -223,14 +222,12 @@ fn export_oecd_cores_summary_and_svg(
     out_dir: &Path,
     mesh_tag: &str,
     summaries: &[OecdCoreSummary],
-) -> Result<(), String> {
-    let mut f_cores = fs::File::create(out_dir.join("oecd_cores_summary.csv"))
-        .map_err(|e| format!("oecd_cores csv: {e}"))?;
+) -> CliResult<()> {
+    let mut f_cores = fs::File::create(out_dir.join("oecd_cores_summary.csv"))?;
     writeln!(
         f_cores,
         "core,mesh,burnup_gwd_thm,keff_boc,keff_eoc,delta_rho_pcm,br_boc,br_eoc,pu_change_pct"
-    )
-    .map_err(|e| format!("{e}"))?;
+    )?;
     for s in summaries {
         writeln!(
             f_cores,
@@ -243,8 +240,7 @@ fn export_oecd_cores_summary_and_svg(
             s.br_boc,
             s.br_eoc,
             s.fissile_pu_change_pct
-        )
-        .map_err(|e| format!("{e}"))?;
+        )?;
     }
     let series: [LineSeriesSpec<'_>; 3] = [
         LineSeriesSpec {
@@ -271,14 +267,14 @@ fn export_oecd_cores_summary_and_svg(
         &series,
         &[false, false, false],
     )
-    .map_err(|e| format!("oecd svg: {e}"))
+    .map_err(|e| CliError::Runtime(format!("oecd svg: {e}")))
 }
 
-/// Runs Milestone 7a **OECD/NEA SFR 3-Core Benchmark** with explicit [`SimPrecision`] and
+/// Runs the **OECD/NEA SFR 3-Core Benchmark** with explicit [`SimPrecision`] and
 /// [`ComputeBackend`].
 ///
 /// # Errors
-/// Returns `Err(String)` if burnup stepping or visualization writing fails.
+/// Returns [`CliError`] if burnup stepping or visualization writing fails.
 #[allow(
     clippy::too_many_lines,
     reason = "OECD SFR burnup benchmark driver slightly exceeds 120 lines after 80-col wrapping"
@@ -287,10 +283,10 @@ pub(crate) fn run_oecd_sfr_bench_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<OecdBurnupResult, String> {
+) -> CliResult<OecdBurnupResult> {
     let t0 = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir oecd out: {e}"))?;
+    fs::create_dir_all(out_dir)?;
     let bundle = demo_deplete_bundle()?;
     let chain = [922_380_u32, 942_390_u32, 942_400_u32];
     let (mesh, zone_vols) = build_oecd_mesh_with_dims(prec.oecd_nr, prec.oecd_nz)?;
@@ -303,7 +299,7 @@ pub(crate) fn run_oecd_sfr_bench_with_config(
         vec![0, 1],
         BatemanOptions::default(),
     )
-    .map_err(|e| format!("oecd BatemanBuilder: {e:?}"))?;
+    .map_err(|e| CliError::Runtime(format!("oecd BatemanBuilder: {e:?}")))?;
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let cfg = BurnupConfig {
         cram: CramConfig {
@@ -327,8 +323,7 @@ pub(crate) fn run_oecd_sfr_bench_with_config(
         },
     );
     let tol = prec.eigen_tol;
-    let pattern =
-        MeshSparsityPattern::build(&mesh).map_err(|e| format!("oecd pattern: {e:?}"))?;
+    let pattern = MeshSparsityPattern::build(&mesh)?;
     let n_steps = prec.oecd_steps.max(4);
     let p_th = 1.2e9_f64;
 
@@ -401,16 +396,13 @@ pub(crate) fn run_oecd_sfr_bench_with_config(
     })
 }
 
-/// Runs Milestone 7a **OECD/NEA SFR 3-Core Benchmark** (`Oxide (MOX)`, `Carbide (MC)`, and
+/// Runs the **OECD/NEA SFR 3-Core Benchmark** (`Oxide (MOX)`, `Carbide (MC)`, and
 /// `Metallic (U-Pu-Zr)` across `365 EFPD` via `CRAM-16 (IPF)` + `CE/LI`) and exports CSVs +
 /// multi-curve `oecd_keff_burnup.svg` + `run_meta.csv`.
 ///
 /// # Errors
-/// Returns `Err(String)` if burnup stepping or visualization writing fails.
-pub fn run_oecd_sfr_bench(
-    out_dir: &Path,
-    fast: bool,
-) -> Result<OecdBurnupResult, String> {
+/// Returns [`CliError`] if burnup stepping or visualization writing fails.
+pub fn run_oecd_sfr_bench(out_dir: &Path, fast: bool) -> CliResult<OecdBurnupResult> {
     let prec = if fast {
         SimPrecision::fast()
     } else {
@@ -424,7 +416,7 @@ pub fn run_oecd_sfr_bench(
 /// Tuple `(k_boc, k_eoc, br_boc, br_eoc, k_vs_efpd_points)` returned by [`execute_oecd_cycle`].
 type OecdCycleResult = (f64, f64, f64, f64, Vec<(f64, f64)>);
 
-// - functions section                                                                - //
+// - oecd cycle driver section                                                        - //
 
 /// Steps a 365-EFPD predictor-corrector depletion cycle across `n_steps` intervals, optionally
 /// writing `oecd_burnup.csv` and `oecd_actinides.csv`.
@@ -433,23 +425,20 @@ fn execute_oecd_cycle(
     stepper: &mut BurnupStepper<'_>,
     dens: &mut [Vec<f64>],
     backend: &mut ComputeBackend,
-) -> Result<OecdCycleResult, String> {
+) -> CliResult<OecdCycleResult> {
     let n_steps = ctx.n_steps;
     let dt_s = (365.0 / usize_to_f64(n_steps)) * 86_400.0;
     let last_eig: RefCell<Option<(FluxVec, f64)>> = RefCell::new(None);
     let mut f_bu = if ctx.write_cycle_csvs {
-        let mut f = fs::File::create(ctx.out_dir.join("oecd_burnup.csv"))
-            .map_err(|e| format!("oecd_burnup.csv: {e}"))?;
-        writeln!(f, "t_days,k_eff,br,ibg,ebg").map_err(|e| format!("{e}"))?;
+        let mut f = fs::File::create(ctx.out_dir.join("oecd_burnup.csv"))?;
+        writeln!(f, "t_days,k_eff,br,ibg,ebg")?;
         Some(f)
     } else {
         None
     };
     let mut f_act = if ctx.write_cycle_csvs {
-        let mut f = fs::File::create(ctx.out_dir.join("oecd_actinides.csv"))
-            .map_err(|e| format!("oecd_actinides.csv: {e}"))?;
-        writeln!(f, "t_days,core_u238,core_pu239,core_pu240,blk_pu239")
-            .map_err(|e| format!("{e}"))?;
+        let mut f = fs::File::create(ctx.out_dir.join("oecd_actinides.csv"))?;
+        writeln!(f, "t_days,core_u238,core_pu239,core_pu240,blk_pu239")?;
         Some(f)
     } else {
         None
@@ -459,26 +448,20 @@ fn execute_oecd_cycle(
     let mut k_pts = Vec::with_capacity(n_steps + 1);
     for step in 0..=n_steps {
         let (keff, zf) = solve_oecd_step_state(ctx, dens, &last_eig, backend)?;
-        let m0 = ctx
-            .provider
-            .evaluate_cell_shielded_micro_xs(
-                0,
-                ctx.chain,
-                &dens[0],
-                &[ctx.temps[0]; 3],
-                None,
-            )
-            .map_err(|e| format!("oecd m0: {e:?}"))?;
-        let m1 = ctx
-            .provider
-            .evaluate_cell_shielded_micro_xs(
-                1,
-                ctx.chain,
-                &dens[1],
-                &[ctx.temps[1]; 3],
-                None,
-            )
-            .map_err(|e| format!("oecd m1: {e:?}"))?;
+        let m0 = ctx.provider.evaluate_cell_shielded_micro_xs(
+            0,
+            ctx.chain,
+            &dens[0],
+            &[ctx.temps[0]; 3],
+            None,
+        )?;
+        let m1 = ctx.provider.evaluate_cell_shielded_micro_xs(
+            1,
+            ctx.chain,
+            &dens[1],
+            &[ctx.temps[1]; 3],
+            None,
+        )?;
         let bm = compute_breeding_metrics(
             ctx.bundle,
             ctx.chain,
@@ -489,7 +472,7 @@ fn execute_oecd_cycle(
             &zf,
             &BreedingWeights::default(),
         )
-        .map_err(|e| format!("oecd br: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("oecd br: {e:?}")))?;
         let t_days = usize_to_f64(step) * (365.0 / usize_to_f64(n_steps));
         if step == 0 {
             k_boc = keff;
@@ -503,16 +486,14 @@ fn execute_oecd_cycle(
                 f,
                 "{t_days:.4},{keff:.8},{:.6},{:.6},{:.6}",
                 bm.br, bm.ibg, bm.ebg
-            )
-            .map_err(|e| format!("{e}"))?;
+            )?;
         }
         if let Some(f) = f_act.as_mut() {
             writeln!(
                 f,
                 "{t_days:.4},{:.6e},{:.6e},{:.6e},{:.6e}",
                 dens[0][0], dens[0][1], dens[0][2], dens[1][1]
-            )
-            .map_err(|e| format!("{e}"))?;
+            )?;
         }
 
         if step < n_steps {
@@ -531,17 +512,21 @@ fn execute_oecd_cycle(
                     poison_worth_pcm: None,
                     power_w: Some(ctx.p_th),
                 }),
-                Err(msg) => Err(atome_depletion::DepletionError::InvalidInput(msg)),
+                Err(err) => Err(atome_depletion::DepletionError::InvalidInput(
+                    err.to_string(),
+                )),
             };
             let _stats = stepper
                 .step_with_boc_eval(ctx.temps, dens, dt_s, Some(boc_eval), &mut cb)
-                .map_err(|e| format!("oecd burnup step {step}: {e:?}"))?;
+                .map_err(|e| {
+                    CliError::Runtime(format!("oecd burnup step {step}: {e:?}"))
+                })?;
         }
     }
     Ok((k_boc, k_eoc, br_boc, br_eoc, k_pts))
 }
 
-/// Returns the [`ThModelConfig`] for `M7a`/`M8c` transient suites (production defaults in `fast`
+/// Returns the [`ThModelConfig`] for transient benchmark suites (production defaults in `fast`
 /// mode; tightened verification tolerances otherwise).
 pub(crate) fn transient_suite_th_cfg(fast: bool, th_tol: f64) -> ThModelConfig {
     if fast {
@@ -559,7 +544,7 @@ pub(crate) fn transient_suite_th_cfg(fast: bool, th_tol: f64) -> ThModelConfig {
     }
 }
 
-// - structures section                                                               - //
+// - phenix precision structures section                                              - //
 
 /// Mesh resolution, pin-shell counts, and solver tolerances shared by Phénix and `NRI` transient
 /// legs.
@@ -572,7 +557,7 @@ pub(crate) struct PhenixLegPrec<'a> {
     pub(crate) fast: bool,
 }
 
-// - functions section                                                                - //
+// - spx nri leg section                                                              - //
 
 /// Runs the Superphénix Part II `-25 pcm` negative-reactivity-insertion (`NRI`) adaptive `PCQM`
 /// leg, writing `spx_nri_timeseries.csv` and `spx_nri_step_relaxation.svg`. Returns
@@ -583,7 +568,7 @@ fn run_spx_nri_leg(
     zais: &[u32],
     prec: &PhenixLegPrec<'_>,
     backend: &mut ComputeBackend,
-) -> Result<(f64, f64), String> {
+) -> CliResult<(f64, f64)> {
     let p_th_w = 1.0e8_f64;
     let (n_r, n_z) = (prec.n_r.max(4), prec.n_z.max(6));
     let pin_shells = (prec.pin_shells.0.max(4), prec.pin_shells.1.max(2));
@@ -596,7 +581,7 @@ fn run_spx_nri_leg(
     let p_ref = crate::demos::transient::volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
     let th_ref = th_model
         .solve_steady(&p_ref, &bc)
-        .map_err(|e| format!("nri th_ref: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("nri th_ref: {e:?}")))?;
     let (b10_d, _) = calibrate_b10_for_dollars(
         &mesh, &mapper, &cold_dens, &th_ref, bundle, zais, 0.068,
     )?;
@@ -631,8 +616,7 @@ fn run_spx_nri_leg(
         th0,
         cold_dens,
         true,
-    )
-    .map_err(|e| format!("nri state: {e:?}"))?;
+    )?;
 
     let mut cfg = TransientConfig::production();
     cfg.dt_min_s = 1.0e-5;
@@ -652,15 +636,13 @@ fn run_spx_nri_leg(
     let t_end = if prec.fast { 10.0_f64 } else { 20.0_f64 };
     let mut dt_next = 1.0e-3_f64;
     let mut max_dt_s = 0.0_f64;
-    let mut dt_pts = Vec::new();
-    let mut f = fs::File::create(out_dir.join("spx_nri_timeseries.csv"))
-        .map_err(|e| format!("spx_nri csv: {e}"))?;
-    writeln!(f, "t_s,power_rel,rho_pcm,dt_used_ms").map_err(|e| format!("{e}"))?;
+    let mut dt_pts = Vec::with_capacity(256);
+    let mut f = fs::File::create(out_dir.join("spx_nri_timeseries.csv"))?;
+    writeln!(f, "t_s,power_rel,rho_pcm,dt_used_ms")?;
     while st.t_s < t_end - 1.0e-12 {
         let dt = dt_next.min(t_end - st.t_s);
-        let stats = solver
-            .step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut st, dt)
-            .map_err(|e| format!("nri step_pcqm: {e:?}"))?;
+        let stats =
+            solver.step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut st, dt)?;
         max_dt_s = max_dt_s.max(stats.dt_used);
         dt_next = stats.dt_next;
         dt_pts.push((st.t_s, stats.dt_used * 1.0e3));
@@ -671,8 +653,7 @@ fn run_spx_nri_leg(
             st.p_amp,
             st.prk_prev.rho * 1.0e5,
             stats.dt_used * 1.0e3
-        )
-        .map_err(|e| format!("{e}"))?;
+        )?;
     }
     write_line_chart_svg(
         &out_dir.join("spx_nri_step_relaxation.svg"),
@@ -681,11 +662,11 @@ fn run_spx_nri_leg(
         "Macro Step Δt_{shape} [ms]",
         &dt_pts,
     )
-    .map_err(|e| format!("nri svg: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("nri svg: {e}")))?;
     Ok((max_dt_s * 1.0e3, st.p_amp))
 }
 
-// - structures section                                                               - //
+// - phenix aclp structures section                                                   - //
 
 /// Peak power, fuel/clad temperatures `[K]`, max outlet `dT` `[K]`, and relative power curve for
 /// one Phénix `ACLP` control-rod-withdrawal leg.
@@ -697,7 +678,7 @@ struct PhenixAclpLegOut {
     pts: Vec<(f64, f64)>,
 }
 
-// - functions section                                                                - //
+// - phenix crw and scorecard driver section                                          - //
 
 /// Constructs a [`TransientConfig`] populated with Phénix `ACLP` thermal-expansion parameters
 /// (`w_pad`, reference temperatures `[K]`, driveline/vessel lags) and precision-tier tolerances.
@@ -746,7 +727,7 @@ fn run_phenix_aclp_leg(
     t_end: f64,
     prec: &PhenixLegPrec<'_>,
     backend: &mut ComputeBackend,
-) -> Result<PhenixAclpLegOut, String> {
+) -> CliResult<PhenixAclpLegOut> {
     let p_th_w = 1.6e8_f64;
     let (n_r, n_z) = (prec.n_r.max(4), prec.n_z.max(6));
     let pin_shells = (prec.pin_shells.0.max(4), prec.pin_shells.1.max(2));
@@ -761,7 +742,7 @@ fn run_phenix_aclp_leg(
     let p_ref = crate::demos::transient::volume_uniform_th_power(&mesh, &mapper, p_th_w)?;
     let th_ref = th_model
         .solve_steady(&p_ref, &bc)
-        .map_err(|e| format!("phenix th_ref: {e:?}"))?;
+        .map_err(|e| CliError::Runtime(format!("phenix th_ref: {e:?}")))?;
     let (b10_d, _) = calibrate_b10_for_dollars(
         &mesh, &mapper, &cold_dens, &th_ref, bundle, zais, 0.50,
     )?;
@@ -810,8 +791,7 @@ fn run_phenix_aclp_leg(
         th0,
         cold_dens,
         true,
-    )
-    .map_err(|e| format!("phenix state: {e:?}"))?;
+    )?;
 
     let solver = FvmTransientSolver::new(build_phenix_transient_cfg(
         w_pad, t_fuel_0, t_in_0, t_out_0, prec,
@@ -821,16 +801,16 @@ fn run_phenix_aclp_leg(
 
     let (mut p_pk, mut tf_pk, mut tci_pk, mut dt_out_pk) =
         (1.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
-    let mut p_pts = vec![(0.0, 1.0)];
+    let mut p_pts = Vec::with_capacity(128);
+    p_pts.push((0.0, 1.0));
     let dt_step_cap = if prec.fast { 0.20 } else { 0.10 };
     let mut dt_next = 0.05_f64;
     while st.t_s < t_end - 1.0e-12 {
         let dt = dt_next.min(t_end - st.t_s).min(dt_step_cap);
         bc.z_cr[0] =
             (100.0 * (1.0 - f64::midpoint(st.t_s, st.t_s + dt) / 2.0)).clamp(0.0, 100.0);
-        let stats = solver
-            .step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut st, dt)
-            .map_err(|e| format!("phenix step_pcqm: {e:?}"))?;
+        let stats =
+            solver.step_pcqm(&neut, &mut mesh, &xp, &th_model, &bc, &mut st, dt)?;
         dt_next = stats.dt_next;
         p_pk = p_pk.max(st.p_amp);
         dt_out_pk = dt_out_pk.max(flow_plenum(&st.th_field, n_z - 1) - t_out_0);
@@ -859,19 +839,19 @@ fn run_phenix_aclp_leg(
     })
 }
 
-/// Runs Milestone 7a **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
+/// Runs **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
 /// with explicit [`SimPrecision`] and [`ComputeBackend`].
 ///
 /// # Errors
-/// Returns `Err(String)` if coupled transient integration or file output fails.
+/// Returns [`CliError`] if coupled transient integration or file output fails.
 pub(crate) fn run_phenix_crw_bench_with_config(
     out_dir: &Path,
     prec: &SimPrecision,
     backend: &mut ComputeBackend,
-) -> Result<CrwTransientResult, String> {
+) -> CliResult<CrwTransientResult> {
     let t0 = Instant::now();
     backend.begin_stage();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir phenix out: {e}"))?;
+    fs::create_dir_all(out_dir)?;
     let (bundle, zais) = build_transient_bundle("SPX-PHENIX-M7A")?;
     let fast = matches!(prec.tier, PrecisionTier::Fast);
     let leg_prec = PhenixLegPrec {
@@ -889,32 +869,27 @@ pub(crate) fn run_phenix_crw_bench_with_config(
     let aclp = run_phenix_aclp_leg(&bundle, &zais, 0.5, t_end, &leg_prec, backend)?;
     let no_aclp = run_phenix_aclp_leg(&bundle, &zais, 0.0, t_end, &leg_prec, backend)?;
 
-    let mut f = fs::File::create(out_dir.join("phenix_crw_timeseries.csv"))
-        .map_err(|e| format!("phenix_crw csv: {e}"))?;
-    writeln!(f, "t_s,power_rel_wpad05").map_err(|e| format!("{e}"))?;
+    let mut f = fs::File::create(out_dir.join("phenix_crw_timeseries.csv"))?;
+    writeln!(f, "t_s,power_rel_wpad05")?;
     for &(ts, pr) in &aclp.pts {
-        writeln!(f, "{ts:.6},{pr:.8}").map_err(|e| format!("{e}"))?;
+        writeln!(f, "{ts:.6},{pr:.8}")?;
     }
 
-    let mut f_sum = fs::File::create(out_dir.join("phenix_crw_summary.csv"))
-        .map_err(|e| format!("phenix_crw summary csv: {e}"))?;
+    let mut f_sum = fs::File::create(out_dir.join("phenix_crw_summary.csv"))?;
     writeln!(
         f_sum,
         "spx_nri_max_dt_ms,spx_nri_final_rel_power,aclp_peak_rel_power,no_aclp_peak_rel_power,aclp_dt_out_k,no_aclp_dt_out_k,peak_fuel_k,peak_clad_inner_k"
-    )
-    .and_then(|()| {
-        writeln!(
-            f_sum,
-            "{spx_nri_max_macro_dt_ms:.4},{spx_nri_final_rel_power:.8},{:.8},{:.8},{:.4},{:.4},{:.3},{:.3}",
-            aclp.peak_rel_power,
-            no_aclp.peak_rel_power,
-            aclp.dt_out_max_k,
-            no_aclp.dt_out_max_k,
-            aclp.peak_fuel_k,
-            aclp.peak_clad_inner_k,
-        )
-    })
-    .map_err(|e| format!("{e}"))?;
+    )?;
+    writeln!(
+        f_sum,
+        "{spx_nri_max_macro_dt_ms:.4},{spx_nri_final_rel_power:.8},{:.8},{:.8},{:.4},{:.4},{:.3},{:.3}",
+        aclp.peak_rel_power,
+        no_aclp.peak_rel_power,
+        aclp.dt_out_max_k,
+        no_aclp.dt_out_max_k,
+        aclp.peak_fuel_k,
+        aclp.peak_clad_inner_k,
+    )?;
 
     write_multi_line_chart_styled_svg(
         &out_dir.join("phenix_crw_power_temp.svg"),
@@ -935,7 +910,7 @@ pub(crate) fn run_phenix_crw_bench_with_config(
         ],
         &[false, true],
     )
-    .map_err(|e| format!("phenix svg: {e}"))?;
+    .map_err(|e| CliError::Runtime(format!("phenix svg: {e}")))?;
 
     let wall = t0.elapsed();
     backend.write_stage_run_meta(
@@ -959,15 +934,12 @@ pub(crate) fn run_phenix_crw_bench_with_config(
     })
 }
 
-/// Runs Milestone 7a **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
+/// Runs **Superphénix Part II (-25 pcm NRI)** and **Phénix EOL CRW (`TECDOC-1742`)**
 /// with configurable `w_pad > 0` ACLP flowering vs `w_pad = 0.0`, exporting CSVs and SVGs.
 ///
 /// # Errors
-/// Returns `Err(String)` if coupled transient integration or file output fails.
-pub fn run_phenix_crw_bench(
-    out_dir: &Path,
-    fast: bool,
-) -> Result<CrwTransientResult, String> {
+/// Returns [`CliError`] if coupled transient integration or file output fails.
+pub fn run_phenix_crw_bench(out_dir: &Path, fast: bool) -> CliResult<CrwTransientResult> {
     let prec = if fast {
         SimPrecision::fast()
     } else {
@@ -998,18 +970,18 @@ fn git_head_sha() -> String {
     if dirty { format!("{sha}-dirty") } else { sha }
 }
 
-/// Runs all three M7a international SFR benchmarks with explicit [`SpxBenchOpts`] and
+/// Runs all three international SFR benchmarks with explicit [`SpxBenchOpts`] and
 /// [`ComputeBackend`], writing SHA-256-locked `scorecard.json` + `scorecard.csv`.
 ///
 /// # Errors
-/// Returns `Err(String)` if any benchmark or artifact serialization fails.
+/// Returns [`CliError`] if any benchmark or artifact serialization fails.
 pub(crate) fn run_spx_scorecard_with_backend(
     out_dir: &Path,
     opts: &SpxBenchOpts,
     backend: &mut ComputeBackend,
-) -> Result<BenchmarkScorecard, String> {
+) -> CliResult<BenchmarkScorecard> {
     let t0 = Instant::now();
-    fs::create_dir_all(out_dir).map_err(|e| format!("mkdir scorecard: {e}"))?;
+    fs::create_dir_all(out_dir)?;
     let prec = opts.precision.clone().unwrap_or_else(|| {
         if opts.fast {
             SimPrecision::fast()
@@ -1053,52 +1025,47 @@ pub(crate) fn run_spx_scorecard_with_backend(
     Ok(card)
 }
 
-/// Writes `scorecard.json`, `scorecard.csv`, and `run_meta.csv` for the `M7a` benchmark suite.
+/// Writes `scorecard.json`, `scorecard.csv`, and `run_meta.csv` for the benchmark scorecard suite.
 fn write_scorecard_files(
     out_dir: &Path,
     card: &BenchmarkScorecard,
     backend: &mut ComputeBackend,
-) -> Result<(), String> {
-    crate::spx_presets::write_scorecard_json(&out_dir.join("scorecard.json"), card)
-        .map_err(|e| format!("scorecard.json: {e:?}"))?;
+) -> CliResult<()> {
+    crate::spx_presets::write_scorecard_json(&out_dir.join("scorecard.json"), card)?;
 
-    let mut f = fs::File::create(out_dir.join("scorecard.csv"))
-        .map_err(|e| format!("scorecard.csv: {e}"))?;
+    let mut f = fs::File::create(out_dir.join("scorecard.csv"))?;
     writeln!(
         f,
         "schema,bundle_sha256,spx_n_sa,spx_pins_recon,spx_tdma_pins,spx_k_conf1,spx_k_conf2,spx_adj_pcm,spx_sector120_pcm,spx_doppler_kd_pcm,spx_na_void_ic_pcm,spx_csd_worth_pcm,spx_rb_flow_pct,oecd_bu_gwd_thm,oecd_br_boc,oecd_delta_rho_pcm,spx_nri_max_dt_ms,phenix_aclp_peak_rel,total_wall_s,spx_mesh,spx_n_cells,spx_n_axial,spx_n_groups,core_map_sha256"
-    )
-    .and_then(|()| {
-        writeln!(
-            f,
-            "{},{},{},{},{},{:.8},{:.8},{:.3e},{:.3e},{:.2},{:.2},{:.2},{:.2},{:.3},{:.5},{:.2},{:.2},{:.5},{:.3},{},{},{},{},{}",
-            card.provenance.schema_version,
-            card.provenance.bundle_sha256,
-            card.spx_startup.n_assemblies,
-            card.spx_startup.n_reconstructed_pins,
-            card.spx_startup.n_explicit_tdma_pins,
-            card.spx_startup.keff_conf1,
-            card.spx_startup.keff_conf2,
-            card.spx_startup.adjoint_mismatch_pcm,
-            card.spx_startup.sector120_mismatch_pcm,
-            card.spx_startup.doppler_kd_pcm,
-            card.spx_startup.na_void_ic_pcm,
-            card.spx_startup.csd_total_worth_pcm,
-            card.spx_startup.rb_flow_frac_pct,
-            card.oecd_burnup.final_burnup_gwd_thm,
-            card.oecd_burnup.br_boc,
-            card.oecd_burnup.delta_rho_pcm,
-            card.crw_transient.spx_nri_max_macro_dt_ms,
-            card.crw_transient.phenix_crw_aclp_peak_rel_power,
-            card.total_wall_time_s,
-            card.spx_startup.mesh_subdivision,
-            card.spx_startup.n_cells_3d,
-            card.spx_startup.n_axial,
-            card.spx_startup.n_groups,
-            card.provenance.core_map_sha256,
-        )
-    })
-    .map_err(|e| format!("scorecard row: {e}"))?;
+    )?;
+    writeln!(
+        f,
+        "{},{},{},{},{},{:.8},{:.8},{:.3e},{:.3e},{:.2},{:.2},{:.2},{:.2},{:.3},{:.5},{:.2},{:.2},{:.5},{:.3},{},{},{},{},{}",
+        card.provenance.schema_version,
+        card.provenance.bundle_sha256,
+        card.spx_startup.n_assemblies,
+        card.spx_startup.n_reconstructed_pins,
+        card.spx_startup.n_explicit_tdma_pins,
+        card.spx_startup.keff_conf1,
+        card.spx_startup.keff_conf2,
+        card.spx_startup.adjoint_mismatch_pcm,
+        card.spx_startup.sector120_mismatch_pcm,
+        card.spx_startup.doppler_kd_pcm,
+        card.spx_startup.na_void_ic_pcm,
+        card.spx_startup.csd_total_worth_pcm,
+        card.spx_startup.rb_flow_frac_pct,
+        card.oecd_burnup.final_burnup_gwd_thm,
+        card.oecd_burnup.br_boc,
+        card.oecd_burnup.delta_rho_pcm,
+        card.crw_transient.spx_nri_max_macro_dt_ms,
+        card.crw_transient.phenix_crw_aclp_peak_rel_power,
+        card.total_wall_time_s,
+        card.spx_startup.mesh_subdivision,
+        card.spx_startup.n_cells_3d,
+        card.spx_startup.n_axial,
+        card.spx_startup.n_groups,
+        card.provenance.core_map_sha256,
+    )?;
 
     backend.write_stage_run_meta(
         &out_dir.join("run_meta.csv"),
@@ -1109,20 +1076,20 @@ fn write_scorecard_files(
     )
 }
 
-/// Runs all three M7a international SFR benchmarks (`spx-bench`, `oecd-sfr-bench`,
+/// Runs all three international SFR benchmarks (`spx-bench`, `oecd-sfr-bench`,
 /// `phenix-crw-bench`) and writes SHA-256-locked `scorecard.json` + `scorecard.csv`.
 ///
 /// # Errors
-/// Returns `Err(String)` if any benchmark or artifact serialization fails.
+/// Returns [`CliError`] if any benchmark or artifact serialization fails.
 pub fn run_spx_scorecard(
     out_dir: &Path,
     opts: &SpxBenchOpts,
-) -> Result<BenchmarkScorecard, String> {
+) -> CliResult<BenchmarkScorecard> {
     run_spx_scorecard_with_backend(out_dir, opts, &mut ComputeBackend::Cpu)
 }
 
-/// Parses shared `M7a` CLI flags (`--bundle`, `--preset`, `--sector120`, and precision flags).
-fn parse_spx_opts(args: &[String]) -> Result<(SpxBenchOpts, SimPrecision), String> {
+/// Parses shared SFR benchmark CLI flags (`--bundle`, `--preset`, `--sector120`, and precision flags).
+fn parse_spx_opts(args: &[String]) -> CliResult<(SpxBenchOpts, SimPrecision)> {
     let mut prec = SimPrecision::standard();
     let mut bundle_dir: Option<PathBuf> = None;
     let mut preset: Option<crate::spx_presets::SpxCorePreset> = None;
@@ -1134,27 +1101,29 @@ fn parse_spx_opts(args: &[String]) -> Result<(SpxBenchOpts, SimPrecision), Strin
         }
         match args[i].as_str() {
             "--bundle" => {
-                let p = args
-                    .get(i + 1)
-                    .ok_or_else(|| "missing path after --bundle".to_string())?;
+                let p = args.get(i + 1).ok_or_else(|| {
+                    CliError::Usage("missing path after --bundle".to_owned())
+                })?;
                 bundle_dir = Some(PathBuf::from(p));
                 i += 2;
             }
             "--preset" => {
                 let p = args.get(i + 1).ok_or_else(|| {
-                    "missing preset after --preset (cmp|nominal|c1d)".to_string()
+                    CliError::Usage(
+                        "missing preset after --preset (cmp|nominal|c1d)".to_owned(),
+                    )
                 })?;
-                preset = Some(
-                    crate::spx_presets::SpxCorePreset::parse(p)
-                        .map_err(|e| format!("invalid --preset '{p}': {e:?}"))?,
-                );
+                preset =
+                    Some(crate::spx_presets::SpxCorePreset::parse(p).map_err(|e| {
+                        CliError::Usage(format!("invalid --preset '{p}': {e:?}"))
+                    })?);
                 i += 2;
             }
             "--sector120" => {
                 sector_120 = true;
                 i += 1;
             }
-            other => return Err(format!("unknown flag '{other}'")),
+            other => return Err(CliError::Usage(format!("unknown flag '{other}'"))),
         }
     }
     let mut opts = SpxBenchOpts::from_precision(prec.clone());
@@ -1172,81 +1141,68 @@ fn parse_spx_opts(args: &[String]) -> Result<(SpxBenchOpts, SimPrecision), Strin
     reason = "CLI helper prints status and usage for emit-core-map"
 )]
 fn dispatch_emit_core_map(args: &[String]) -> ExitCode {
-    let Some(out_json) = args.get(2) else {
-        eprintln!("usage: atome-cli emit-core-map <out.json> [--preset cmp|nominal|c1d]");
-        return ExitCode::from(2);
-    };
-    let mut preset = crate::spx_presets::SpxCorePreset::Cmp;
-    let mut idx = 3_usize;
-    while idx < args.len() {
-        if args[idx] == "--preset" {
-            let Some(val) = args.get(idx + 1) else {
-                eprintln!("emit-core-map: --preset requires cmp | nominal | c1d");
-                return ExitCode::from(2);
-            };
-            match crate::spx_presets::SpxCorePreset::parse(val) {
-                Ok(p) => preset = p,
-                Err(e) => {
-                    eprintln!("emit-core-map error: {e:?}");
-                    return ExitCode::from(2);
-                }
+    let res = (|| -> CliResult<()> {
+        let Some(out_json) = args.get(2) else {
+            return Err(CliError::Usage(
+                "usage: atome-cli emit-core-map <out.json> [--preset cmp|nominal|c1d]"
+                    .to_owned(),
+            ));
+        };
+        let mut preset = crate::spx_presets::SpxCorePreset::Cmp;
+        let mut idx = 3_usize;
+        while idx < args.len() {
+            if args[idx] == "--preset" {
+                let Some(val) = args.get(idx + 1) else {
+                    return Err(CliError::Usage(
+                        "emit-core-map: --preset requires cmp | nominal | c1d".to_owned(),
+                    ));
+                };
+                preset = crate::spx_presets::SpxCorePreset::parse(val).map_err(|e| {
+                    CliError::Usage(format!("emit-core-map error: {e:?}"))
+                })?;
+                idx += 2;
+            } else {
+                return Err(CliError::Usage(format!(
+                    "emit-core-map: unknown flag '{}'",
+                    args[idx]
+                )));
             }
-            idx += 2;
-        } else {
-            eprintln!("emit-core-map: unknown flag '{}'", args[idx]);
-            return ExitCode::from(2);
         }
-    }
-    match crate::spx_presets::superphenix_919_preset(preset)
-        .map_err(crate::CliError::from)
-        .and_then(|m| {
-            atome_io::write_core_map_json(Path::new(out_json), &m)
-                .map_err(crate::CliError::from)
-        }) {
-        Ok(()) => {
-            println!(
-                "wrote Superphenix-919 ({}) core map to {out_json}",
-                preset.as_str()
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("emit-core-map error: {e:?}");
-            ExitCode::from(1)
-        }
-    }
+        let m = crate::spx_presets::superphenix_919_preset(preset)?;
+        atome_io::write_core_map_json(Path::new(out_json), &m)?;
+        println!(
+            "wrote Superphenix-919 ({}) core map to {out_json}",
+            preset.as_str()
+        );
+        Ok(())
+    })();
+    crate::finish_cli_result("emit-core-map", res)
 }
 
-/// Dispatches `M7a` CLI subcommands (`emit-core-map`, `spx-bench`, `oecd-sfr-bench`,
+/// Dispatches scorecard CLI subcommands (`emit-core-map`, `spx-bench`, `oecd-sfr-bench`,
 /// `phenix-crw-bench`, `spx-scorecard`).
 #[allow(
     clippy::print_stdout,
     clippy::print_stderr,
-    reason = "CLI dispatch subcommand prints structured M7a results and usage"
+    reason = "CLI dispatch subcommand prints structured scorecard results and usage"
 )]
 pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode {
     if cmd == "emit-core-map" {
         return dispatch_emit_core_map(args);
     }
 
-    let Some(dir) = args.get(2) else {
-        eprintln!(
-            "usage: atome-cli {cmd} <out_dir> [--bundle <dir>] [--preset cmp|nominal|c1d] [--sector120] [--precision fast|standard|fine|ultra|extreme] [--subdivision hex1|tri1|tri2] [--nz <N>] [--fast]"
-        );
-        return ExitCode::from(2);
-    };
-    let (opts, prec) = match parse_spx_opts(args) {
-        Ok(o) => o,
-        Err(msg) => {
-            eprintln!("{cmd} option error: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let out_dir = Path::new(dir);
+    let res = (|| -> CliResult<()> {
+        let Some(dir) = args.get(2) else {
+            return Err(CliError::Usage(format!(
+                "usage: atome-cli {cmd} <out_dir> [--bundle <dir>] [--preset cmp|nominal|c1d] [--sector120] [--precision fast|standard|fine|ultra|extreme] [--subdivision hex1|tri1|tri2] [--nz <N>] [--fast]"
+            )));
+        };
+        let (opts, prec) = parse_spx_opts(args)?;
+        let out_dir = Path::new(dir);
 
-    match cmd {
-        "spx-bench" => match run_spx_bench(out_dir, &opts) {
-            Ok((r, _)) => {
+        match cmd {
+            "spx-bench" => {
+                let (r, _) = run_spx_bench(out_dir, &opts)?;
                 println!(
                     "spx-bench ok: SAs={} cells={} pins_recon={} tdma_pins={} k1={:.6} k2={:.6} adj_pcm={:.2e} Kd={:.2} csd={:.1}pcm bal={:.2e} ({:.2}s)",
                     r.n_assemblies,
@@ -1261,58 +1217,39 @@ pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode
                     r.th_energy_bal_rel_err,
                     r.wall_time_s
                 );
-                ExitCode::SUCCESS
             }
-            Err(e) => {
-                eprintln!("spx-bench error: {e}");
-                ExitCode::from(1)
+            "oecd-sfr-bench" => {
+                let r = run_oecd_sfr_bench_with_config(
+                    out_dir,
+                    &prec,
+                    &mut ComputeBackend::Cpu,
+                )?;
+                println!(
+                    "oecd-sfr-bench ok: steps={} bu={:.2} GWd/tHM k_boc={:.6} k_eoc={:.6} br_boc={:.4} ({:.2}s)",
+                    r.n_steps,
+                    r.final_burnup_gwd_thm,
+                    r.keff_boc,
+                    r.keff_eoc,
+                    r.br_boc,
+                    r.wall_time_s
+                );
             }
-        },
-        "oecd-sfr-bench" => {
-            match run_oecd_sfr_bench_with_config(out_dir, &prec, &mut ComputeBackend::Cpu)
-            {
-                Ok(r) => {
-                    println!(
-                        "oecd-sfr-bench ok: steps={} bu={:.2} GWd/tHM k_boc={:.6} k_eoc={:.6} br_boc={:.4} ({:.2}s)",
-                        r.n_steps,
-                        r.final_burnup_gwd_thm,
-                        r.keff_boc,
-                        r.keff_eoc,
-                        r.br_boc,
-                        r.wall_time_s
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("oecd-sfr-bench error: {e}");
-                    ExitCode::from(1)
-                }
+            "phenix-crw-bench" => {
+                let r = run_phenix_crw_bench_with_config(
+                    out_dir,
+                    &prec,
+                    &mut ComputeBackend::Cpu,
+                )?;
+                println!(
+                    "phenix-crw-bench ok: nri_max_dt={:.1}ms aclp_peak={:.5} no_aclp_peak={:.5} ({:.2}s)",
+                    r.spx_nri_max_macro_dt_ms,
+                    r.phenix_crw_aclp_peak_rel_power,
+                    r.phenix_crw_no_aclp_peak_rel_power,
+                    r.wall_time_s
+                );
             }
-        }
-        "phenix-crw-bench" => {
-            match run_phenix_crw_bench_with_config(
-                out_dir,
-                &prec,
-                &mut ComputeBackend::Cpu,
-            ) {
-                Ok(r) => {
-                    println!(
-                        "phenix-crw-bench ok: nri_max_dt={:.1}ms aclp_peak={:.5} no_aclp_peak={:.5} ({:.2}s)",
-                        r.spx_nri_max_macro_dt_ms,
-                        r.phenix_crw_aclp_peak_rel_power,
-                        r.phenix_crw_no_aclp_peak_rel_power,
-                        r.wall_time_s
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("phenix-crw-bench error: {e}");
-                    ExitCode::from(1)
-                }
-            }
-        }
-        _ => match run_spx_scorecard(out_dir, &opts) {
-            Ok(c) => {
+            _ => {
+                let c = run_spx_scorecard(out_dir, &opts)?;
                 println!(
                     "spx-scorecard ok: SAs={} pins={} tdma={} total_wall={:.2}s -> {dir}/scorecard.json",
                     c.spx_startup.n_assemblies,
@@ -1320,14 +1257,11 @@ pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode
                     c.spx_startup.n_explicit_tdma_pins,
                     c.total_wall_time_s
                 );
-                ExitCode::SUCCESS
             }
-            Err(e) => {
-                eprintln!("spx-scorecard error: {e}");
-                ExitCode::from(1)
-            }
-        },
-    }
+        }
+        Ok(())
+    })();
+    crate::finish_cli_result(cmd, res)
 }
 
 // ------------------------------------------------------------------------------------ //
@@ -1337,7 +1271,7 @@ pub(crate) fn dispatch_scorecard_command(cmd: &str, args: &[String]) -> ExitCode
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
-    reason = "integration tests unwrap validated temporary M7a paths"
+    reason = "integration tests unwrap validated temporary scorecard paths"
 )]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1410,19 +1344,7 @@ mod tests {
 
         // Build full 919-hex Tri(1) x 40 axial layers = 220,560 3D prism cells
         let map = crate::spx_presets::superphenix_919().unwrap();
-        let lut = atome_data::SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = crate::benchmarks::spx_core::SPX_REGION_LUT;
         let (mesh_40, _, _) = build_spx_hex_z_mesh(
             &map,
             HexSubdivision::Tri(1),
@@ -1438,7 +1360,7 @@ mod tests {
     #[test]
     fn canonical_superphenix_919_json_loads_cleanly() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../studies/sfr/superphenix/core_map");
+            .join("../../studies/nuclear/sfr/superphenix/core_map");
         for (fname, expected) in [
             (
                 "superphenix_919.json",
@@ -1499,7 +1421,7 @@ mod tests {
         }))
         .err()
         .unwrap();
-        assert!(err.contains("--sector120 requires"), "{err}");
+        assert!(err.to_string().contains("--sector120 requires"), "{err}");
         let setup = load(&spx_opts(|_| ())).unwrap();
         assert_eq!(setup.core_map_sha256.len(), 64);
         assert!(
@@ -1573,6 +1495,9 @@ mod tests {
         }
     }
 
+    /// Verifies exact `C3` `120°` sector-vs-full-core eigenvalue parity (`< 1e-3 pcm`) on both
+    /// `Tri(1)` and `Tri(2)` subdivisions (sequentially scoped in `eval_spx_sector120_parity_pcm`
+    /// to avoid overlapping full-core and sector allocations in peak RSS).
     #[test]
     fn spx_tri1_and_tri2_sector120_parity_under_1e3_pcm() {
         for sub in [HexSubdivision::Tri(1), HexSubdivision::Tri(2)] {

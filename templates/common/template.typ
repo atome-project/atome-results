@@ -255,7 +255,7 @@
     rule
     v(1fr)
     // docs/assets/logo_atome.svg: its square canvas leaves an empty band under the
-    // "Nuclear Simulation" line; the box trims only that band.
+    // "Computational Physics" line; the box trims only that band.
     let logo-w = 15cm
     align(center, box(width: logo-w, height: 0.93 * logo-w, clip: true, image(
       "../assets/logo_atome.svg",
@@ -273,7 +273,7 @@
     *#doc-id (#version)* --- #short-title \
     Copyright © #copyright-year #authors.join(", ").
 
-    This document is part of the *Atome* project and is available freely at #link("https://github.com/BuzzYbis/atome") under the *CC-BY-4.0 license* (documentation and non-code components), while project source code is licensed under the *MIT license*. \
+    This document is part of the *Atome* project and is available freely at #link("https://github.com/atome-project") under the *CC-BY-4.0 license* (documentation and non-code components), while project source code is licensed under the *MIT license*. \
     It is updated regularly with new information, corrections, and improvements; to find the latest version, please check the repository releases.
 
     If you have a comment, an observation, or find an error, please reach out via the project GitHub or send a mail to \[contact at buzzybis.com\]. \
