@@ -10,7 +10,6 @@
 #![forbid(unsafe_code)]
 
 use std::f64::consts::FRAC_PI_2;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use atome_astro::kerr::{
@@ -128,10 +127,7 @@ pub fn default_config_path() -> PathBuf {
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
 pub fn load_config(path: &Path) -> StudyResult<KerrStudyConfig> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
-    serde_json::from_str(&raw)
-        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
+    atome_study_cli::load_json_config(path)
 }
 
 /// Evaluates equatorial Bardeen shadow edges and invariant drift for `(mass, spin)`.

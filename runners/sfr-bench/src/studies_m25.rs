@@ -572,36 +572,26 @@ pub(crate) fn dispatch_lattice_burnup_study(args: &[String]) -> ExitCode {
         }
     }
 
-    match run_lattice_burnup_study(Path::new(dir), n_cycles) {
-        Ok(s) => {
-            println!(
-                "lattice-burnup-study ok: k_refl={:.6} k_per={:.6} dk_pcm={:.3} k_2d1d={:.6} bal={:.2e} pin_err={:.3}% nucs={} cycles={} mb_err={:.2e} burnup_s={:.3} gates=[k:{},pin:{},t:{},mb:{}] -> {dir}",
-                s.lattice_keff_refl,
-                s.lattice_keff_per,
-                s.lattice_refl_per_delta_pcm,
-                s.axial_2d1d_keff,
-                s.axial_2d1d_balance_residual,
-                s.max_pin_power_err_pct,
-                s.n_nuclides,
-                s.n_cycles,
-                s.max_mass_balance_err,
-                s.burnup_elapsed_s,
-                s.gate_keff_le_25pcm,
-                s.gate_pin_le_05pct,
-                s.gate_burnup_le_120s,
-                s.gate_mass_balance_le_1e10,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err @ CliError::Usage(_)) => {
-            eprintln!("{err}");
-            err.exit_code()
-        }
-        Err(err) => {
-            tracing::error!(cmd = "lattice-burnup-study", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = run_lattice_burnup_study(Path::new(dir), n_cycles).map(|s| {
+        println!(
+            "lattice-burnup-study ok: k_refl={:.6} k_per={:.6} dk_pcm={:.3} k_2d1d={:.6} bal={:.2e} pin_err={:.3}% nucs={} cycles={} mb_err={:.2e} burnup_s={:.3} gates=[k:{},pin:{},t:{},mb:{}] -> {dir}",
+            s.lattice_keff_refl,
+            s.lattice_keff_per,
+            s.lattice_refl_per_delta_pcm,
+            s.axial_2d1d_keff,
+            s.axial_2d1d_balance_residual,
+            s.max_pin_power_err_pct,
+            s.n_nuclides,
+            s.n_cycles,
+            s.max_mass_balance_err,
+            s.burnup_elapsed_s,
+            s.gate_keff_le_25pcm,
+            s.gate_pin_le_05pct,
+            s.gate_burnup_le_120s,
+            s.gate_mass_balance_le_1e10,
+        );
+    });
+    crate::finish_cli_result("lattice-burnup-study", res)
 }
 
 // ------------------------------------------------------------------------------------ //

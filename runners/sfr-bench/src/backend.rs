@@ -313,13 +313,11 @@ fn record_gpu_eigen(
 /// Reports NEM accelerator cycles whose device 1G eigensolve broke down (each fell back to the
 /// CPU `ILU(0)` solve of that cycle).
 #[cfg(feature = "cuda")]
-#[allow(
-    clippy::print_stderr,
-    reason = "a silent CPU fallback would hide a slower path in GPU benchmark logs"
-)]
 fn warn_nem_coarse_fallbacks(failed: usize, solves: usize) {
-    eprintln!(
-        "atome-cuda: {failed}/{solves} NEM 1G CMFD device eigensolves broke down; those cycles used the CPU solve"
+    tracing::warn!(
+        failed,
+        solves,
+        "atome-cuda: NEM 1G CMFD device eigensolves broke down; using CPU fallback"
     );
 }
 

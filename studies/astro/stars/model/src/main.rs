@@ -8,22 +8,15 @@
     reason = "CLI model binary reports Track E oracle summary"
 )]
 
-use std::env;
 use std::path::Path;
 use std::process::ExitCode;
 
-use atome_study_cli::{
-    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
-};
+use atome_study_cli::{StudyError, StudyResult, run_study_cli};
 
 // - main section                                                                     - //
 
-fn print_help() {
-    println!(
-        "Usage: stars-model [--emit-oracles <dir>] [--log-level <lvl>] \
-         [--log-format text|json] [--quiet|-q] [--log-no-time]"
-    );
-}
+const USAGE: &str = "Usage: stars-model [--emit-oracles <dir>] [--log-level <lvl>] \
+[--log-format text|json] [--quiet|-q] [--log-no-time]";
 
 fn run(args: &[String]) -> StudyResult<()> {
     let emit_dir = match args {
@@ -61,15 +54,5 @@ fn run(args: &[String]) -> StudyResult<()> {
 }
 
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = env::args().skip(1).collect();
-    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
-        Ok(parsed) => parsed,
-        Err(err) => return finish_study_result("stars-model", Err(err)),
-    };
-    init_logging(&log_cfg);
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        print_help();
-        return ExitCode::SUCCESS;
-    }
-    finish_study_result("stars-model", run(&args))
+    run_study_cli("stars-model", USAGE, run)
 }

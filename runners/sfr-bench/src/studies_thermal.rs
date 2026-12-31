@@ -645,26 +645,20 @@ pub(crate) fn dispatch_thermal_depletion(args: &[String]) -> ExitCode {
         eprintln!("usage: atome-cli thermal-depletion-study <out_dir>");
         return ExitCode::from(2);
     };
-    match run_thermal_depletion_study(Path::new(dir)) {
-        Ok(s) => {
-            println!(
-                "thermal-depletion-study ok: gd155_c={:.4} gd155_r={:.4} \
-                 atom_err={:.2e} se={:.4}/cm interp_err={:.3}pcm gate={} ({:.3}s)",
-                s.gd155_center_frac,
-                s.gd155_rim_frac,
-                s.gd_atom_balance_err,
-                s.carlvik_sigma_e_cm_inv,
-                s.max_branch_interp_err_pcm,
-                s.gate_interp_pass,
-                s.wall_time_s,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            tracing::error!(cmd = "thermal-depletion-study", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = run_thermal_depletion_study(Path::new(dir)).map(|s| {
+        println!(
+            "thermal-depletion-study ok: gd155_c={:.4} gd155_r={:.4} \
+             atom_err={:.2e} se={:.4}/cm interp_err={:.3}pcm gate={} ({:.3}s)",
+            s.gd155_center_frac,
+            s.gd155_rim_frac,
+            s.gd_atom_balance_err,
+            s.carlvik_sigma_e_cm_inv,
+            s.max_branch_interp_err_pcm,
+            s.gate_interp_pass,
+            s.wall_time_s,
+        );
+    });
+    crate::finish_cli_result("thermal-depletion-study", res)
 }
 
 /// Dispatches `atome-cli emit-openmc-pwr <out_dir>`.
@@ -673,16 +667,10 @@ pub(crate) fn dispatch_emit_openmc_pwr(args: &[String]) -> ExitCode {
         eprintln!("usage: atome-cli emit-openmc-pwr <out_dir>");
         return ExitCode::from(2);
     };
-    match run_emit_openmc_pwr(Path::new(dir)) {
-        Ok(()) => {
-            println!("emit-openmc-pwr ok -> {dir}");
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            tracing::error!(cmd = "emit-openmc-pwr", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = run_emit_openmc_pwr(Path::new(dir)).map(|()| {
+        println!("emit-openmc-pwr ok -> {dir}");
+    });
+    crate::finish_cli_result("emit-openmc-pwr", res)
 }
 
 /// Dispatches `atome-cli spx-het-sph <out_dir> [--openmc-dir <dir>]`.
@@ -713,23 +701,17 @@ pub(crate) fn dispatch_spx_het_sph(args: &[String]) -> ExitCode {
         Some(omc) => run_spx_het_sph_from_openmc(Path::new(dir), omc),
         None => run_spx_het_sph(Path::new(dir)),
     };
-    match res {
-        Ok(s) => {
-            println!(
-                "spx-het-sph ok: worth_ref={:.2}pcm worth_hom={:.2}pcm \
-                 err={:+.4}pcm rate_err={:.2e} iters={} ({:.3}s)",
-                s.worth_ref_pcm,
-                s.worth_hom_pcm,
-                s.worth_err_pcm,
-                s.max_rel_rate_err,
-                s.iterations,
-                s.wall_time_s,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            tracing::error!(cmd = "spx-het-sph", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = res.map(|s| {
+        println!(
+            "spx-het-sph ok: worth_ref={:.2}pcm worth_hom={:.2}pcm \
+             err={:+.4}pcm rate_err={:.2e} iters={} ({:.3}s)",
+            s.worth_ref_pcm,
+            s.worth_hom_pcm,
+            s.worth_err_pcm,
+            s.max_rel_rate_err,
+            s.iterations,
+            s.wall_time_s,
+        );
+    });
+    crate::finish_cli_result("spx-het-sph", res)
 }

@@ -1,12 +1,12 @@
 Atome GPU Performance Profiler (Dev/Tuning — export/gpu_bench only)
 Device: NVIDIA L4 (sm_89) | Peak BW: 300.0 GB/s (known_table) | Gates: 33G <= 1.00s, VRAM <= 6144 MiB, BW >= 65% peak
 Kernel             Scale                 B   Min(ms)   Med(ms)   p95(ms) BW(GB/s)   %Peak     VRAM  Gate           Stat
-pcg_1g             220560cells_g0        1     5.183     6.087     6.552   589.27 196.42%   1412.0  >=50% peak     INFO
-spx33g_f32         220560x33G            1  2749.149  2749.149  2749.149   106.51  35.50%   2244.0  <= 1.00s       FAIL
-pcg_1g_f64         220560cells_g0        1     9.811    10.117    10.301   371.61 123.87%   1508.0  >=50% peak     INFO
-spx33g_f64         220560x33G            1  2928.667  2928.667  2928.667   103.80  34.60%   2340.0  <= 1.00s       FAIL
+pcg_1g             220560cells_g0        1     6.278     6.969     7.280   514.67 171.56%   1414.0  >=50% peak     INFO
+spx33g_f32         220560x33G            1  2673.596  2673.596  2673.596   109.52  36.51%   2310.0  <= 1.00s       FAIL
+pcg_1g_f64         220560cells_g0        1    10.432    10.617    10.682   354.10 118.03%   1510.0  >=50% peak     INFO
+spx33g_f64         220560x33G            1  2863.146  2863.146  2863.146   106.18  35.39%   2406.0  <= 1.00s       FAIL
 
 Preconditioner Ablation (f32 vs. f64 block-Jacobi):
 Precond    1G_It 1G_Med(ms)      1G_BW  Cycles    33G_It 33G_Tot(s)    33G_BW  VRAM(MiB)        keff    dk(pcm)
-f32        49.00      6.087      589.3      31      3170    2.7491     288.2     2244.0   0.9751505    +0.0000
-f64        49.00     10.117      371.6      31      3170    2.9287     246.2     2340.0   0.9751505    +0.0000
+f32        49.00      6.969      514.7      31      3170    2.6736     291.2     2310.0   0.9751505    +0.0000
+f64        49.00     10.617      354.1      31      3170    2.8631     246.6     2406.0   0.9751505    +0.0000

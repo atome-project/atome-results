@@ -8,7 +8,6 @@
     reason = "CLI study model prints verification summary"
 )]
 
-use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -40,9 +39,7 @@ use atome_continuous_mc::transport::tally::{EstimatorKind, TallyRequest};
 use atome_continuous_mc::transport::woodcock::{MultiRegionTotalXs, RegionMap};
 use atome_mc_kernel::estimator::TallyId;
 use atome_mc_kernel::geometry::{Direction, Geometry, Point};
-use atome_study_cli::{
-    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
-};
+use atome_study_cli::{StudyError, StudyResult, run_study_cli};
 use sha2::{Digest as _, Sha256};
 
 // - structures section                                                               - //
@@ -528,12 +525,8 @@ fn emit_all(
 
 // - main section                                                                     - //
 
-fn print_help() {
-    println!(
-        "Usage: mc-model [--emit-oracles <dir>] [--log-level <lvl>] \
-         [--log-format text|json] [--quiet|-q] [--log-no-time]"
-    );
-}
+const USAGE: &str = "Usage: mc-model [--emit-oracles <dir>] [--log-level <lvl>] \
+[--log-format text|json] [--quiet|-q] [--log-no-time]";
 
 fn run(args: &[String]) -> StudyResult<()> {
     let emit_dir = match args {
@@ -580,15 +573,5 @@ fn run(args: &[String]) -> StudyResult<()> {
 }
 
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = env::args().skip(1).collect();
-    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
-        Ok(parsed) => parsed,
-        Err(err) => return finish_study_result("mc-model", Err(err)),
-    };
-    init_logging(&log_cfg);
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        print_help();
-        return ExitCode::SUCCESS;
-    }
-    finish_study_result("mc-model", run(&args))
+    run_study_cli("mc-model", USAGE, run)
 }

@@ -50,12 +50,6 @@ const RIDGE_LAMBDAS: [f64; 7] = [1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0, 100.
 pub(crate) struct DualRidgeFit {
     /// Predictions for every replica `0..n_total`.
     pub(crate) preds: Vec<f64>,
-    /// Selected ridge penalty `lambda`.
-    #[allow(
-        dead_code,
-        reason = "retained for diagnostic inspection of ridge selection"
-    )]
-    pub(crate) best_lambda: f64,
     /// Analytic Leave-One-Out RMS error across the pilot set.
     pub(crate) loo_rms: f64,
 }
@@ -89,12 +83,6 @@ struct AtgScreenSummary {
     exact_t_f95_upper_k: Option<f64>,
     /// `true` iff the reported Wilks upper bound came from an exact full-rank solve.
     wilks_bound_exact: bool,
-    /// Exact zero-surrogate two-sided 95/95 `T_fuel,peak` `[K]`.
-    #[allow(
-        dead_code,
-        reason = "retained in summary struct matching G4HeroRegimeSummary"
-    )]
-    exact_t_f95_two_sided_k: Option<(f64, f64)>,
     /// Exact standard deviation of `k_hot` across the unbiased SRS pilot `[pcm]`.
     pilot_k_std_pcm: f64,
     /// Standard deviation of `k_hot` across the full merged `N_total` vector `[pcm]`.
@@ -125,7 +113,6 @@ fn fit_dual_ridge_loo(
     if n_p == 0 || y_pilot.is_empty() {
         return DualRidgeFit {
             preds: vec![0.0; n_tot],
-            best_lambda: 1.0,
             loo_rms: 0.0,
         };
     }
@@ -134,7 +121,6 @@ fn fit_dual_ridge_loo(
     if p_dim == 0 || n_p == 1 {
         return DualRidgeFit {
             preds: vec![y_mean; n_tot],
-            best_lambda: 1.0,
             loo_rms: 0.0,
         };
     }
@@ -188,7 +174,6 @@ fn fit_dual_ridge_loo(
         *slot = s;
     }
 
-    let mut best_lambda = RIDGE_LAMBDAS[2];
     let mut best_loo = f64::INFINITY;
     let mut best_alpha = vec![0.0_f64; n_p];
     let mut alpha = vec![0.0_f64; n_p];
@@ -217,7 +202,6 @@ fn fit_dual_ridge_loo(
         let loo_rms = (loo_sq / usize_to_f64(n_p)).sqrt();
         if loo_rms < best_loo {
             best_loo = loo_rms;
-            best_lambda = lam;
             std::mem::swap(&mut best_alpha, &mut alpha);
         }
     }
@@ -241,7 +225,6 @@ fn fit_dual_ridge_loo(
 
     DualRidgeFit {
         preds,
-        best_lambda,
         loo_rms: best_loo,
     }
 }
@@ -487,7 +470,6 @@ pub(crate) fn fit_screened_ridge_honest_loo(
             fit_predict_screened_subset(&x_pilot, y_pilot, &x_all, k_feat, quad, lam);
         DualRidgeFit {
             preds,
-            best_lambda: lam,
             loo_rms: best_loo,
         }
     } else {
@@ -910,7 +892,6 @@ pub(super) fn run_single_regime_atg_screened(
         loo_rms_tfuel_k: fit_t.loo_rms,
         exact_t_f95_upper_k: t_upper,
         wilks_bound_exact,
-        exact_t_f95_two_sided_k: t_two,
         pilot_k_std_pcm,
         exact_k_std_pcm: k_std_pcm,
         pilot_wall_s,

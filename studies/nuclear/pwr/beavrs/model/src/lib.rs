@@ -98,12 +98,32 @@ pub struct BeavrsStudySummary {
 // - functions section                                                                - //
 
 /// Default path to `beavrs_cycle1.json`.
+///
+/// # Examples
+///
+/// ```
+/// use beavrs_model::default_config_path;
+///
+/// let path = default_config_path();
+/// assert!(path.ends_with("core_map/beavrs_cycle1.json"));
+/// ```
 #[must_use]
 pub fn default_config_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_CONFIG_REL)
 }
 
 /// Loads `beavrs_cycle1.json` from `cfg_path`.
+///
+/// # Examples
+///
+/// ```
+/// use beavrs_model::{default_config_path, load_beavrs_config};
+///
+/// let cfg = load_beavrs_config(&default_config_path())?;
+/// assert_eq!(cfg.n_assemblies_full, 193);
+/// assert_eq!(cfg.enrichment_counts.iter().sum::<usize>(), 193);
+/// # Ok::<(), atome_sdk::pwr::prelude::PwrError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`PwrError::InvalidSpec`] on IO or JSON parse failure.
@@ -153,6 +173,17 @@ fn zone_xs(enr_idx: usize) -> MacroXsState {
 }
 
 /// Runs the MIT `BEAVRS` HZP Cycle 1 quarter-core benchmark model.
+///
+/// # Examples
+///
+/// ```
+/// use beavrs_model::{default_config_path, run_beavrs_study};
+///
+/// let summary = run_beavrs_study(&default_config_path())?;
+/// assert_eq!(summary.n_assemblies_full, 193);
+/// assert!(summary.keff_aro_0ppm.is_finite() && summary.radial_peaking >= 1.0);
+/// # Ok::<(), atome_sdk::pwr::prelude::PwrError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`PwrError`] if config validation, `WaterEos`, or neutronics solve fails.

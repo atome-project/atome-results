@@ -1,63 +1,66 @@
 layer,suite,kernel,scale,median_ms,throughput,unit,detail
-nuclear,gpu_micro,spmv_bsr,220560cells,0.050128,749.0377,GB/s,eff=249.68% gate=INFO
-nuclear,gpu_micro,spmv_dot,220560cells,0.057344,716.3212,GB/s,eff=238.77% gate=INFO
-nuclear,gpu_micro,pcg_1g,220560cells_g0,6.282224,570.9245,GB/s,eff=190.31% gate=INFO
-nuclear,gpu_micro,scatter_33g,220560x33G,0.776192,300.0693,GB/s,eff=100.02% gate=INFO
-nuclear,gpu_micro,spx33g_sp3,220560x33G,2721.023338,0.4281,GB/s,eff=0.14% gate=FAIL
+nuclear,gpu_micro,spmv_bsr,220560cells,0.043008,873.0414,GB/s,eff=291.01% gate=INFO
+nuclear,gpu_micro,spmv_dot,220560cells,0.058368,703.7542,GB/s,eff=234.58% gate=INFO
+nuclear,gpu_micro,pcg_1g,220560cells_g0,6.698496,535.4449,GB/s,eff=178.48% gate=INFO
+nuclear,gpu_micro,scatter_33g,220560x33G,0.774144,300.8631,GB/s,eff=100.29% gate=INFO
+nuclear,gpu_micro,spx33g_sp3,220560x33G,2673.847606,0.4356,GB/s,eff=0.15% gate=FAIL
 nuclear,gpu_micro,pin_recon,117493pins,0.012288,153.8835,GB/s,eff=51.29% gate=INFO
-nuclear,gpu_micro,cram16,2048z_16n,2.569216,3.7752,GB/s,eff=1.26% gate=INFO
-nuclear,gpu_micro,pcie_h2d,111.1MiB,25.098495,4.6399,GB/s,eff=1.55% gate=INFO
-nuclear,gpu_micro,pcie_d2h,111.1MiB,25.095664,4.6405,GB/s,eff=1.55% gate=INFO
-nuclear,gpu_micro,th_mox_fluid,358SAx40L,343.979523,0.4543,GB/s,eff=0.15% gate=INFO
-nuclear,gpu_micro,th_mox_tdma,97018pins,501.627396,0.4344,GB/s,eff=0.14% gate=INFO
-nuclear,gpu_micro,th_rb_fluid,225SAx40L,42.149952,0.7926,GB/s,eff=0.26% gate=INFO
-nuclear,gpu_micro,th_rb_tdma,20475pins,76.923393,0.6009,GB/s,eff=0.20% gate=INFO
-mc,continuous_mc_gpu,spx-cmp-het_stable,n=10000,435.02,137923.7,p/s,active=60000 vs_cpu=0.07x
-mc,continuous_mc_gpu,spx-cmp-het_energy,n=10000,670.09,89540.1,p/s,active=60000 vs_cpu=0.04x
-mc,continuous_mc_gpu,spx-cmp-het_stable,n=100000,603.24,994635.1,p/s,active=600000 vs_cpu=0.48x
-mc,continuous_mc_gpu,spx-cmp-het_energy,n=100000,1136.71,527840.5,p/s,active=600000 vs_cpu=0.25x
-mc,continuous_mc_gpu,spx-cmp-het_stable,n=1000000,2585.89,2320279.4,p/s,active=6000000 vs_cpu=1.13x
-mc,continuous_mc_gpu,spx-cmp-het_energy,n=1000000,5324.24,1126921.3,p/s,active=6000000 vs_cpu=0.54x
-astro,stars_gpu,tde_stream,1920x1080,17696.060,0.1172,mrays/s,d2h=18.816ms est18k=1933.66s
-astro,stars_gpu,pulsar_sly4,1920x1080,506.679,4.0925,mrays/s,d2h=17.419ms est18k=55.37s
-astro,stars_gpu,star_solar,1920x1080,136.157,15.2295,mrays/s,d2h=10.375ms est18k=14.88s
-astro,stars_gpu,star_wolf_rayet,1920x1080,790.005,2.6248,mrays/s,d2h=10.397ms est18k=86.32s
-astro,stars_gpu,type_ii_supernova,1920x1080,742.898,2.7912,mrays/s,d2h=10.603ms est18k=81.18s
-astro,stars_gpu,snia_w7,1920x1080,1113.045,1.8630,mrays/s,d2h=10.972ms est18k=121.62s
-astro,stars_gpu,kilonova_gw170817,1920x1080,687.036,3.0182,mrays/s,d2h=10.192ms est18k=75.07s
-astro,bh_gpu,schwarzschild_grrt,256x144,243.950,0.6045,mrays/s,vs_cpu=0.8x
-astro,bh_gpu,kerr_grrt,256x144,826.897,0.1783,mrays/s,vs_cpu=0.9x
-astro,bh_gpu,kerr_slowlight_flare,256x144,1057.534,0.1394,mrays/s,vs_cpu=0.8x
-astro,bh_gpu,kerr_grmhd_mad,256x144,814.366,0.0905,mrays/s,vs_cpu=0.6x
-astro,bh_gpu,kerr_pol_230ghz,128x128,309.672,0.0529,mrays/s,vs_cpu=0.7x
-astro,bh_gpu,postproc_bloom_ppm,1280x720,88.918,10.3646,mpx/s,vs_cpu=0.9x
-astro,bh_gpu,schwarzschild_grrt,256x144,55.150,2.6737,mrays/s,vs_cpu=3.6x
-astro,bh_gpu,schwarzschild_grrt_1080p,1920x1080,6371.795,5.2069,mrays/s,vs_cpu=—
-astro,bh_gpu,kerr_grrt,256x144,180.850,0.8153,mrays/s,vs_cpu=3.9x
-astro,bh_gpu,kerr_grrt_1080p,1920x1080,30947.965,1.0720,mrays/s,vs_cpu=—
-astro,bh_gpu,kerr_pol_step_kernel,256x256,6.196,676.9474,msteps/s,vs_cpu=—
-astro,bh_gpu,kerr_slowlight_flare,256x144,198.816,0.7417,mrays/s,vs_cpu=4.2x
-astro,bh_gpu,kerr_grmhd_mad,256x144,130.261,0.5660,mrays/s,vs_cpu=3.9x
-astro,bh_gpu,kerr_pol_230ghz,128x128,55.976,0.2927,mrays/s,vs_cpu=3.6x
-astro,bh_gpu,postproc_bloom_ppm,1280x720,12.811,71.9372,mpx/s,vs_cpu=6.2x
-astro,galaxy_gpu,direct_nbody,n=2048,43.197,23.1499,steps/s,vs_cpu=0.4x
-astro,galaxy_gpu,lbvh_gravity,n=4096,11.824,84.5739,steps/s,vs_cpu=0.6x
-astro,galaxy_gpu,lbvh_quad_f32_gravity,n=4096,9.115,109.7136,steps/s,vs_cpu=0.7x
-astro,galaxy_gpu,sph_coupled,n=2048,7.288,137.2176,steps/s,vs_cpu=0.6x
-astro,galaxy_gpu,karras_build,n=4096,2.664,1537.2525,kpart/s,vs_cpu=0.6x
-astro,galaxy_gpu,volrt_tiny_320x180,n=2048,436.455,0.1320,mrays/s,vs_cpu=0.4x
-astro,galaxy_gpu,hubble_splat_720p,n=4096,816.232,1.1291,mpx/s,vs_cpu=0.6x
-astro,galaxy_gpu,direct_nbody,n=2048,6.080,164.4831,steps/s,vs_cpu=2.7x
-astro,galaxy_gpu,direct_nbody,n=16384,97.121,10.2964,steps/s,vs_cpu=—
-astro,galaxy_gpu,lbvh_gravity,n=4096,5.654,176.8572,steps/s,vs_cpu=1.2x
-astro,galaxy_gpu,lbvh_gravity,n=16384,13.586,73.6070,steps/s,vs_cpu=—
-astro,galaxy_gpu,lbvh_gravity,n=65536,45.973,21.7519,steps/s,vs_cpu=—
-astro,galaxy_gpu,lbvh_quad_f32_gravity,n=4096,7.705,129.7793,steps/s,vs_cpu=0.8x
-astro,galaxy_gpu,lbvh_quad_f32_gravity,n=16384,18.185,54.9910,steps/s,vs_cpu=—
-astro,galaxy_gpu,lbvh_quad_f32_gravity,n=65536,56.874,17.5828,steps/s,vs_cpu=—
-astro,galaxy_gpu,sph_coupled,n=4096,30.404,32.8903,steps/s,vs_cpu=—
-astro,galaxy_gpu,sph_coupled,n=16384,62.360,16.0358,steps/s,vs_cpu=—
-astro,galaxy_gpu,sph_coupled,n=65536,144.908,6.9009,steps/s,vs_cpu=—
-astro,galaxy_gpu,volrt_standard_raw_1080p,n=16384,1367.154,1.5167,mrays/s,vs_cpu=—
-astro,galaxy_gpu,volrt_standard_1080p,n=16384,1518.746,1.3653,mrays/s,vs_cpu=—
-astro,galaxy_gpu,volrt_high_1080p,n=16384,1797.243,1.1538,mrays/s,vs_cpu=—
+nuclear,gpu_micro,cram16,2048z_16n,2.132480,4.5484,GB/s,eff=1.52% gate=INFO
+nuclear,gpu_micro,pcie_h2d,111.1MiB,24.270513,4.7982,GB/s,eff=1.60% gate=INFO
+nuclear,gpu_micro,pcie_d2h,111.1MiB,24.894896,4.6779,GB/s,eff=1.56% gate=INFO
+nuclear,gpu_micro,th_mox_fluid,358SAx40L,340.721146,0.4586,GB/s,eff=0.15% gate=INFO
+nuclear,gpu_micro,th_mox_tdma,97018pins,491.304947,0.4435,GB/s,eff=0.15% gate=INFO
+nuclear,gpu_micro,th_rb_fluid,225SAx40L,42.866688,0.7793,GB/s,eff=0.26% gate=INFO
+nuclear,gpu_micro,th_rb_tdma,20475pins,75.265022,0.6141,GB/s,eff=0.20% gate=INFO
+mc,continuous_mc_gpu,spx-cmp-het_stable,n=10000,419.63,142984.2,p/s,active=60000 vs_cpu=0.09x
+mc,continuous_mc_gpu,spx-cmp-het_energy,n=10000,676.28,88720.7,p/s,active=60000 vs_cpu=0.05x
+mc,continuous_mc_gpu,spx-cmp-het_auto,n=10000,421.11,142481.0,p/s,active=60000 vs_cpu=—
+mc,continuous_mc_gpu,spx-cmp-het_stable,n=100000,592.26,1013063.4,p/s,active=600000 vs_cpu=0.38x
+mc,continuous_mc_gpu,spx-cmp-het_energy,n=100000,1141.86,525457.4,p/s,active=600000 vs_cpu=0.19x
+mc,continuous_mc_gpu,spx-cmp-het_auto,n=100000,600.02,999959.5,p/s,active=600000 vs_cpu=—
+mc,continuous_mc_gpu,spx-cmp-het_stable,n=1000000,2386.01,2514656.8,p/s,active=6000000 vs_cpu=0.94x
+mc,continuous_mc_gpu,spx-cmp-het_energy,n=1000000,4886.03,1227989.7,p/s,active=6000000 vs_cpu=0.45x
+mc,continuous_mc_gpu,spx-cmp-het_auto,n=1000000,2387.83,2512740.9,p/s,active=6000000 vs_cpu=—
+astro,stars_gpu,tde_stream,1920x1080,386.942,5.3589,mrays/s,d2h=36.005ms est18k=42.28s
+astro,stars_gpu,pulsar_sly4,1920x1080,506.649,4.0928,mrays/s,d2h=35.911ms est18k=55.36s
+astro,stars_gpu,star_solar,1920x1080,115.412,17.9669,mrays/s,d2h=26.988ms est18k=12.61s
+astro,stars_gpu,star_wolf_rayet,1920x1080,603.001,3.4388,mrays/s,d2h=26.762ms est18k=65.89s
+astro,stars_gpu,type_ii_supernova,1920x1080,597.646,3.4696,mrays/s,d2h=26.794ms est18k=65.31s
+astro,stars_gpu,snia_w7,1920x1080,862.768,2.4034,mrays/s,d2h=26.630ms est18k=94.28s
+astro,stars_gpu,kilonova_gw170817,1920x1080,544.384,3.8091,mrays/s,d2h=27.402ms est18k=59.49s
+astro,bh_gpu,schwarzschild_grrt,256x144,241.012,0.6118,mrays/s,vs_cpu=0.8x
+astro,bh_gpu,kerr_grrt,256x144,520.281,0.2834,mrays/s,vs_cpu=0.7x
+astro,bh_gpu,kerr_slowlight_flare,256x144,1045.614,0.1410,mrays/s,vs_cpu=0.8x
+astro,bh_gpu,kerr_grmhd_mad,256x144,790.062,0.0933,mrays/s,vs_cpu=0.8x
+astro,bh_gpu,kerr_pol_230ghz,128x128,285.093,0.0575,mrays/s,vs_cpu=0.7x
+astro,bh_gpu,postproc_bloom_ppm,1280x720,68.403,13.4731,mpx/s,vs_cpu=0.6x
+astro,bh_gpu,schwarzschild_grrt,256x144,54.573,2.7020,mrays/s,vs_cpu=3.7x
+astro,bh_gpu,schwarzschild_grrt_1080p,1920x1080,6372.025,5.2068,mrays/s,vs_cpu=—
+astro,bh_gpu,kerr_grrt,256x144,180.796,0.8156,mrays/s,vs_cpu=1.9x
+astro,bh_gpu,kerr_grrt_1080p,1920x1080,29661.789,1.1185,mrays/s,vs_cpu=—
+astro,bh_gpu,kerr_pol_step_kernel,256x256,6.134,683.7906,msteps/s,vs_cpu=—
+astro,bh_gpu,kerr_slowlight_flare,256x144,198.848,0.7416,mrays/s,vs_cpu=4.2x
+astro,bh_gpu,kerr_grmhd_mad,256x144,131.296,0.5615,mrays/s,vs_cpu=4.5x
+astro,bh_gpu,kerr_pol_230ghz,128x128,55.948,0.2928,mrays/s,vs_cpu=3.7x
+astro,bh_gpu,postproc_bloom_ppm,1280x720,15.332,60.1095,mpx/s,vs_cpu=2.8x
+astro,galaxy_gpu,direct_nbody,n=2048,41.860,23.8894,steps/s,vs_cpu=0.4x
+astro,galaxy_gpu,lbvh_gravity,n=4096,5.417,184.5954,steps/s,vs_cpu=0.5x
+astro,galaxy_gpu,lbvh_quad_f32_gravity,n=4096,8.769,114.0355,steps/s,vs_cpu=0.7x
+astro,galaxy_gpu,sph_coupled,n=2048,4.442,225.1172,steps/s,vs_cpu=0.5x
+astro,galaxy_gpu,karras_build,n=4096,1.022,4008.5103,kpart/s,vs_cpu=0.4x
+astro,galaxy_gpu,volrt_tiny_320x180,n=2048,400.467,0.1438,mrays/s,vs_cpu=0.5x
+astro,galaxy_gpu,hubble_splat_720p,n=4096,754.362,1.2217,mpx/s,vs_cpu=0.7x
+astro,galaxy_gpu,direct_nbody,n=2048,6.083,164.3984,steps/s,vs_cpu=2.6x
+astro,galaxy_gpu,direct_nbody,n=16384,97.215,10.2865,steps/s,vs_cpu=—
+astro,galaxy_gpu,lbvh_gravity,n=4096,5.286,189.1711,steps/s,vs_cpu=0.5x
+astro,galaxy_gpu,lbvh_gravity,n=16384,8.131,122.9833,steps/s,vs_cpu=—
+astro,galaxy_gpu,lbvh_gravity,n=65536,34.356,29.1070,steps/s,vs_cpu=—
+astro,galaxy_gpu,lbvh_quad_f32_gravity,n=4096,7.043,141.9774,steps/s,vs_cpu=0.9x
+astro,galaxy_gpu,lbvh_quad_f32_gravity,n=16384,11.022,90.7277,steps/s,vs_cpu=—
+astro,galaxy_gpu,lbvh_quad_f32_gravity,n=65536,47.052,21.2529,steps/s,vs_cpu=—
+astro,galaxy_gpu,sph_coupled,n=4096,29.220,34.2229,steps/s,vs_cpu=—
+astro,galaxy_gpu,sph_coupled,n=16384,55.787,17.9253,steps/s,vs_cpu=—
+astro,galaxy_gpu,sph_coupled,n=65536,136.740,7.3132,steps/s,vs_cpu=—
+astro,galaxy_gpu,volrt_standard_raw_1080p,n=16384,1373.474,1.5097,mrays/s,vs_cpu=—
+astro,galaxy_gpu,volrt_standard_1080p,n=16384,1517.184,1.3667,mrays/s,vs_cpu=—
+astro,galaxy_gpu,volrt_high_1080p,n=16384,1797.000,1.1539,mrays/s,vs_cpu=—

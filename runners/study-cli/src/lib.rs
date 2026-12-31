@@ -9,8 +9,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
+use serde::de::DeserializeOwned;
 use thiserror::Error;
 use tracing_subscriber::EnvFilter;
 
@@ -95,6 +98,17 @@ impl StudyError {
     // functions
 
     /// Maps this error to a unified CLI exit code (`2` usage, `3` gate, `1` runtime).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::process::ExitCode;
+    /// use atome_study_cli::StudyError;
+    ///
+    /// assert_eq!(StudyError::Usage("bad flag".into()).exit_code(), ExitCode::from(2));
+    /// assert_eq!(StudyError::GateFailed("drift".into()).exit_code(), ExitCode::from(3));
+    /// assert_eq!(StudyError::Runtime("boom".into()).exit_code(), ExitCode::FAILURE);
+    /// ```
     #[must_use = "return this ExitCode from main"]
     pub fn exit_code(&self) -> ExitCode {
         match self {
@@ -176,6 +190,20 @@ pub fn parse_global_log_args(args: &[String]) -> StudyResult<(LogConfig, Vec<Str
 }
 
 /// Pure env-injected variant of [`parse_global_log_args`] for deterministic tests.
+///
+/// # Examples
+///
+/// ```
+/// use atome_study_cli::{LogFormat, parse_global_log_args_with_env};
+///
+/// let args = vec!["--log-format=json".into(), "--quiet".into(), "--out".into()];
+/// let (cfg, rest) =
+///     parse_global_log_args_with_env(&args, Some("level=debug"), Some("trace"))?;
+/// assert_eq!(cfg.filter, "error");
+/// assert_eq!(cfg.format, LogFormat::Json);
+/// assert_eq!(rest, vec!["--out"]);
+/// # Ok::<(), atome_study_cli::StudyError>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -291,6 +319,55 @@ pub fn init_logging(cfg: &LogConfig) {
                 .try_init();
         }
     }
+}
+
+/// Loads and deserializes a JSON configuration file from `path`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_study_cli::load_json_config;
+///
+/// let path = std::env::temp_dir()
+///     .join(format!("atome_study_cli_doc_{}.json", std::process::id()));
+/// std::fs::write(&path, r#"{"case":"demo","n":4}"#)?;
+/// let val: serde_json::Value = load_json_config(&path)?;
+/// std::fs::remove_file(&path)?;
+/// assert_eq!(val["n"], 4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns [`StudyError::Io`] if reading fails or [`StudyError::Runtime`] if JSON parsing fails.
+pub fn load_json_config<T: DeserializeOwned>(path: &Path) -> StudyResult<T> {
+    let raw = fs::read_to_string(path)
+        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
+}
+
+/// Runs a standard study binary: parses global logging flags, initializes `tracing`,
+/// prints `usage` on `-h`/`--help`, invokes `f` with the remaining args, and reports
+/// the final [`ExitCode`] via [`finish_study_result`].
+#[allow(clippy::print_stdout, reason = "CLI --help output belongs on stdout")]
+#[must_use = "return this ExitCode from main"]
+pub fn run_study_cli(
+    study: &str,
+    usage: &str,
+    f: impl FnOnce(&[String]) -> StudyResult<()>,
+) -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => return finish_study_result(study, Err(err)),
+    };
+    init_logging(&log_cfg);
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("{usage}");
+        return ExitCode::SUCCESS;
+    }
+    finish_study_result(study, f(&args))
 }
 
 /// Converts a [`StudyResult`] into a process [`ExitCode`], emitting structured

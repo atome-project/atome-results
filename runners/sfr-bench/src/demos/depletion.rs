@@ -488,9 +488,11 @@ fn run_deplete_burnup_cycle(
                 .map_err(|e| CliError::Runtime(format!("burnup step {step}: {e:?}")))?;
             solve_dur += t_burn_step.elapsed();
             if stats.clamp_warning {
-                eprintln!(
-                    "warning: CRAM relative clamped density {:.3e} exceeded 1e-10 threshold at step {step} ({} zones)",
-                    stats.max_rel_clamped, stats.clamp_warning_count
+                tracing::warn!(
+                    step,
+                    max_rel_clamped = stats.max_rel_clamped,
+                    zones = stats.clamp_warning_count,
+                    "CRAM relative clamped density exceeded 1e-10 threshold"
                 );
             }
             log_deplete_progress(step, n_steps, t_days, keff, solve_dur);

@@ -450,7 +450,7 @@ fn solve_sn_mode(
             )
             .map_err(|e| CliError::Runtime(format!("accuracy-pass SN: {e:?}")))?;
         let m_atg = psi_atg.manifest();
-        tracing::info!(
+        tracing::debug!(
             accepted = m_atg.accepted,
             ratio = m_atg.compression_ratio,
             phi0_rel_err = m_atg.phi0_rel_l2_err,
@@ -2852,7 +2852,6 @@ pub(crate) fn run_accuracy_pass(
                     preset.as_str(),
                     opts.openmc_dir.display()
                 );
-                eprintln!("accuracy-pass [{}] FAIL (error): {msg}", preset.as_str());
                 failed_steps.push(format!("{}: {msg}", preset.as_str()));
                 continue;
             };
@@ -2861,7 +2860,6 @@ pub(crate) fn run_accuracy_pass(
         match res {
             Ok(p) => presets.push(p),
             Err(msg) => {
-                eprintln!("accuracy-pass [{}] FAIL (error): {msg}", preset.as_str());
                 failed_steps.push(format!("{}: {msg}", preset.as_str()));
             }
         }
@@ -2870,7 +2868,6 @@ pub(crate) fn run_accuracy_pass(
         match run_effects(out_dir, &bundle, lut, opts) {
             Ok(e) => e,
             Err(msg) => {
-                eprintln!("accuracy-pass [effects] FAIL (error): {msg}");
                 failed_steps.push(format!("effects: {msg}"));
                 Vec::new()
             }
@@ -3273,7 +3270,7 @@ pub(crate) fn dispatch_accuracy_pass(args: &[String]) -> ExitCode {
             );
         }
         for err in &s.errors {
-            eprintln!("accuracy-pass ERROR: {err}");
+            tracing::warn!(step_error = %err, "accuracy-pass step error");
         }
         println!(
             "accuracy-pass report -> {}",

@@ -1092,28 +1092,22 @@ pub(crate) fn dispatch_c5g7_bench(args: &[String]) -> ExitCode {
     } else {
         C5g7BenchOpts::default()
     };
-    match run_c5g7_bench(Path::new(dir), opts) {
-        Ok(s) => {
-            println!(
-                "c5g7-bench ok: k_eff={:.6} (ref={:.5}, dk={:+.2} pcm) \
-                 fsr={} rays={} iters={} asm=[{:.4},{:.4},{:.4},{:.4}] ({:.2}s)",
-                s.keff,
-                s.ref_keff,
-                s.delta_k_pcm,
-                s.n_fsr,
-                s.n_rays,
-                s.outer_iters,
-                s.assembly_powers[0],
-                s.assembly_powers[1],
-                s.assembly_powers[2],
-                s.assembly_powers[3],
-                s.wall_time_s,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            tracing::error!(cmd = "c5g7-bench", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = run_c5g7_bench(Path::new(dir), opts).map(|s| {
+        println!(
+            "c5g7-bench ok: k_eff={:.6} (ref={:.5}, dk={:+.2} pcm) \
+             fsr={} rays={} iters={} asm=[{:.4},{:.4},{:.4},{:.4}] ({:.2}s)",
+            s.keff,
+            s.ref_keff,
+            s.delta_k_pcm,
+            s.n_fsr,
+            s.n_rays,
+            s.outer_iters,
+            s.assembly_powers[0],
+            s.assembly_powers[1],
+            s.assembly_powers[2],
+            s.assembly_powers[3],
+            s.wall_time_s,
+        );
+    });
+    crate::finish_cli_result("c5g7-bench", res)
 }

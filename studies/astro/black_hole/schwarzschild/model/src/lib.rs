@@ -9,7 +9,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use atome_astro::medium::{SchwarzschildDiskCorona, planck_blackbody_rgb};
@@ -113,10 +112,7 @@ pub fn default_config_path() -> PathBuf {
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
 pub fn load_config(path: &Path) -> StudyResult<SchwarzschildStudyConfig> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
-    serde_json::from_str(&raw)
-        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
+    atome_study_cli::load_json_config(path)
 }
 
 /// Runs the Schwarzschild Woodcock parity and Planck-normalization verification.

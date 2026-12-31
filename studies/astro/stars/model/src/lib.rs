@@ -85,10 +85,7 @@ pub fn default_config_path() -> PathBuf {
 ///
 /// Returns an error if reading or deserializing the configuration file fails.
 pub fn load_config(path: &Path) -> StudyResult<StarsStudyConfig> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| StudyError::io(format!("read '{}'", path.display()), e))?;
-    serde_json::from_str(&raw)
-        .map_err(|e| StudyError::Runtime(format!("parse '{}': {e}", path.display())))
+    atome_study_cli::load_json_config(path)
 }
 
 /// Executes all 5 Track E quantitative external oracles and asserts pass gates.

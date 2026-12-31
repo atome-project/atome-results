@@ -7,15 +7,12 @@
     reason = "CLI model binary reports verification summary"
 )]
 
-use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use atome_study_cli::{
-    StudyError, StudyResult, finish_study_result, init_logging, parse_global_log_args,
-};
+use atome_study_cli::{StudyError, StudyResult, run_study_cli};
 
 // - main section                                                                     - //
 
@@ -44,12 +41,8 @@ fn write_oracle_csv(out_dir: &Path) -> StudyResult<()> {
         .map_err(|e| StudyError::io(format!("write '{}'", path.display()), e))
 }
 
-fn print_help() {
-    println!(
-        "Usage: schwarzschild-bh-model [--emit-oracles <dir>] [--log-level <lvl>] \
-         [--log-format text|json] [--quiet|-q] [--log-no-time]"
-    );
-}
+const USAGE: &str = "Usage: schwarzschild-bh-model [--emit-oracles <dir>] [--log-level <lvl>] \
+[--log-format text|json] [--quiet|-q] [--log-no-time]";
 
 fn run(args: &[String]) -> StudyResult<()> {
     match args {
@@ -88,15 +81,5 @@ fn run(args: &[String]) -> StudyResult<()> {
 }
 
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = env::args().skip(1).collect();
-    let (log_cfg, args) = match parse_global_log_args(&raw_args) {
-        Ok(parsed) => parsed,
-        Err(err) => return finish_study_result("schwarzschild-bh-model", Err(err)),
-    };
-    init_logging(&log_cfg);
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        print_help();
-        return ExitCode::SUCCESS;
-    }
-    finish_study_result("schwarzschild-bh-model", run(&args))
+    run_study_cli("schwarzschild-bh-model", USAGE, run)
 }

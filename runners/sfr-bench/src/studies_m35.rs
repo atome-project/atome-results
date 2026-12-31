@@ -776,32 +776,22 @@ pub(crate) fn dispatch_multilib_glls_study(args: &[String]) -> ExitCode {
         eprintln!("usage error: unexpected flag '{}'", args[3]);
         return ExitCode::from(2);
     }
-    match run_multilib_glls_study(Path::new(dir)) {
-        Ok(s) => {
-            println!(
-                "multilib-glls-study ok: benchmarks={} params={} k_nom={:.6} r_nom={:.6} orth={:.2e} sig_k_pcm={:.1}->{:.1} chi2_exp={:.3}->{:.3} var_ratio={:.4} -> {dir}",
-                s.n_benchmarks,
-                s.n_params,
-                s.keff_nom,
-                s.response_ratio_nom,
-                s.gpt_orthogonality_err,
-                s.prior_keff_sigma_pcm,
-                s.posterior_keff_sigma_pcm,
-                s.chi2_exp_prior,
-                s.chi2_exp_post,
-                s.mean_variance_ratio,
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err @ CliError::Usage(_)) => {
-            eprintln!("{err}");
-            err.exit_code()
-        }
-        Err(err) => {
-            tracing::error!(cmd = "multilib-glls-study", error = %err, "command failed");
-            err.exit_code()
-        }
-    }
+    let res = run_multilib_glls_study(Path::new(dir)).map(|s| {
+        println!(
+            "multilib-glls-study ok: benchmarks={} params={} k_nom={:.6} r_nom={:.6} orth={:.2e} sig_k_pcm={:.1}->{:.1} chi2_exp={:.3}->{:.3} var_ratio={:.4} -> {dir}",
+            s.n_benchmarks,
+            s.n_params,
+            s.keff_nom,
+            s.response_ratio_nom,
+            s.gpt_orthogonality_err,
+            s.prior_keff_sigma_pcm,
+            s.posterior_keff_sigma_pcm,
+            s.chi2_exp_prior,
+            s.chi2_exp_post,
+            s.mean_variance_ratio,
+        );
+    });
+    crate::finish_cli_result("multilib-glls-study", res)
 }
 
 // ------------------------------------------------------------------------------------ //

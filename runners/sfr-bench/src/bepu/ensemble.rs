@@ -913,9 +913,10 @@ impl PointBackend for GpuBatchedPoints<'_> {
             match run {
                 // The plan is an estimate: when the device runs out of memory, halve the lanes.
                 Err(e) if lanes > 1 && e.to_string().contains("OUT_OF_MEMORY") => {
-                    eprintln!(
-                        "[gpu-batched] {lanes} lanes ran out of device memory; retrying with {}",
-                        lanes / 2
+                    tracing::warn!(
+                        lanes,
+                        retry_lanes = lanes / 2,
+                        "gpu-batched ran out of device memory; retrying with halved lanes"
                     );
                     lanes /= 2;
                 }

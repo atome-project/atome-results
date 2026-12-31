@@ -308,7 +308,7 @@ pub(crate) fn dispatch_cuda_probe() -> ExitCode {
             usize_to_f64(rt.info.total_vram_bytes) / (1024.0 * 1024.0)
         );
         if let Some(warn) = rt.info.ecc_warning() {
-            eprintln!("WARNING: {warn}");
+            tracing::warn!("{warn}");
         }
         Ok(())
     })();
