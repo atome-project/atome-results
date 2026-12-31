@@ -31,11 +31,40 @@ nuclear,continuous_mc_threads,t=1,n=100000,96.50,2072097.8,p/s,spd=1.000x eff=10
 nuclear,continuous_mc_threads,t=2,n=100000,64.10,3118977.3,p/s,spd=1.505x eff=75.2%
 nuclear,continuous_mc_threads,t=4,n=100000,43.60,4589950.1,p/s,spd=2.215x eff=55.4%
 nuclear,continuous_mc_threads,t=8,n=100000,40.00,4996362.0,p/s,spd=2.411x eff=30.1%
-ndgen,oxcaml_cli,reconr-check,endf_builtin,6.99,143.06,runs/s,rss=11.09MiB
-ndgen,oxcaml_cli,emit-synthetic-ecco33,33G_synth,14.42,69.35,runs/s,rss=16.81MiB
-ndgen,oxcaml_cli,emit-synthetic-spx-v15,spx_v15_33G,17.85,56.02,runs/s,rss=17.61MiB
-ndgen,oxcaml_cli,inspect-errorr,4G_errorr,6.83,146.41,runs/s,rss=10.77MiB
-ndgen,oxcaml_cli,atg-analyze-bundle,33G_bundle,17.13,58.38,runs/s,rss=20.09MiB
+ndgen,oxcaml_cli,reconr-check,endf_builtin,6.31,158.48,runs/s,rss=11.09MiB
+ndgen,oxcaml_cli,emit-synthetic-ecco33,33G_synth,13.58,73.64,runs/s,rss=16.75MiB
+ndgen,oxcaml_cli,emit-synthetic-spx-v15,spx_v15_33G,16.28,61.43,runs/s,rss=17.67MiB
+ndgen,oxcaml_cli,inspect-errorr,4G_errorr,6.55,152.67,runs/s,rss=10.77MiB
+ndgen,oxcaml_cli,atg-analyze-bundle,33G_bundle,15.84,63.13,runs/s,rss=20.14MiB
+ndgen,oxcaml_kernel,endf_read_tape_pu241,324292B,0.629626,515.05,MB/s,alloc=9.19/20006.4375w
+ndgen,oxcaml_kernel,endf_parse_float_into_4096,4096_fields,0.105314,38.89,Mfloat/s,alloc=1.50/0.0000w
+ndgen,oxcaml_kernel,endf_parse_mf2_pu241,pu241,0.067223,14875.94,ops/s,alloc=4672.02/1554.8984w
+ndgen,oxcaml_kernel,endf_parse_mf3_pu241,pu241,0.148021,6755.79,ops/s,alloc=50289.05/73.2480w
+ndgen,oxcaml_kernel,mf2_eval_prepared_u_256,256_energies,0.967298,0.26,Meval/s,alloc=1.50/0.0000w
+ndgen,oxcaml_kernel,reconr_eval_linear_u_1024,12353_knots,0.019887,51.49,Mlookup/s,alloc=0.41/0.0000w
+ndgen,oxcaml_kernel,purr_uniform_draw_u_4096,4096_draws,0.006684,612.82,Mdraw/s,alloc=0.41/0.0000w
+ndgen,oxcaml_kernel,mf7_eval_sab_u_1024,h2o_293K,0.087109,11.76,Meval/s,alloc=0.81/0.0000w
+ndgen,oxcaml_kernel,mf4_legendre_p_u_4096,L=5,0.021260,192.66,Meval/s,alloc=0.41/0.0000w
+ndgen,oxcaml_kernel,reconr_pu241_d1,12353_knots,97.004890,127.34,kknot/s,alloc=1240739.00/344128.0000w
+ndgen,oxcaml_kernel,reconr_pu241_d2,12353_knots,52.044868,237.35,kknot/s,alloc=712485.00/238790.0000w
+ndgen,oxcaml_kernel,reconr_pu241_d4,12353_knots,26.900053,459.22,kknot/s,alloc=479811.00/146085.0000w
+ndgen,oxcaml_kernel,reconr_pu241_d8,12353_knots,20.895004,591.19,kknot/s,alloc=356867.00/236613.0000w
+ndgen,oxcaml_kernel,broadr_point_sigma1_64,64_points,5.120814,12498.01,pt/s,alloc=3163208.00/2362641.0000w
+ndgen,oxcaml_kernel,broadr_pu241_d1,13453_knots,102.195025,131.64,kknot/s,alloc=53724.00/425213.0000w
+ndgen,oxcaml_kernel,broadr_pu241_d2,13453_knots,52.760124,254.98,kknot/s,alloc=27031.00/428971.0000w
+ndgen,oxcaml_kernel,broadr_pu241_d4,13453_knots,29.155016,461.43,kknot/s,alloc=14743.00/392604.0000w
+ndgen,oxcaml_kernel,broadr_pu241_d8,13453_knots,22.800922,590.02,kknot/s,alloc=8149.00/414149.0000w
+ndgen,oxcaml_kernel,purr_generate_urr_tables,24_knots,123.392105,194.50,tbl/s,alloc=61929.00/80802.0000w
+ndgen,oxcaml_kernel,purr_bondarenko_u_4096,20_bins,0.083998,48.76,Meval/s,alloc=0.41/0.0000w
+ndgen,oxcaml_kernel,groupr_collapse_ecco33_pu241,33G_P1_3s0,4.158020,240.50,nucl/s,alloc=3506432.00/2026.0000w
+ndgen,oxcaml_kernel,thermr_h2o_xmas172,172G_P1,3.564119,280.57,mat/s,alloc=168084.00/0.0000w
+ndgen,oxcaml_kernel,heatr_kerma_dpa_1024,1024_energies,0.051121,20.03,Meval/s,alloc=2.75/0.0000w
+ndgen,oxcaml_kernel,tone_pincell_10ring,10_rings,31.617522,31.63,grp/s,alloc=56039.00/0.0000w
+ndgen,oxcaml_kernel,atg_pav_increasing_1024,N=1024,0.010343,96681.24,ops/s,alloc=0.38/3283.5781w
+ndgen,oxcaml_kernel,atg_jacobi_eigen_33x33,33x33,0.321292,3112.43,solves/s,alloc=108.00/0.0000w
+ndgen,oxcaml_kernel,atg_bondarenko_4d_compress,33G_4D_TT,0.303200,3298.16,nucl/s,alloc=1963.00/52499.7500w
+ndgen,oxcaml_kernel,cov_psd_clip_factor_33x33,33x33,0.136979,7300.42,mats/s,alloc=189.00/0.0000w
+ndgen,oxcaml_kernel,errorr_parse_4g,7614B,0.026814,283.96,MB/s,alloc=3716.50/0.0000w
 astro,bh_cpu,schwarzschild_grrt,256x144,198.524,0.7428,mrays/s,spp=4 steps=512
 astro,bh_cpu,kerr_grrt,256x144,712.009,0.2071,mrays/s,spp=4 steps=512
 astro,bh_cpu,kerr_slowlight_flare,256x144,833.985,0.1768,mrays/s,spp=4 steps=512

@@ -4,7 +4,7 @@
 #   1. atome-core     (Criterion: csr_transpose, tdma_solve, hex_ring_coords, pav_increasing_f64)
 #   2. atome-mc       (mc_cuda_bench host emulation: ParticleBank push/compact, canonical reductions)
 #   3. atome-nuclear  (profile kernel Fast/Fine, multiphysics stage profile, continuous-mc scaling & threads, ATG 5-insight CPU)
-#   4. atome-ndgen    (OxCaml native: reconr-check, synthetic ecco33/spx-v15, inspect-errorr, atg-analyze-bundle + peak RSS)
+#   4. atome-ndgen    (OxCaml native: main.exe CLI x7 + peak RSS, bench_ndgen.exe 29 kernels + 1/2/4/8 domain scaling)
 #   5. atome-astro    (Black Hole, Galaxy N-body/BH/LBVH/SPH/VolRT, Track E Stars CPU suites)
 set -euo pipefail
 
@@ -77,7 +77,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "[3/5 nuclear] atome-sfr-bench profile kernel all (--fast & --fine), profile all --fast --detail, atg-bench --backend cpu --fast, atome-continuous-mc bench-scaling + threads(1,2,4,8)"
   fi
   if [[ "${ONLY}" == "all" || "${ONLY}" == "ndgen" ]]; then
-    echo "[4/5 ndgen]   OxCaml main.exe timed x5 + peak RSS (reconr-check, emit-synthetic-ecco33, emit-synthetic-spx-v15, inspect-errorr, atg-analyze-bundle)"
+    echo "[4/5 ndgen]   OxCaml main.exe CLI timed x7 + peak RSS, plus bench_ndgen.exe (29 in-process kernels + 1/2/4/8 domain scaling)"
   fi
   if [[ "${ONLY}" == "all" || "${ONLY}" == "astro" ]]; then
     echo "[5/5 astro]   atome-astro --mode bench, atome-galaxy --mode bench, atome-stars --mode bench"
@@ -327,6 +327,16 @@ with out_csv.open("w", newline="") as f:
     w.writerow(["workload", "scale", "iters", "min_ms", "median_ms", "p95_ms", "max_ms", "peak_rss_mib"])
     w.writerows(rows)
 PY
+  NDGEN_BENCH_EXE="${ATOME_NDGEN_DIR}/_build/default/bench/bench_ndgen.exe"
+  if [[ -x "${NDGEN_BENCH_EXE}" ]]; then
+    atome_log_info "[4b/5] Running atome-ndgen in-process OxCaml kernel microbenchmark"
+    "${NDGEN_BENCH_EXE}" \
+      --fixtures "${ATOME_NDGEN_DIR}/test/fixtures" \
+      --out-csv "${OUT_DIR}/ndgen/ndgen_kernels_microbench.csv" \
+      --domains-csv "${OUT_DIR}/ndgen/ndgen_domain_scaling.csv" \
+      --min-ms 300 --samples 7 \
+      2>&1 | tee "${OUT_DIR}/ndgen/ndgen_kernels.log"
+  fi
 fi
 
 # - Stage 5: atome-astro (BH, Galaxy, Stars) - #
@@ -485,14 +495,36 @@ if atg_sum.exists():
 md += ["## 4. Layer 4 — `atome-ndgen` (OxCaml 5.4.0+ox Native)", ""]
 nd_csv = out / "ndgen" / "ndgen_cpu_bench.csv"
 if nd_csv.exists():
-    md += ["| Workload | Scale | Iters | Min (ms) | Median (ms) | P95 (ms) | Max (ms) | Peak RSS (MiB) |",
+    md += ["### 4a. CLI End-to-End Latency & Peak RSS", "",
+           "| Workload | Scale | Iters | Min (ms) | Median (ms) | P95 (ms) | Max (ms) | Peak RSS (MiB) |",
            "| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for r in csv.DictReader(nd_csv.open()):
         master_rows.append(["ndgen", "oxcaml_cli", r["workload"], r["scale"], r["median_ms"], f"{1000.0/float(r['median_ms']) if float(r['median_ms'])>0 else 0:.2f}", "runs/s", f"rss={r['peak_rss_mib']}MiB"])
         md.append(f"| `{r['workload']}` | `{r['scale']}` | {r['iters']} | {r['min_ms']} | {r['median_ms']} | {r['p95_ms']} | {r['max_ms']} | {r['peak_rss_mib']} |")
+    md.append("")
 else:
     md.append("_(not run)_")
-md.append("")
+    md.append("")
+
+nd_k_csv = out / "ndgen" / "ndgen_kernels_microbench.csv"
+if nd_k_csv.exists():
+    md += ["### 4b. In-Process OxCaml Kernel Microbenchmarks (Real ENDF/B-VIII.0 `Pu-241`)", "",
+           "| Kernel | Scale | Median (µs) | Min (µs) | P95 (µs) | Throughput | GC Alloc (minor/major w) | Detail |",
+           "| :--- | :---: | ---: | ---: | ---: | ---: | :---: | :--- |"]
+    for r in csv.DictReader(nd_k_csv.open()):
+        med_ms = float(r["median_us"]) * 1e-3
+        master_rows.append(["ndgen", "oxcaml_kernel", r["kernel"], r["scale"], f"{med_ms:.6f}", r["throughput"], r["unit"], f"alloc={r['minor_words_per_call']}/{r['major_words_per_call']}w"])
+        md.append(f"| `{r['kernel']}` | `{r['scale']}` | {float(r['median_us']):.2f} | {float(r['min_us']):.2f} | {float(r['p95_us']):.2f} | {r['throughput']} {r['unit']} | {r['minor_words_per_call']} / {r['major_words_per_call']} | {r['detail']} |")
+    md.append("")
+
+nd_d_csv = out / "ndgen" / "ndgen_domain_scaling.csv"
+if nd_d_csv.exists():
+    md += ["### 4c. OxCaml Multi-Domain Scaling (`RECONR` & `BROADR` on Real `Pu-241`)", "",
+           "| Kernel | Domains | Knots | Median (ms) | kknots/s | Speedup vs 1D | Efficiency (%) |",
+           "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in csv.DictReader(nd_d_csv.open()):
+        md.append(f"| `{r['kernel']}` | {r['domains']} | {r['knots']} | {r['median_ms']} | {r['kknots_per_s']} | {r['speedup_vs_1d']}x | {r['efficiency_pct']}% |")
+    md.append("")
 
 md += ["## 5. Layer 5 — `atome-astro` (Black Holes, Galaxies & Stars)", ""]
 bh_csv = out / "astro" / "bench_blackhole.csv"

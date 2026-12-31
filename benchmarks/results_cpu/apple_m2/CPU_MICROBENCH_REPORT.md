@@ -1,6 +1,6 @@
 # Atome Ecosystem — Full Detailed CPU Microbenchmark Report
 
-- **Timestamp (UTC):** `20261231_021937`
+- **Timestamp (UTC):** `20261231_023717`
 - **CPU:** `Apple M2` (`8` phys / `8` log cores, L1D `65536` B, L2 `4194304` B, RAM `24.0 GiB`)
 - **Toolchain:** `rustc 1.100.1 (20ddd0171 2026-11-25)` | `RUSTFLAGS=-C target-cpu=native`
 
@@ -121,13 +121,62 @@ deplete,asm_precond_build,0.283,8.50,9,0,0,0
 
 ## 4. Layer 4 — `atome-ndgen` (OxCaml 5.4.0+ox Native)
 
+### 4a. CLI End-to-End Latency & Peak RSS
+
 | Workload | Scale | Iters | Min (ms) | Median (ms) | P95 (ms) | Max (ms) | Peak RSS (MiB) |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `reconr-check` | `endf_builtin` | 7 | 6.71 | 6.99 | 7.22 | 7.91 | 11.09 |
-| `emit-synthetic-ecco33` | `33G_synth` | 7 | 13.96 | 14.42 | 14.79 | 15.45 | 16.81 |
-| `emit-synthetic-spx-v15` | `spx_v15_33G` | 7 | 17.59 | 17.85 | 19.06 | 20.73 | 17.61 |
-| `inspect-errorr` | `4G_errorr` | 7 | 6.61 | 6.83 | 7.61 | 7.69 | 10.77 |
-| `atg-analyze-bundle` | `33G_bundle` | 7 | 16.45 | 17.13 | 17.39 | 18.54 | 20.09 |
+| `reconr-check` | `endf_builtin` | 7 | 6.14 | 6.31 | 6.41 | 6.47 | 11.09 |
+| `emit-synthetic-ecco33` | `33G_synth` | 7 | 13.46 | 13.58 | 13.75 | 13.95 | 16.75 |
+| `emit-synthetic-spx-v15` | `spx_v15_33G` | 7 | 16.15 | 16.28 | 16.37 | 16.92 | 17.67 |
+| `inspect-errorr` | `4G_errorr` | 7 | 6.11 | 6.55 | 6.67 | 6.84 | 10.77 |
+| `atg-analyze-bundle` | `33G_bundle` | 7 | 15.53 | 15.84 | 15.91 | 16.34 | 20.14 |
+
+### 4b. In-Process OxCaml Kernel Microbenchmarks (Real ENDF/B-VIII.0 `Pu-241`)
+
+| Kernel | Scale | Median (µs) | Min (µs) | P95 (µs) | Throughput | GC Alloc (minor/major w) | Detail |
+| :--- | :---: | ---: | ---: | ---: | ---: | :---: | :--- |
+| `endf_read_tape_pu241` | `324292B` | 629.63 | 628.93 | 630.34 | 515.05 MB/s | 9.19 / 20006.4375 | cards=4267 |
+| `endf_parse_float_into_4096` | `4096_fields` | 105.31 | 104.40 | 107.10 | 38.89 Mfloat/s | 1.50 / 0.0000 | zero_alloc fast_endf_float |
+| `endf_parse_mf2_pu241` | `pu241` | 67.22 | 67.16 | 67.25 | 14875.94 ops/s | 4672.02 / 1554.8984 | MF=2/MT=151 |
+| `endf_parse_mf3_pu241` | `pu241` | 148.02 | 147.75 | 148.35 | 6755.79 ops/s | 50289.05 / 73.2480 | sections=23 |
+| `mf2_eval_prepared_u_256` | `256_energies` | 967.30 | 966.44 | 967.56 | 0.26 Meval/s | 1.50 / 0.0000 | zero_alloc prepared SoA |
+| `reconr_eval_linear_u_1024` | `12353_knots` | 19.89 | 19.26 | 19.96 | 51.49 Mlookup/s | 0.41 / 0.0000 | zero_alloc float# binary search |
+| `purr_uniform_draw_u_4096` | `4096_draws` | 6.68 | 6.57 | 6.78 | 612.82 Mdraw/s | 0.41 / 0.0000 | zero_alloc SplitMix64 int64_u |
+| `mf7_eval_sab_u_1024` | `h2o_293K` | 87.11 | 86.40 | 87.65 | 11.76 Meval/s | 0.81 / 0.0000 | zero_alloc S(alpha,beta,T) |
+| `mf4_legendre_p_u_4096` | `L=5` | 21.26 | 20.73 | 21.50 | 192.66 Meval/s | 0.41 / 0.0000 | zero_alloc Legendre float# |
+| `reconr_pu241_d1` | `12353_knots` | 97004.89 | 96674.92 | 97675.80 | 127.34 kknot/s | 1240739.00 / 344128.0000 | domains=1 err=0.005 |
+| `reconr_pu241_d2` | `12353_knots` | 52044.87 | 51815.03 | 52124.02 | 237.35 kknot/s | 712485.00 / 238790.0000 | domains=2 err=0.005 |
+| `reconr_pu241_d4` | `12353_knots` | 26900.05 | 26880.98 | 26921.99 | 459.22 kknot/s | 479811.00 / 146085.0000 | domains=4 err=0.005 |
+| `reconr_pu241_d8` | `12353_knots` | 20895.00 | 20475.86 | 21631.00 | 591.19 kknot/s | 356867.00 / 236613.0000 | domains=8 err=0.005 |
+| `broadr_point_sigma1_64` | `64_points` | 5120.81 | 5114.38 | 5180.61 | 12498.01 pt/s | 3163208.00 / 2362641.0000 | exact SIGMA1 H0..H4 unboxed |
+| `broadr_pu241_d1` | `13453_knots` | 102195.02 | 101712.94 | 102885.96 | 131.64 kknot/s | 53724.00 / 425213.0000 | domains=1 0->300K |
+| `broadr_pu241_d2` | `13453_knots` | 52760.12 | 52585.84 | 52950.14 | 254.98 kknot/s | 27031.00 / 428971.0000 | domains=2 0->300K |
+| `broadr_pu241_d4` | `13453_knots` | 29155.02 | 29073.95 | 29160.98 | 461.43 kknot/s | 14743.00 / 392604.0000 | domains=4 0->300K |
+| `broadr_pu241_d8` | `13453_knots` | 22800.92 | 22113.80 | 22814.04 | 590.02 kknot/s | 8149.00 / 414149.0000 | domains=8 0->300K |
+| `purr_generate_urr_tables` | `24_knots` | 123392.11 | 123327.02 | 123440.98 | 194.50 tbl/s | 61929.00 / 80802.0000 | 20 bins x 32 ladders |
+| `purr_bondarenko_u_4096` | `20_bins` | 84.00 | 82.72 | 85.16 | 48.76 Meval/s | 0.41 / 0.0000 | zero_alloc float# -> #(f#*4) |
+| `groupr_collapse_ecco33_pu241` | `33G_P1_3s0` | 4158.02 | 4156.11 | 4260.06 | 240.50 nucl/s | 3506432.00 / 2026.0000 | 13453_knots |
+| `thermr_h2o_xmas172` | `172G_P1` | 3564.12 | 3329.99 | 3577.95 | 280.57 mat/s | 168084.00 / 0.0000 | H2O S(a,b) upscatter |
+| `heatr_kerma_dpa_1024` | `1024_energies` | 51.12 | 51.07 | 51.62 | 20.03 Meval/s | 2.75 / 0.0000 | KERMA + Lindhard + NRT |
+| `tone_pincell_10ring` | `10_rings` | 31617.52 | 31531.10 | 31646.01 | 31.63 grp/s | 56039.00 / 0.0000 | Bickley Ki3 + Tone FP |
+| `atg_pav_increasing_1024` | `N=1024` | 10.34 | 9.76 | 11.17 | 96681.24 ops/s | 0.38 / 3283.5781 | matches atome-core Criterion |
+| `atg_jacobi_eigen_33x33` | `33x33` | 321.29 | 320.70 | 322.12 | 3112.43 solves/s | 108.00 / 0.0000 | cyclic Jacobi unboxed |
+| `atg_bondarenko_4d_compress` | `33G_4D_TT` | 303.20 | 302.84 | 303.48 | 3298.16 nucl/s | 1963.00 / 52499.7500 | rel_eps=1e-4 + PAV |
+| `cov_psd_clip_factor_33x33` | `33x33` | 136.98 | 135.68 | 138.42 | 7300.42 mats/s | 189.00 / 0.0000 | PSD clip + Cholesky |
+| `errorr_parse_4g` | `7614B` | 26.81 | 26.68 | 32.78 | 283.96 MB/s | 3716.50 / 0.0000 | ERRORR 4G tape |
+
+### 4c. OxCaml Multi-Domain Scaling (`RECONR` & `BROADR` on Real `Pu-241`)
+
+| Kernel | Domains | Knots | Median (ms) | kknots/s | Speedup vs 1D | Efficiency (%) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `reconr_pu241` | 1 | 12353 | 97.005 | 127.34 | 1.000x | 100.0% |
+| `reconr_pu241` | 2 | 12353 | 52.045 | 237.35 | 1.864x | 93.2% |
+| `reconr_pu241` | 4 | 12353 | 26.900 | 459.22 | 3.606x | 90.2% |
+| `reconr_pu241` | 8 | 12353 | 20.895 | 591.19 | 4.642x | 58.0% |
+| `broadr_pu241` | 1 | 13453 | 102.195 | 131.64 | 1.000x | 100.0% |
+| `broadr_pu241` | 2 | 13453 | 52.760 | 254.98 | 1.937x | 96.8% |
+| `broadr_pu241` | 4 | 13453 | 29.155 | 461.43 | 3.505x | 87.6% |
+| `broadr_pu241` | 8 | 13453 | 22.801 | 590.02 | 4.482x | 56.0% |
 
 ## 5. Layer 5 — `atome-astro` (Black Holes, Galaxies & Stars)
 
