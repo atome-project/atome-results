@@ -9,10 +9,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use atome_data::{
-    CoreBoundaryInputs, CsrMatrixF64, DecayBranching, DecayHeatMetadata, EigenTol,
-    EscapeXsMetadata, FissionYields, FluxVec, Kelvin, KgPerS, MacroXsField, Manifest,
-    NuclearDataBundle, NuclideData, Pascal, TransmutationBranching,
-    encode_strictly_ascending_f64_keys,
+    CoreBoundaryInputs, DecayHeatMetadata, EigenTol, EscapeXsMetadata, FluxVec, Kelvin,
+    KgPerS, MacroXsField, Manifest, NuclearDataBundle, NuclideData, Pascal,
 };
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::{BoundaryCond, GeometryEngine, RzMesh};
@@ -37,7 +35,11 @@ use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 use atome_viz::vtk::{CellFieldView, PvdSeriesWriter};
 use rayon::prelude::*;
 
-use super::{DemoScale, uniform_edges, write_vtk_mesh};
+use super::{
+    Demo2gNuclideSpec, DemoScale, demo_2g_rx_names, demo_temp_s0_axes,
+    empty_transmutation_branching, make_demo_2g_f_factors, make_demo_2g_nuclide,
+    uniform_edges, write_vtk_mesh,
+};
 use crate::backend::ComputeBackend;
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
@@ -57,136 +59,34 @@ struct DemoThNucSpec {
 }
 
 // - bundle builders section                                                          - //
-fn demo_th_rx_names() -> (Vec<String>, Vec<String>) {
-    let rx_names = vec![
-        "total".to_string(),
-        "absorption".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "n2n".to_string(),
-        "np".to_string(),
-        "nalpha".to_string(),
-        "nu_fission".to_string(),
-        "dest".to_string(),
-    ];
-    let rx_ss_names = vec![
-        "total".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "elastic".to_string(),
-        "p1_transport".to_string(),
-    ];
-    (rx_names, rx_ss_names)
-}
-
-fn make_demo_th_flat_f(n_rx_ss: usize, capt_grid: [f64; 4]) -> Vec<f64> {
-    let g = 2_usize;
-    let mut out = Vec::with_capacity(n_rx_ss * 2 * 2 * g);
-    for rx in 0..n_rx_ss {
-        for t in 0..2 {
-            for s in 0..2 {
-                for grp in 0..g {
-                    let val = if rx == 1 && grp == 1 {
-                        capt_grid[t * 2 + s]
-                    } else {
-                        1.0
-                    };
-                    out.push(val);
-                }
-            }
-        }
-    }
-    out
-}
-
-fn make_demo_th_nuclide(n_rx: usize, n_rx_ss: usize, spec: DemoThNucSpec) -> NuclideData {
-    let g = 2_usize;
-    let sig_a = [spec.sig_c[0] + spec.sig_f[0], spec.sig_c[1] + spec.sig_f[1]];
-    let s0_diag = [spec.s0_col0[0], spec.s0_col1[1]];
-    let sig_t = [
-        sig_a[0] + spec.s0_col0[0] + spec.s0_col0[1],
-        sig_a[1] + s0_diag[1],
-    ];
-    let mut sigma_inf = vec![0.0_f64; n_rx * g];
-    for grp in 0..g {
-        sigma_inf[grp] = sig_t[grp];
-        sigma_inf[g + grp] = sig_a[grp];
-        sigma_inf[2 * g + grp] = spec.sig_c[grp];
-        sigma_inf[3 * g + grp] = spec.sig_f[grp];
-        sigma_inf[7 * g + grp] = spec.nu[grp] * spec.sig_f[grp];
-        sigma_inf[8 * g + grp] = sig_a[grp];
-    }
-    let s0 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 3],
-        indices: vec![0, 0, 1],
-        values: vec![s0_diag[0], spec.s0_col0[1], spec.s0_col1[1]],
-    };
-    let s1 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 2],
-        indices: vec![0, 1],
-        values: vec![0.15 * s0_diag[0], 0.10 * spec.s0_col1[1]],
-    };
-    NuclideData {
+fn make_demo_th_nuclide(n_rx_ss: usize, spec: DemoThNucSpec) -> NuclideData {
+    make_demo_2g_nuclide(Demo2gNuclideSpec {
         zai: spec.zai,
         atomic_mass_amu: spec.mass,
-        decay_lambda_s_inv: 0.0,
-        lambda_sf_s_inv: 0.0,
-        kappa_prompt_j: spec.kappa_f,
-        kappa_decay_j: 0.0,
-        kappa_capture_j: 0.0,
-        sigma_inf,
-        f_factors: make_demo_th_flat_f(n_rx_ss, spec.capt_grid).into(),
-        scatter_l: vec![s0, s1],
-        chi_prompt: vec![0.75, 0.25],
+        sig_c: spec.sig_c,
+        sig_f: spec.sig_f,
+        nu: spec.nu,
+        s0_col0: spec.s0_col0,
+        s0_col1: spec.s0_col1,
+        s1_diag_fracs: [0.15, 0.10],
+        kappas_j: [spec.kappa_f, 0.0, 0.0],
+        f_factors: make_demo_2g_f_factors(n_rx_ss, spec.capt_grid, true),
+        chi_prompt: [0.75, 0.25],
         chi_delayed: vec![0.65, 0.35],
-        nu_prompt: vec![0.9965 * spec.nu[0], 0.9965 * spec.nu[1]],
+        nu_prompt: [0.9965 * spec.nu[0], 0.9965 * spec.nu[1]],
         nu_delayed: vec![0.0035 * spec.nu[0], 0.0035 * spec.nu[1]],
-        decay_branching: DecayBranching {
-            mode_id: Vec::new(),
-            target_zais: Vec::new(),
-            branching_ratios: Vec::new(),
-        },
-        transmutation_branching: TransmutationBranching {
-            rx_id: Vec::new(),
-            target_zais: Vec::new(),
-            isomeric_ratios: Vec::new(),
-        },
-        fission_yields: FissionYields {
-            incident_energies_ev: Vec::new(),
-            product_zais: Vec::new(),
-            indep_yields: Vec::new(),
-            cum_yields: Vec::new(),
-            sf_product_zais: Vec::new(),
-            sf_yields: Vec::new(),
-        },
-    }
+        transmutation_branching: empty_transmutation_branching(),
+    })
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "synthetic TH demo bundle builder slightly exceeds 120 lines after 80-col wrapping"
-)]
 /// Builds the synthetic 2-group thermal-hydraulics `NuclearDataBundle` and ordered `ZAI` list.
 pub(crate) fn demo_th_bundle() -> CliResult<(NuclearDataBundle, Vec<u32>)> {
-    let temps = vec![600.0_f64, 1500.0];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| CliError::Runtime(format!("th bundle sqrt_t: {e:?}")))?;
-    let s0_grid = vec![10.0_f64, 1000.0];
-    let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| CliError::Runtime(format!("th bundle ln_s0: {e:?}")))?;
-
-    let (rx_names, rx_ss_names) = demo_th_rx_names();
-    let n_rx = rx_names.len();
+    let (temps, sqrt_t, sqrt_t_keys, s0_grid, ln_s0, ln_s0_keys) =
+        demo_temp_s0_axes([600.0, 1500.0], [10.0, 1000.0], "th bundle")?;
+    let (rx_names, rx_ss_names) = demo_2g_rx_names();
     let n_rx_ss = rx_ss_names.len();
     let make_nuc = |zai, mass, sig_c, sig_f, nu, s0_col0, s0_col1, kappa_f, capt_grid| {
         make_demo_th_nuclide(
-            n_rx,
             n_rx_ss,
             DemoThNucSpec {
                 zai,

@@ -41,7 +41,9 @@ use atome_viz::charts::{LineSeriesSpec, write_multi_line_chart_styled_svg};
 use atome_viz::heatmap::{ColorMap, HeatmapSpec, write_polygon_heatmap_svg};
 
 use crate::backend::ComputeBackend;
-use crate::benchmarks::spx_core::{build_builtin_spx_v15_bundle, build_spx_hex_z_mesh};
+use crate::benchmarks::spx_core::{
+    SPX_REGION_LUT, build_builtin_spx_v15_bundle, build_spx_hex_z_mesh,
+};
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 
@@ -709,7 +711,6 @@ pub(crate) fn build_ecco33_region_data(reg: usize) -> CliResult<Ecco33RegionData
     let mut sig_a = vec![0.0_f64; ng];
     let mut nu_sig_f = vec![0.0_f64; ng];
     let mut chi = vec![0.0_f64; ng];
-    let mut s0_dense = vec![0.0_f64; ng * ng];
 
     for g in 0..ng {
         let gf = usize_to_f64(g) / 32.0;
@@ -747,27 +748,7 @@ pub(crate) fn build_ecco33_region_data(reg: usize) -> CliResult<Ecco33RegionData
         }
     }
 
-    for src in 0..ng {
-        let sig_s_out = sig_t[src] - sig_a[src];
-        if src + 1 == ng {
-            s0_dense[src * ng + src] = sig_s_out;
-            continue;
-        }
-        let max_dst = (src + 11).min(ng);
-        let mut weights = vec![0.0_f64; max_dst - src];
-        weights[0] = 3.5;
-        for (offset, w) in weights.iter_mut().enumerate().skip(1) {
-            let decay = (-0.55 * usize_to_f64(offset)).exp();
-            let inel_boost = if src < 11 { 1.4 } else { 0.75 };
-            *w = inel_boost * decay;
-        }
-        let w_sum: f64 = weights.iter().sum();
-        for (offset, &w) in weights.iter().enumerate() {
-            s0_dense[(src + offset) * ng + src] = sig_s_out * (w / w_sum);
-        }
-    }
-
-    let csr = dense_to_csr(ng, &s0_dense)?;
+    let csr = build_ecco33_scattering_csr(&sig_t, &sig_a)?;
     Ok((sig_t, sig_a, nu_sig_f, chi, csr))
 }
 
@@ -1084,19 +1065,7 @@ fn eval_spx_919_33g_cmfd_case(
     backend: &mut ComputeBackend,
 ) -> CliResult<Vec<CmfdBenchRow>> {
     let map = load_canonical_spx_map()?;
-    let lut = SfrRegionIndices {
-        ic_mox: 0,
-        oc_mox: 1,
-        rad_blanket: 2,
-        ax_blanket: 3,
-        scp_abs: 4,
-        scp_foll: 5,
-        sac_abs: 6,
-        dimep_dil: 7,
-        neutron_guide: 7,
-        steel_refl: 8,
-        na_plenum: 9,
-    };
+    let lut = SPX_REGION_LUT;
     let (mesh, _, regs) = build_spx_hex_z_mesh(
         &map,
         HexSubdivision::Hex1,
@@ -3007,19 +2976,7 @@ mod tests {
     /// cross sections (the `profile-gpu` `spx33g` problem at `nz = 40`).
     fn spx_ecco33_tri1(nz: usize) -> (HexZMesh, MacroXsField) {
         let map = load_canonical_spx_map().unwrap();
-        let lut = SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = SPX_REGION_LUT;
         let (mesh, _, regs) = build_spx_hex_z_mesh(
             &map,
             HexSubdivision::Tri(1),
@@ -3262,19 +3219,7 @@ mod tests {
             NemTolTier::M10(crate::benchmarks::cpu_drivers::SolverTolTier::Precision),
         );
         let map = load_canonical_spx_map().unwrap();
-        let lut = SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = SPX_REGION_LUT;
         let (mesh_hex, _, regs_hex) = build_spx_hex_z_mesh(
             &map,
             HexSubdivision::Hex1,
@@ -3328,19 +3273,7 @@ mod tests {
         if sector {
             map = map.to_sector_120().unwrap();
         }
-        let lut = SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = SPX_REGION_LUT;
         let (mesh, _, regs) = build_spx_hex_z_mesh(
             &map,
             sub,

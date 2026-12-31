@@ -1344,19 +1344,7 @@ mod tests {
 
         // Build full 919-hex Tri(1) x 40 axial layers = 220,560 3D prism cells
         let map = crate::spx_presets::superphenix_919().unwrap();
-        let lut = atome_data::SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = crate::benchmarks::spx_core::SPX_REGION_LUT;
         let (mesh_40, _, _) = build_spx_hex_z_mesh(
             &map,
             HexSubdivision::Tri(1),

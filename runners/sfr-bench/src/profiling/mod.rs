@@ -657,6 +657,82 @@ pub(crate) fn build_deplete_prof_mesh(
     Ok((mesh, zone_vols))
 }
 
+/// Appends the shared assembly and eigensolver stage rows for a profile run.
+fn push_asm_eig_stages(
+    out: &mut Vec<RawStageTuple>,
+    asm: &AssembleProfile,
+    eig: &EigenProfile,
+    asm_calls: u64,
+) {
+    let eig_accounted = eig
+        .krylov
+        .total_ns()
+        .saturating_add(eig.scatter_rhs_ns)
+        .saturating_add(eig.apply_fiss_ns)
+        .saturating_add(eig.apply_loss_ns);
+    let eig_other_ms = ns_to_ms(eig.total_ns.saturating_sub(eig_accounted));
+    out.extend_from_slice(&[
+        (
+            "asm_within_group",
+            ns_to_ms(asm.within_group_ns),
+            asm_calls,
+            0,
+            0,
+            0,
+        ),
+        (
+            "asm_precond_build",
+            ns_to_ms(asm.precond_build_ns),
+            asm_calls,
+            0,
+            0,
+            0,
+        ),
+        (
+            "asm_transpose_scat",
+            ns_to_ms(asm.transpose_ns + asm.scatter_transpose_ns),
+            asm_calls,
+            0,
+            0,
+            0,
+        ),
+        (
+            "eig_pcg_spmv",
+            ns_to_ms(eig.krylov.spmv_ns),
+            eig.krylov.calls,
+            eig.outer_iters,
+            eig.gmres_iters,
+            eig.krylov.iters,
+        ),
+        (
+            "eig_pcg_precond",
+            ns_to_ms(eig.krylov.precond_ns),
+            eig.krylov.calls,
+            0,
+            0,
+            0,
+        ),
+        (
+            "eig_pcg_vec_other",
+            ns_to_ms(
+                eig.krylov.vec_ns + eig.krylov.refresh_ns + eig.krylov.alloc_init_ns,
+            ) + eig_other_ms,
+            eig.krylov.calls,
+            0,
+            0,
+            0,
+        ),
+        (
+            "eig_scatter_fiss_loss",
+            ns_to_ms(eig.scatter_rhs_ns + eig.apply_fiss_ns + eig.apply_loss_ns),
+            eig.group_sweeps,
+            0,
+            0,
+            0,
+        ),
+    ]);
+}
+
 /// Converts accumulated depletion timings into `ProfileRow` entries with `"total"`.
 fn finalize_deplete_rows(
     a: &DepleteAcc,
@@ -665,87 +741,19 @@ fn finalize_deplete_rows(
     total_ms: f64,
 ) -> Vec<ProfileRow> {
     let cram_bateman_ms = (a.step_ms - a.cb_ms).max(0.0);
-    let eig_accounted = a
-        .eig
-        .krylov
-        .total_ns()
-        .saturating_add(a.eig.scatter_rhs_ns)
-        .saturating_add(a.eig.apply_fiss_ns)
-        .saturating_add(a.eig.apply_loss_ns);
-    let eig_other_ms = ns_to_ms(a.eig.total_ns.saturating_sub(eig_accounted));
-    let stages = [
-        ("setup_mesh_bundle", setup_ms, 1, 0, 0, 0),
-        ("bondarenko_xs", a.xs_ms, a.flux_solves, 0, 0, 0),
-        (
-            "asm_within_group",
-            ns_to_ms(a.asm.within_group_ns),
-            a.flux_solves,
-            0,
-            0,
-            0,
-        ),
-        (
-            "asm_precond_build",
-            ns_to_ms(a.asm.precond_build_ns),
-            a.flux_solves,
-            0,
-            0,
-            0,
-        ),
-        (
-            "asm_transpose_scat",
-            ns_to_ms(a.asm.transpose_ns + a.asm.scatter_transpose_ns),
-            a.flux_solves,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_pcg_spmv",
-            ns_to_ms(a.eig.krylov.spmv_ns),
-            a.eig.krylov.calls,
-            a.eig.outer_iters,
-            a.eig.gmres_iters,
-            a.eig.krylov.iters,
-        ),
-        (
-            "eig_pcg_precond",
-            ns_to_ms(a.eig.krylov.precond_ns),
-            a.eig.krylov.calls,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_pcg_vec_other",
-            ns_to_ms(
-                a.eig.krylov.vec_ns
-                    + a.eig.krylov.refresh_ns
-                    + a.eig.krylov.alloc_init_ns,
-            ) + eig_other_ms,
-            a.eig.krylov.calls,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_scatter_fiss_loss",
-            ns_to_ms(a.eig.scatter_rhs_ns + a.eig.apply_fiss_ns + a.eig.apply_loss_ns),
-            a.eig.group_sweeps,
-            0,
-            0,
-            0,
-        ),
-        ("post_flux_zone_avg", a.post_flux_ms, a.flux_solves, 0, 0, 0),
-        (
-            "cram16_and_bateman",
-            cram_bateman_ms,
-            u64::try_from(n_steps).unwrap_or(0),
-            0,
-            0,
-            0,
-        ),
-    ];
+    let mut stages: Vec<RawStageTuple> = Vec::with_capacity(11);
+    stages.push(("setup_mesh_bundle", setup_ms, 1, 0, 0, 0));
+    stages.push(("bondarenko_xs", a.xs_ms, a.flux_solves, 0, 0, 0));
+    push_asm_eig_stages(&mut stages, &a.asm, &a.eig, a.flux_solves);
+    stages.push(("post_flux_zone_avg", a.post_flux_ms, a.flux_solves, 0, 0, 0));
+    stages.push((
+        "cram16_and_bateman",
+        cram_bateman_ms,
+        u64::try_from(n_steps).unwrap_or(0),
+        0,
+        0,
+        0,
+    ));
     let mut rows = Vec::with_capacity(stages.len() + 1);
     append_case_rows(&mut rows, "deplete", &stages, total_ms);
     rows
@@ -886,80 +894,12 @@ type ThProfEnv<'a> = (
 
 /// Converts accumulated `TH` coupling timings into `ProfileRow` entries with `"total"`.
 fn finalize_th_rows(a: &ThAcc, setup_ms: f64, total_ms: f64) -> Vec<ProfileRow> {
-    let eig_acc = a
-        .eig
-        .krylov
-        .total_ns()
-        .saturating_add(a.eig.scatter_rhs_ns)
-        .saturating_add(a.eig.apply_fiss_ns)
-        .saturating_add(a.eig.apply_loss_ns);
-    let eig_other_ms = ns_to_ms(a.eig.total_ns.saturating_sub(eig_acc));
-    let stages = [
-        ("setup_mesh_bundle_ch", setup_ms, 1, 0, 0, 0),
-        ("eos_map_expand", a.eos_expand_ms, a.aa_iters, 0, 0, 0),
-        ("bondarenko_cell_xs", a.xs_ms, a.aa_iters, 0, 0, 0),
-        (
-            "asm_within_group",
-            ns_to_ms(a.asm.within_group_ns),
-            a.aa_iters,
-            0,
-            0,
-            0,
-        ),
-        (
-            "asm_precond_build",
-            ns_to_ms(a.asm.precond_build_ns),
-            a.aa_iters,
-            0,
-            0,
-            0,
-        ),
-        (
-            "asm_transpose_scat",
-            ns_to_ms(a.asm.transpose_ns + a.asm.scatter_transpose_ns),
-            a.aa_iters,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_pcg_spmv",
-            ns_to_ms(a.eig.krylov.spmv_ns),
-            a.eig.krylov.calls,
-            a.eig.outer_iters,
-            a.eig.gmres_iters,
-            a.eig.krylov.iters,
-        ),
-        (
-            "eig_pcg_precond",
-            ns_to_ms(a.eig.krylov.precond_ns),
-            a.eig.krylov.calls,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_pcg_vec_other",
-            ns_to_ms(
-                a.eig.krylov.vec_ns
-                    + a.eig.krylov.refresh_ns
-                    + a.eig.krylov.alloc_init_ns,
-            ) + eig_other_ms,
-            a.eig.krylov.calls,
-            0,
-            0,
-            0,
-        ),
-        (
-            "eig_scatter_fiss_loss",
-            ns_to_ms(a.eig.scatter_rhs_ns + a.eig.apply_fiss_ns + a.eig.apply_loss_ns),
-            a.eig.group_sweeps,
-            0,
-            0,
-            0,
-        ),
-        ("th_channel_tdma", a.th_solve_ms, a.aa_iters, 0, 0, 0),
-    ];
+    let mut stages: Vec<RawStageTuple> = Vec::with_capacity(11);
+    stages.push(("setup_mesh_bundle_ch", setup_ms, 1, 0, 0, 0));
+    stages.push(("eos_map_expand", a.eos_expand_ms, a.aa_iters, 0, 0, 0));
+    stages.push(("bondarenko_cell_xs", a.xs_ms, a.aa_iters, 0, 0, 0));
+    push_asm_eig_stages(&mut stages, &a.asm, &a.eig, a.aa_iters);
+    stages.push(("th_channel_tdma", a.th_solve_ms, a.aa_iters, 0, 0, 0));
     let mut rows = Vec::with_capacity(stages.len() + 1);
     append_case_rows(&mut rows, "th", &stages, total_ms);
     rows

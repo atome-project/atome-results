@@ -518,49 +518,7 @@ fn diag_d2_solver_matrix(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()> {
     );
 
     // 7b. Hex1 x 18L suite (NEM SP3/P1 + FVM SP3/P1)
-    let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(ctx.opts.nz)
-        .ok_or_else(|| CliError::Runtime(format!("invalid nz {}", ctx.opts.nz)))?;
-    let (mesh_h1, ax_h1, _) = build_spx_hex_z_mesh(
-        ctx.map,
-        HexSubdivision::Hex1,
-        nz_segs,
-        ng,
-        ctx.lut,
-        (0.0, 0.0, 0.0),
-    )?;
-    let regs_h1 = spx_regions_3d(ctx.map, &mesh_h1, &ax_h1, ctx.lut, (0.0, 0.0, 0.0))?;
-    let pat_h1 = MeshSparsityPattern::build(&mesh_h1)
-        .map_err(|e| CliError::Runtime(format!("h1 pat: {e:?}")))?;
-    let neut_h1 =
-        FvmNeutronicsSolver::new(TransportMode::TransportSp3, EigenConfig::default());
-    let tol_h1 = ctx.opts.tol.eigen_tol();
-    let sctx_h1 = SpxSolveCtx {
-        bundle: ctx.bundle,
-        lut: ctx.lut,
-        mesh: &mesh_h1,
-        pattern: &pat_h1,
-        neut: &neut_h1,
-        tol: &tol_h1,
-        cmfd: None,
-    };
-    let n_cols_h1 = n_hex * mesh_h1.nz();
-    let rho_na = SodiumFinkLeibowitz
-        .density(Kelvin::new(ctx.opts.t_na_k), Pascal::new(2.0e5))
-        .map_err(|e| CliError::Runtime(format!("Na density: {e:?}")))?;
-    let xs_bundle_h1 = pack_spx_macro_xs_opts(
-        &sctx_h1,
-        &regs_h1,
-        &vec![ctx.opts.t_fuel_k; n_cols_h1],
-        &vec![ctx.opts.t_na_k; n_cols_h1],
-        &vec![rho_na; n_cols_h1],
-        true,
-    )?;
-    let xs_ce_h1 =
-        substitute_ce_xs(&xs_bundle_h1, &regs_h1, ctx.ce, XsClasses::ALL, None)?;
-    let xs_ce_h1 = match ctx.sig_t1 {
-        Some(t1) => apply_sig_t1_ce(&xs_ce_h1, &regs_h1, ctx.ce, t1, ctx.opts.sig_t1),
-        None => xs_ce_h1,
-    };
+    let (mesh_h1, _regs_h1, _xs_bundle_h1, xs_ce_h1) = build_hex1_ce_case(ctx)?;
     let (run_nem_sp3_h1, _) = solve_nem_mode(
         &mesh_h1,
         &xs_ce_h1,
@@ -867,11 +825,10 @@ fn overwrite_region_groups(
     Ok(())
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "computes ic_mox group-band attribution and 0D vs 3D CE spectrum comparison"
-)]
-fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()> {
+/// Builds the `Hex1 × nz` baseline bundle and CE-substituted cross-section fields for diagnostics.
+fn build_hex1_ce_case(
+    ctx: &DiagCtx<'_>,
+) -> CliResult<(HexZMesh, Vec<usize>, MacroXsField, MacroXsField)> {
     let ng = ctx.bundle.manifest().num_groups;
     let n_hex = ctx.map.assemblies.len();
     let nz_segs = atome_nuclear_kernel::axial::axial_zone_layers(ctx.opts.nz)
@@ -917,6 +874,17 @@ fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()>
         Some(t1) => apply_sig_t1_ce(&xs_ce_h1, &regs_h1, ctx.ce, t1, ctx.opts.sig_t1),
         None => xs_ce_h1,
     };
+    Ok((mesh_h1, regs_h1, xs_bundle_h1, xs_ce_h1))
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "computes ic_mox group-band attribution and 0D vs 3D CE spectrum comparison"
+)]
+fn diag_d4_ic_mox_spectrum(ctx: &DiagCtx<'_>, rep: &mut String) -> CliResult<()> {
+    let ng = ctx.bundle.manifest().num_groups;
+    let n_hex = ctx.map.assemblies.len();
+    let (mesh_h1, regs_h1, xs_bundle_h1, xs_ce_h1) = build_hex1_ce_case(ctx)?;
 
     let r_ic = ctx.lut.ic_mox;
     let mut xs_cur = xs_ce_h1.clone();

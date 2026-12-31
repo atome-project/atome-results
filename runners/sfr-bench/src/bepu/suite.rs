@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use atome_data::{AxialZoneKind, SfrRegionIndices};
+use atome_data::AxialZoneKind;
 use atome_data::{CoreMap, EigenTol, FluxVec, MacroXsField};
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::{GeometryEngine, HexSubdivision, HexZMesh};
@@ -30,7 +30,7 @@ use crate::benchmarks::nem_cmfd::{
     Ecco33RegionData, build_spx_ecco33_region_data, pack_ecco33_from_table,
 };
 use crate::benchmarks::spx_core::{
-    build_spx_hex_z_mesh, load_spx_core_map, spx_regions_3d,
+    SPX_REGION_LUT as SPX33_LUT, build_spx_hex_z_mesh, load_spx_core_map, spx_regions_3d,
 };
 use crate::bepu::ensemble::{
     CpuBatchedPoints, CpuPoints, PointBackend, PointJob, PointProblem, PointState, UqKind,
@@ -39,21 +39,6 @@ use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
 
 // - region lut constants section                                                     - //
-/// Region indices of the ECCO-33 Superphénix tables (33G flagship numbering).
-const SPX33_LUT: SfrRegionIndices = SfrRegionIndices {
-    ic_mox: 0,
-    oc_mox: 1,
-    rad_blanket: 2,
-    ax_blanket: 3,
-    scp_abs: 4,
-    scp_foll: 5,
-    sac_abs: 6,
-    dimep_dil: 7,
-    neutron_guide: 7,
-    steel_refl: 8,
-    na_plenum: 9,
-};
-
 /// Number of ECCO-33 region tables.
 const SPX33_REGIONS: usize = 10;
 /// Region whose table fills cells without a region (the steel reflector).

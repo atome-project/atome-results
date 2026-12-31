@@ -38,7 +38,7 @@ use atome_th::{
     ClosureScales, CoolantEos, MultiChannelThModel, SodiumFinkLeibowitz, ThModelConfig,
     ThSpatialMapper, solve_paired_peak_pins, steady_energy_balance_rel_error,
 };
-use atome_uq::{BatchSolver, Design, Parameter, Scheme, UqError, run_ensemble};
+use atome_uq::{BatchSolver, UqError, run_ensemble};
 use rayon::prelude::*;
 
 use crate::backend::ComputeBackend;
@@ -49,8 +49,8 @@ use crate::benchmarks::spx_core::{
     run_spx_coupled_th_full, solve_spx_eig_state,
 };
 use crate::bepu::steady::{
-    NdEdit, NdModel, OUTPUTS, SYNTHETIC_ND, closure_params, nd_inputs, nd_model, out_row,
-    parse_seed_u64, perturbed_bundle, write_bepu_inputs_spec_csv, write_steady_outputs,
+    EnsembleDesign, NdEdit, OUTPUTS, out_row, parse_seed_u64, perturbed_bundle,
+    sample_bepu_design, write_bepu_inputs_spec_csv, write_steady_outputs,
 };
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision, parse_precision_flag};
@@ -2035,15 +2035,6 @@ impl BatchSolver for G4HeroBatchSolver<'_> {
     }
 }
 
-/// Seeded nuclear-data and `TH`-closure perturbation design shared across batches of a regime.
-pub(super) struct EnsembleDesign {
-    pub(super) model: NdModel,
-    pub(super) names: Vec<String>,
-    pub(super) inputs: Vec<Vec<f64>>,
-    pub(super) edits: Vec<Vec<NdEdit>>,
-    pub(super) closures: Vec<ClosureScales>,
-}
-
 // - ensemble execution driver section                                                - //
 /// Samples nuclear-data edits (covariance or synthetic) and `TH` closure multipliers for
 /// `replicas` using `seed`.
@@ -2052,56 +2043,8 @@ pub(super) fn prepare_ensemble_design(
     replicas: usize,
     seed: u64,
 ) -> CliResult<EnsembleDesign> {
-    let g = core.bundle.manifest().num_groups;
-    let model = nd_model(&core.bundle, replicas, seed)?;
-    let n_synth = match &model {
-        NdModel::Synthetic(list) => list.len(),
-        NdModel::Covariance(_) => 0,
-    };
-    let mut params: Vec<Parameter> = match &model {
-        NdModel::Synthetic(list) => list
-            .iter()
-            .map(|(l, z, mt)| {
-                let sigma = SYNTHETIC_ND
-                    .iter()
-                    .find(|(_, zz, mm, _)| zz == z && mm == mt)
-                    .map_or(0.0, |x| x.3);
-                Parameter::new(l, sigma)
-            })
-            .collect(),
-        NdModel::Covariance(_) => Vec::new(),
-    };
-    let cl_params = closure_params();
-    let n_cl = cl_params.len();
-    params.extend(cl_params.iter().cloned());
-    let design = Design::new(seed, replicas, params, Scheme::Random);
-    let sampled = design.multipliers()?;
     let phi_g = core.core_group_flux();
-    let (mut names, mut inputs, edits) =
-        nd_inputs(&core.bundle, &model, g, &phi_g, &sampled);
-    let closures: Vec<ClosureScales> = sampled
-        .iter()
-        .map(|m| {
-            let c = &m[n_synth..n_synth + n_cl];
-            ClosureScales {
-                k_fuel: c[0],
-                h_gap: c[1],
-                h_conv: c[2],
-                friction: c[3],
-            }
-        })
-        .collect();
-    names.extend(cl_params.into_iter().map(|p| p.name));
-    for (row, m) in inputs.iter_mut().zip(&sampled) {
-        row.extend_from_slice(&m[n_synth..n_synth + n_cl]);
-    }
-    Ok(EnsembleDesign {
-        model,
-        names,
-        inputs,
-        edits,
-        closures,
-    })
+    sample_bepu_design(&core.bundle, &phi_g, replicas, seed)
 }
 
 /// Writes `parity_check.csv` comparing batched vs single-lane resident `k_eff` on replica `0`.

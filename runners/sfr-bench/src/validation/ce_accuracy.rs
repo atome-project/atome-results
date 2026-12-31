@@ -51,6 +51,8 @@ use super::openmc_decks::{
     HOM_MATERIAL_REGIONS, parse_presets_arg,
 };
 use crate::benchmarks::cpu_drivers::SolverTolTier;
+#[cfg(test)]
+use crate::benchmarks::spx_core::SPX_REGION_LUT;
 use crate::benchmarks::spx_core::{
     SpxSolveCtx, build_builtin_spx_v15_bundle, build_spx_hex_z_mesh,
     load_spx_core_map_for_preset, pack_spx_macro_xs_opts, resolve_spx_region_indices,
@@ -267,16 +269,9 @@ pub(super) struct NemRun {
 const ACC_MAX_NODAL_ITERS: usize = 240;
 
 // - nodal solver helpers section                                                     - //
-/// Cold-start Trigonal-Z `NEM` eigenvalue solve returning `(NemRun, cell_g_phi0)` (`[cell * ng + g]`).
-pub(super) fn solve_nem_mode(
-    mesh: &HexZMesh,
-    xs: &MacroXsField,
-    mode: TransportMode,
-    tier: SolverTolTier,
-    n_hex: usize,
-    guess: Option<(&FluxVec, f64)>,
-) -> CliResult<(NemRun, Vec<f64>)> {
-    let nem = TrigonalNemSolver::new(TrigonalNemConfig {
+/// Constructs the accuracy-pass Trigonal-Z `NEM` solver for `(mode, tier)`.
+fn build_acc_nem_solver(mode: TransportMode, tier: SolverTolTier) -> TrigonalNemSolver {
+    TrigonalNemSolver::new(TrigonalNemConfig {
         mode,
         tl_order: TransverseLeakageOrder::Quadratic,
         precond: PrecondKind::Ic0,
@@ -286,12 +281,17 @@ pub(super) fn solve_nem_mode(
         // updates than the default 80 to reach the `precision` tolerance (rodded states).
         max_nodal_iters: ACC_MAX_NODAL_ITERS,
         ..Default::default()
-    });
-    let t0 = Instant::now();
-    let sol: NodalEigenSolution = nem
-        .solve_eigenvalue_with_guess(mesh, xs, &tier.eigen_tol(), guess)
-        .map_err(|e| CliError::Runtime(format!("accuracy-pass NEM: {e:?}")))?;
-    let secs = t0.elapsed().as_secs_f64();
+    })
+}
+
+/// Accumulates sub-assembly powers and per-cell scalar flux `[cell * ng + g]` from a `NEM` solve.
+fn accumulate_nem_solution(
+    mesh: &HexZMesh,
+    xs: &MacroXsField,
+    n_hex: usize,
+    sol: NodalEigenSolution,
+    secs: f64,
+) -> CliResult<(NemRun, Vec<f64>)> {
     let op = &sol.nem_operator;
     let ng = xs.n_groups;
     let vols = mesh.cell_volumes();
@@ -325,6 +325,24 @@ pub(super) fn solve_nem_mode(
         },
         cell_g_phi0,
     ))
+}
+
+/// Cold-start Trigonal-Z `NEM` eigenvalue solve returning `(NemRun, cell_g_phi0)` (`[cell * ng + g]`).
+pub(super) fn solve_nem_mode(
+    mesh: &HexZMesh,
+    xs: &MacroXsField,
+    mode: TransportMode,
+    tier: SolverTolTier,
+    n_hex: usize,
+    guess: Option<(&FluxVec, f64)>,
+) -> CliResult<(NemRun, Vec<f64>)> {
+    let nem = build_acc_nem_solver(mode, tier);
+    let t0 = Instant::now();
+    let sol: NodalEigenSolution = nem
+        .solve_eigenvalue_with_guess(mesh, xs, &tier.eigen_tol(), guess)
+        .map_err(|e| CliError::Runtime(format!("accuracy-pass NEM: {e:?}")))?;
+    let secs = t0.elapsed().as_secs_f64();
+    accumulate_nem_solution(mesh, xs, n_hex, sol, secs)
 }
 
 /// Convenience wrapper running `solve_nem_mode` in `TransportMode::TransportSp3`.
@@ -349,56 +367,14 @@ fn solve_nem_mode_warm(
     setup: Option<&NemMeshSetup>,
     warm: Option<&NemWarmState>,
 ) -> CliResult<(NemRun, Vec<f64>, NemWarmState)> {
-    let nem = TrigonalNemSolver::new(TrigonalNemConfig {
-        mode,
-        tl_order: TransverseLeakageOrder::Quadratic,
-        precond: PrecondKind::Ic0,
-        d_hat_tol: tier.d_hat_tol(),
-        allow_upscatter: true,
-        // `Tri(2)` has 4x the nodes of `Tri(1)` and its `D_hat` fixed point needs more nodal
-        // updates than the default 80 to reach the `precision` tolerance (rodded states).
-        max_nodal_iters: ACC_MAX_NODAL_ITERS,
-        ..Default::default()
-    });
+    let nem = build_acc_nem_solver(mode, tier);
     let t0 = Instant::now();
     let (sol, warm_out): (NodalEigenSolution, NemWarmState) = nem
         .solve_eigenvalue_warm(mesh, xs, &tier.eigen_tol(), setup, warm, None)
         .map_err(|e| CliError::Runtime(format!("accuracy-pass NEM: {e:?}")))?;
     let secs = t0.elapsed().as_secs_f64();
-    let op = &sol.nem_operator;
-    let ng = xs.n_groups;
-    let vols = mesh.cell_volumes();
-    let (nz, cph) = (mesh.nz(), mesh.base_2d().cells_per_hex());
-    let mut sa = vec![0.0_f64; n_hex];
-    let mut cell_g_phi0 = vec![0.0_f64; vols.len() * ng];
-    for iz in 0..nz {
-        for (sa_idx, slot) in sa.iter_mut().enumerate() {
-            for sub in 0..cph {
-                let c =
-                    prism_cell_index(iz, sa_idx, sub, n_hex, cph).ok_or_else(|| {
-                        CliError::Runtime("accuracy-pass cell index overflow".to_string())
-                    })?;
-                let mut p = 0.0_f64;
-                for g in 0..ng {
-                    let phi = op.scalar_flux_at(&sol.flux.0, g, c);
-                    cell_g_phi0[c * ng + g] = phi;
-                    p += (xs.kappa_prompt_sig_f(c, g) + xs.kappa_decay_sig_f(c, g)) * phi;
-                }
-                *slot += p * vols[c];
-            }
-        }
-    }
-    Ok((
-        NemRun {
-            keff: sol.keff,
-            flux: sol.flux,
-            sa_power: sa,
-            updates: sol.nodal_updates,
-            secs,
-        },
-        cell_g_phi0,
-        warm_out,
-    ))
+    let (run, cell_g_phi0) = accumulate_nem_solution(mesh, xs, n_hex, sol, secs)?;
+    Ok((run, cell_g_phi0, warm_out))
 }
 
 /// Runs a `CMFD`-accelerated `SnPrismSolver` eigenvalue solve, warm-starting from a `Basic`-tier
@@ -3437,20 +3413,8 @@ mod tests {
         );
     }
 
-    fn lut() -> SfrRegionIndices {
-        SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        }
+    const fn lut() -> SfrRegionIndices {
+        SPX_REGION_LUT
     }
 
     fn tally(

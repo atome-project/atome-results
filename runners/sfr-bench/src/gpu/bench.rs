@@ -17,7 +17,6 @@ use atome_cuda::{
     GpuSubchannelEngine, GpuTelemetrySample, MAX_CRAM_WORKSPACE_BYTES, OracleCoreCtx,
     cram_chunk_zones, estimate_core_vram_bytes, verify_gpu_against_cpu_oracle,
 };
-use atome_data::SfrRegionIndices;
 use atome_data::{
     AssemblyZone, CoreBoundaryInputs, EigenTol, FluxVec, GpuBufferLayout, Kelvin, KgPerS,
     Pascal, ThermalHydraulicsModel,
@@ -44,8 +43,8 @@ use atome_viz::heatmap::{
 use crate::backend::{ComputeBackend, CudaBackendCtx};
 use crate::benchmarks::nem_cmfd::build_spx_ecco33_xs;
 use crate::benchmarks::spx_core::{
-    build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, build_spx_oracle_conf1_op,
-    load_spx_core_map,
+    SPX_REGION_LUT, build_spx_conf1_op_with_nz, build_spx_hex_z_mesh,
+    build_spx_oracle_conf1_op, load_spx_core_map,
 };
 use crate::error::{CliError, CliResult};
 use crate::gpu::oracle::closed_chain_csr;
@@ -1257,19 +1256,7 @@ fn run_spx_33g_tier2b_scale_bench(
         (setup.library_id, setup.mesh, setup.xs, setup.op)
     } else {
         let map = load_spx_core_map()?.map;
-        let lut = SfrRegionIndices {
-            ic_mox: 0,
-            oc_mox: 1,
-            rad_blanket: 2,
-            ax_blanket: 3,
-            scp_abs: 4,
-            scp_foll: 5,
-            sac_abs: 6,
-            dimep_dil: 7,
-            neutron_guide: 7,
-            steel_refl: 8,
-            na_plenum: 9,
-        };
+        let lut = SPX_REGION_LUT;
         let (mesh, _, regs) =
             build_spx_hex_z_mesh(&map, subdiv, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
         let xs = build_spx_ecco33_xs(&regs, lut)?;

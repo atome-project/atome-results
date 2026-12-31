@@ -112,6 +112,21 @@ impl CudaBackendCtx {
         self.sample_vram();
     }
 
+    /// Records one resident/batched GPU CMFD eigensolve's telemetry counters and transfer bytes.
+    fn record_cmfd_gpu_result(
+        &mut self,
+        sol: &CmfdEigenSolution,
+        bytes: usize,
+        elapsed: Duration,
+    ) {
+        let stats = self.sp3_cache.last_resident_stats();
+        record_gpu_eigen(sol, elapsed, stats);
+        if let Some(st) = stats {
+            self.record_kernel_traffic(st.device_bytes, st.sweep_ns);
+        }
+        self.record_bytes(bytes);
+    }
+
     /// Accumulates effective device memory traffic `[bytes]` and kernel execution duration `[ns]`.
     pub(crate) fn record_kernel_traffic(&mut self, device_bytes: usize, kernel_ns: u64) {
         if device_bytes > 0 && kernel_ns > 0 {
@@ -521,12 +536,7 @@ impl ComputeBackend {
                 guess,
                 &mut ctx.sp3_cache,
             )?;
-            let stats = ctx.sp3_cache.last_resident_stats();
-            record_gpu_eigen(&sol, t0.elapsed(), stats);
-            if let Some(st) = stats {
-                ctx.record_kernel_traffic(st.device_bytes, st.sweep_ns);
-            }
-            ctx.record_bytes(bytes);
+            ctx.record_cmfd_gpu_result(&sol, bytes, t0.elapsed());
             return Ok(sol);
         }
         Ok(solve_eigenvalue_cmfd(
@@ -568,12 +578,7 @@ impl ComputeBackend {
                 partition,
                 &mut ctx.sp3_cache,
             )?;
-            let stats = ctx.sp3_cache.last_resident_stats();
-            record_gpu_eigen(&sol, t0.elapsed(), stats);
-            if let Some(st) = stats {
-                ctx.record_kernel_traffic(st.device_bytes, st.sweep_ns);
-            }
-            ctx.record_bytes(bytes);
+            ctx.record_cmfd_gpu_result(&sol, bytes, t0.elapsed());
             return Ok(sol);
         }
         Ok(solve_eigenvalue_cmfd_partitioned(
@@ -722,12 +727,7 @@ impl ComputeBackend {
                 guess,
                 &mut ctx.sp3_cache,
             )?;
-            let stats = ctx.sp3_cache.last_resident_stats();
-            record_gpu_eigen(&sol, t0.elapsed(), stats);
-            if let Some(st) = stats {
-                ctx.record_kernel_traffic(st.device_bytes, st.sweep_ns);
-            }
-            ctx.record_bytes(bytes);
+            ctx.record_cmfd_gpu_result(&sol, bytes, t0.elapsed());
             return Ok(sol);
         }
         Ok(solve_adjoint_cmfd(
@@ -771,12 +771,7 @@ impl ComputeBackend {
                 partition,
                 &mut ctx.sp3_cache,
             )?;
-            let stats = ctx.sp3_cache.last_resident_stats();
-            record_gpu_eigen(&sol, t0.elapsed(), stats);
-            if let Some(st) = stats {
-                ctx.record_kernel_traffic(st.device_bytes, st.sweep_ns);
-            }
-            ctx.record_bytes(bytes);
+            ctx.record_cmfd_gpu_result(&sol, bytes, t0.elapsed());
             return Ok(sol);
         }
         Ok(solve_adjoint_cmfd_partitioned(

@@ -17,7 +17,6 @@ use atome_cuda::gpu_bench::{
     write_micro_bench_csv, write_precond_ablation_csv, write_stage_breakdown_csv,
 };
 use atome_cuda::{GpuCram16Engine, GpuSp3Solver, GpuSubchannelEngine, PrecondPrecision};
-use atome_data::SfrRegionIndices;
 use atome_data::{AssemblyZone, EigenTol, GpuBufferLayout};
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::HexSubdivision;
@@ -34,7 +33,7 @@ use atome_th::{
 use crate::backend::{ComputeBackend, CudaBackendCtx};
 use crate::benchmarks::nem_cmfd::build_spx_ecco33_xs;
 use crate::benchmarks::spx_core::{
-    build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, load_spx_core_map,
+    SPX_REGION_LUT, build_spx_conf1_op_with_nz, build_spx_hex_z_mesh, load_spx_core_map,
 };
 use crate::error::{CliError, CliResult};
 use crate::gpu::bench::ptx_cache_dir_from_opt;
@@ -315,19 +314,7 @@ fn build_ecco33_spx_operator(
         ))
     })?;
     let map = load_spx_core_map()?.map;
-    let lut = SfrRegionIndices {
-        ic_mox: 0,
-        oc_mox: 1,
-        rad_blanket: 2,
-        ax_blanket: 3,
-        scp_abs: 4,
-        scp_foll: 5,
-        sac_abs: 6,
-        dimep_dil: 7,
-        neutron_guide: 7,
-        steel_refl: 8,
-        na_plenum: 9,
-    };
+    let lut = SPX_REGION_LUT;
     let (mesh, _, regs) = build_spx_hex_z_mesh(
         &map,
         HexSubdivision::Tri(1),

@@ -1845,6 +1845,81 @@ fn solve_deplete_3d_coupled_state(
     Ok((keff, phi_norm, (xs_s, neut_s, th_s)))
 }
 
+/// Shared Superphénix 3D core, `HexZMesh`, `MultiChannelThModel`, mapper, and sparsity pattern.
+struct Spx3dCoreSetup {
+    bundle: NuclearDataBundle,
+    ng: usize,
+    library_id: String,
+    lut: SfrRegionIndices,
+    map: CoreMap,
+    n_hex: usize,
+    mesh: HexZMesh,
+    ax_kinds: Vec<AxialZoneKind>,
+    cell_regions: Vec<usize>,
+    nz: usize,
+    cph: usize,
+    th_model: MultiChannelThModel,
+    mapper: ThSpatialMapper,
+    pattern: MeshSparsityPattern,
+}
+
+/// Loads the bundle, preset core map, `HexZMesh`, `MultiChannelThModel`, mapper, and sparsity pattern
+/// shared by `run_deplete_3d_bench` and `run_transient_3d_bench`.
+fn setup_spx_3d_core(
+    bundle_dir: Option<&Path>,
+    preset: SpxCorePreset,
+    subdivision: HexSubdivision,
+    nz_req: usize,
+    pin_shells: (usize, usize),
+    check_boiling: bool,
+    tag: &str,
+) -> CliResult<Spx3dCoreSetup> {
+    let bundle = load_3d_bundle(bundle_dir)?;
+    let ng = bundle.manifest().num_groups;
+    let library_id = bundle.manifest().library_id.clone();
+    let lut = resolve_spx_region_indices(&bundle)?;
+    let map = load_spx_core_map_for_preset(Some(preset))?.map;
+    let n_hex = map.assemblies.len();
+    let nz_segs = spx_nz_segs(nz_req)?;
+    let (mesh, ax_kinds, cell_regions) =
+        build_spx_hex_z_mesh(&map, subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
+    let nz = mesh.nz();
+    let cph = mesh.base_2d().cells_per_hex();
+    let dz_m: Vec<f64> = mesh
+        .z_edges()
+        .windows(2)
+        .map(|w| (w[1] - w[0]) * 1.0e-2)
+        .collect();
+    let mut th_cfg = ThModelConfig {
+        check_boiling,
+        ..ThModelConfig::default()
+    };
+    th_cfg.pin_cfg.check_melt = false;
+    let th_model =
+        build_spx_core_channels(&map, &dz_m, pin_shells.0, pin_shells.1, 10.0, th_cfg)
+            .map_err(|e| CliError::Runtime(format!("{tag} th_model: {e:?}")))?;
+    let mapper = ThSpatialMapper::from_hex_z_mesh(n_hex, cph, nz)
+        .map_err(|e| CliError::Runtime(format!("{tag} mapper: {e:?}")))?;
+    let pattern = MeshSparsityPattern::build(&mesh)
+        .map_err(|e| CliError::Runtime(format!("{tag} pattern: {e:?}")))?;
+    Ok(Spx3dCoreSetup {
+        bundle,
+        ng,
+        library_id,
+        lut,
+        map,
+        n_hex,
+        mesh,
+        ax_kinds,
+        cell_regions,
+        nz,
+        cph,
+        th_model,
+        mapper,
+        pattern,
+    })
+}
+
 /// Runs the full-core 919-SA 3D 33-group coupled `CE/LI` `CRAM-16` depletion benchmark.
 ///
 /// # Errors
@@ -1861,38 +1936,31 @@ pub(crate) fn run_deplete_3d_bench(
         .map_err(|e| CliError::Runtime(format!("mkdir {}: {e}", out_dir.display())))?;
     let t_total = Instant::now();
 
-    let bundle = load_3d_bundle(opts.bundle_dir.as_deref())?;
-    let ng = bundle.manifest().num_groups;
-    let library_id = bundle.manifest().library_id.clone();
-    let lut = resolve_spx_region_indices(&bundle)?;
-    let map_src = load_spx_core_map_for_preset(Some(opts.preset))?;
-    let map = &map_src.map;
-    let n_hex = map.assemblies.len();
-
-    let nz_segs = spx_nz_segs(opts.nz)?;
-    let (mesh, ax_kinds, cell_regions) =
-        build_spx_hex_z_mesh(map, opts.subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
-    let nz = mesh.nz();
-    let cph = mesh.base_2d().cells_per_hex();
-    let dz_m: Vec<f64> = mesh
-        .z_edges()
-        .windows(2)
-        .map(|w| (w[1] - w[0]) * 1.0e-2)
-        .collect();
-
-    let mut th_cfg = ThModelConfig::default();
-    th_cfg.pin_cfg.check_melt = false;
-    let th_model = build_spx_core_channels(
-        map,
-        &dz_m,
-        opts.pin_shells.0,
-        opts.pin_shells.1,
-        10.0,
-        th_cfg,
-    )
-    .map_err(|e| CliError::Runtime(format!("deplete3d th_model: {e:?}")))?;
-    let mapper = ThSpatialMapper::from_hex_z_mesh(n_hex, cph, nz)
-        .map_err(|e| CliError::Runtime(format!("deplete3d mapper: {e:?}")))?;
+    let Spx3dCoreSetup {
+        bundle,
+        ng,
+        library_id,
+        lut,
+        map: map_owned,
+        n_hex,
+        mesh,
+        ax_kinds,
+        cell_regions,
+        nz,
+        cph: _,
+        th_model,
+        mapper,
+        pattern,
+    } = setup_spx_3d_core(
+        opts.bundle_dir.as_deref(),
+        opts.preset,
+        opts.subdivision,
+        opts.nz,
+        opts.pin_shells,
+        ThModelConfig::default().check_boiling,
+        "deplete3d",
+    )?;
+    let map = &map_owned;
     let bc = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(SPX_T_IN_K); n_hex],
         mdot_core: KgPerS::new(SPX_MDOT_KG_S),
@@ -1906,8 +1974,6 @@ pub(crate) fn run_deplete_3d_bench(
         .solve_steady(&p_init, &bc)
         .map_err(|e| CliError::Runtime(format!("deplete3d init TH: {e:?}")))?;
 
-    let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| CliError::Runtime(format!("deplete3d pattern: {e:?}")))?;
     let nem_setup = match opts.solver {
         Deplete3dSolver::Fvm => None,
         Deplete3dSolver::Nem => Some(
@@ -3145,52 +3211,39 @@ pub(crate) fn run_transient_3d_bench(
         .map_err(|e| CliError::Runtime(format!("mkdir {}: {e}", out_dir.display())))?;
     let t_total = Instant::now();
 
-    let bundle = load_3d_bundle(opts.bundle_dir.as_deref())?;
-    let ng = bundle.manifest().num_groups;
-    let library_id = bundle.manifest().library_id.clone();
-    let lut = resolve_spx_region_indices(&bundle)?;
-    let map_src = load_spx_core_map_for_preset(Some(opts.preset))?;
-    let map = map_src.map;
-    let n_hex = map.assemblies.len();
-
-    let nz_segs = spx_nz_segs(opts.nz)?;
-    let (mesh, ax_kinds, regs_aro) =
-        build_spx_hex_z_mesh(&map, opts.subdivision, nz_segs, ng, lut, (0.0, 0.0, 0.0))?;
-    let nz = mesh.nz();
-    let cph = mesh.base_2d().cells_per_hex();
-    let n_cells = mesh.num_cells();
-    let dz_m: Vec<f64> = mesh
-        .z_edges()
-        .windows(2)
-        .map(|w| (w[1] - w[0]) * 1.0e-2)
-        .collect();
-
     // Disable hard boiling/melt aborts so full 100 s unprotected transients integrate cleanly and
     // report exact margins in telemetry.
-    let mut th_cfg = ThModelConfig {
-        check_boiling: false,
-        ..ThModelConfig::default()
-    };
-    th_cfg.pin_cfg.check_melt = false;
-    let th_model = build_spx_core_channels(
-        &map,
-        &dz_m,
-        opts.pin_shells.0,
-        opts.pin_shells.1,
-        10.0,
-        th_cfg,
-    )
-    .map_err(|e| CliError::Runtime(format!("transient3d th_model: {e:?}")))?;
-    let mapper = ThSpatialMapper::from_hex_z_mesh(n_hex, cph, nz)
-        .map_err(|e| CliError::Runtime(format!("transient3d mapper: {e:?}")))?;
+    let Spx3dCoreSetup {
+        bundle,
+        ng,
+        library_id,
+        lut,
+        map,
+        n_hex,
+        mesh,
+        ax_kinds,
+        cell_regions: regs_aro,
+        nz,
+        cph,
+        th_model,
+        mapper,
+        pattern,
+    } = setup_spx_3d_core(
+        opts.bundle_dir.as_deref(),
+        opts.preset,
+        opts.subdivision,
+        opts.nz,
+        opts.pin_shells,
+        false,
+        "transient3d",
+    )?;
+    let n_cells = mesh.num_cells();
     let cell_to_th_node: Vec<usize> = (0..n_cells)
         .map(|c| {
             let (iz, sa, _sub) = prism_cell_decode(c, n_hex, cph);
             sa * nz + iz
         })
         .collect();
-    let pattern = MeshSparsityPattern::build(&mesh)
-        .map_err(|e| CliError::Runtime(format!("transient3d pattern: {e:?}")))?;
 
     let xs_prov = Spx3dTransientXs {
         bundle: &bundle,

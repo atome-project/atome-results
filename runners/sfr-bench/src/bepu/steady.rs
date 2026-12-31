@@ -865,38 +865,25 @@ pub(super) fn out_row(o: &SpxBepuOut) -> Vec<f64> {
     ]
 }
 
-/// Runs the steady-state BEPU: `replicas` replicas (seeded by `seed`) of the coupled
-/// hot-full-power state on the bundle of `bundle_dir` (the builtin two-group bundle when
-/// `None`), and writes `nominal.csv`, `replicas.csv`, `summary.csv` and the empirical CDFs
-/// `cdf_<output>.svg` into `out_dir`.
-///
-/// # Errors
-/// Returns an error if the setup, a replica or an output fails.
-pub(super) fn run_steady_bepu(
-    out_dir: &Path,
-    prec: &SimPrecision,
-    bundle_dir: Option<&Path>,
+/// Seeded nuclear-data and `TH`-closure perturbation design shared by steady BEPU drivers.
+pub(super) struct EnsembleDesign {
+    pub(super) model: NdModel,
+    pub(super) names: Vec<String>,
+    pub(super) inputs: Vec<Vec<f64>>,
+    pub(super) edits: Vec<Vec<NdEdit>>,
+    pub(super) closures: Vec<ClosureScales>,
+}
+
+/// Samples nuclear-data edits (covariance or synthetic) and `TH` closure multipliers for
+/// `replicas` using `seed`.
+pub(super) fn sample_bepu_design(
+    bundle: &NuclearDataBundle,
+    phi_g: &[f64],
     replicas: usize,
     seed: u64,
-    backend: &mut ComputeBackend,
-) -> CliResult<SteadyBepuResult> {
-    let t0 = Instant::now();
-    fs::create_dir_all(out_dir)?;
-    // The setup solves the nominal coupled state (cold start); every replica starts from it.
-    let t = Instant::now();
-    let setup = SpxBepuSetup::new(prec, bundle_dir, backend)?;
-    let nominal_s = t.elapsed().as_secs_f64();
-    let nominal = setup.nominal;
-    let g = setup.bundle.manifest().num_groups;
-    println!(
-        "[m8c_bench] steady nominal ({}, {} cells): k_hot={:.6} T_f,peak={:.1}K in {nominal_s:.1}s (setup included)",
-        setup.label,
-        setup.n_cells(),
-        nominal.k_hot,
-        nominal.t_fuel_peak_k
-    );
-
-    let model = nd_model(&setup.bundle, replicas, seed)?;
+) -> CliResult<EnsembleDesign> {
+    let g = bundle.manifest().num_groups;
+    let model = nd_model(bundle, replicas, seed)?;
     let n_synth = match &model {
         NdModel::Synthetic(list) => list.len(),
         NdModel::Covariance(_) => 0,
@@ -919,9 +906,7 @@ pub(super) fn run_steady_bepu(
     params.extend(cl_params.iter().cloned());
     let design = Design::new(seed, replicas, params, Scheme::Random);
     let sampled = design.multipliers()?;
-    let phi_g = setup.core_group_flux();
-    let (mut names, mut inputs, edits) =
-        nd_inputs(&setup.bundle, &model, g, &phi_g, &sampled);
+    let (mut names, mut inputs, edits) = nd_inputs(bundle, &model, g, phi_g, &sampled);
     let closures: Vec<ClosureScales> = sampled
         .iter()
         .map(|m| {
@@ -938,6 +923,52 @@ pub(super) fn run_steady_bepu(
     for (row, m) in inputs.iter_mut().zip(&sampled) {
         row.extend_from_slice(&m[n_synth..n_synth + n_cl]);
     }
+    Ok(EnsembleDesign {
+        model,
+        names,
+        inputs,
+        edits,
+        closures,
+    })
+}
+
+/// Runs the steady-state BEPU: `replicas` replicas (seeded by `seed`) of the coupled
+/// hot-full-power state on the bundle of `bundle_dir` (the builtin two-group bundle when
+/// `None`), and writes `nominal.csv`, `replicas.csv`, `summary.csv` and the empirical CDFs
+/// `cdf_<output>.svg` into `out_dir`.
+///
+/// # Errors
+/// Returns an error if the setup, a replica or an output fails.
+pub(super) fn run_steady_bepu(
+    out_dir: &Path,
+    prec: &SimPrecision,
+    bundle_dir: Option<&Path>,
+    replicas: usize,
+    seed: u64,
+    backend: &mut ComputeBackend,
+) -> CliResult<SteadyBepuResult> {
+    let t0 = Instant::now();
+    fs::create_dir_all(out_dir)?;
+    // The setup solves the nominal coupled state (cold start); every replica starts from it.
+    let t = Instant::now();
+    let setup = SpxBepuSetup::new(prec, bundle_dir, backend)?;
+    let nominal_s = t.elapsed().as_secs_f64();
+    let nominal = setup.nominal;
+    println!(
+        "[m8c_bench] steady nominal ({}, {} cells): k_hot={:.6} T_f,peak={:.1}K in {nominal_s:.1}s (setup included)",
+        setup.label,
+        setup.n_cells(),
+        nominal.k_hot,
+        nominal.t_fuel_peak_k
+    );
+
+    let phi_g = setup.core_group_flux();
+    let sampled = sample_bepu_design(&setup.bundle, &phi_g, replicas, seed)?;
+    let model = sampled.model;
+    let names = sampled.names;
+    let inputs = sampled.inputs;
+    let edits = sampled.edits;
+    let closures = sampled.closures;
 
     let mut solver = SteadyBatch {
         setup: &setup,

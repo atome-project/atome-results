@@ -15,10 +15,9 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 
 use atome_data::{
-    CoreBoundaryInputs, CsrMatrixF64, DecayBranching, DecayHeatMetadata, EigenTol,
-    EscapeXsMetadata, FissionYields, FluxVec, Kelvin, KgPerS, MacroXsField, Manifest,
-    NuclearDataBundle, NuclideData, Pascal, SolverErr, ThField, ThermalHydraulicsModel,
-    TransmutationBranching, encode_strictly_ascending_f64_keys,
+    CoreBoundaryInputs, DecayHeatMetadata, EigenTol, EscapeXsMetadata, FluxVec, Kelvin,
+    KgPerS, MacroXsField, Manifest, NuclearDataBundle, NuclideData, Pascal, SolverErr,
+    ThField, ThermalHydraulicsModel,
 };
 use atome_kernel::cast::usize_to_f64;
 use atome_mesh::{BoundaryCond, GeometryEngine, RzMesh};
@@ -41,6 +40,10 @@ use atome_viz::charts::{
 use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 use atome_viz::vtk::{CellFieldView, PvdSeriesWriter};
 
+use super::{
+    DEMO_RX_SS_NAMES, Demo2gNuclideSpec, demo_2g_rx_names, demo_temp_s0_axes,
+    empty_transmutation_branching, make_demo_2g_f_factors, make_demo_2g_nuclide,
+};
 use crate::backend::ComputeBackend;
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
@@ -110,50 +113,7 @@ impl TransientScales {
 
 /// Builds a 2-group `NuclideData` entry with delayed fractions scaled by `beta_scale`.
 fn make_m6_2g_nuclide_scaled(spec: TransientNucSpec, beta_scale: f64) -> NuclideData {
-    let (n_rx, n_ss, g, idel) = (9_usize, 5_usize, 2_usize, 8_usize);
-    let mut f_factors = Vec::with_capacity(n_ss * 2 * 2 * g);
-    for _rx in 0..n_ss {
-        for t in 0..2 {
-            for s in 0..2 {
-                for grp in 0..g {
-                    f_factors.push(if grp == 1 {
-                        spec.capt_f_grid[t * 2 + s]
-                    } else {
-                        1.0
-                    });
-                }
-            }
-        }
-    }
-    let sig_a = [spec.sig_c[0] + spec.sig_f[0], spec.sig_c[1] + spec.sig_f[1]];
-    let s0_diag = [spec.s0_col0[0], spec.s0_col1[1]];
-    let sig_t = [
-        sig_a[0] + spec.s0_col0[0] + spec.s0_col0[1],
-        sig_a[1] + s0_diag[1],
-    ];
-    let mut sigma_inf = vec![0.0_f64; n_rx * g];
-    for grp in 0..g {
-        sigma_inf[grp] = sig_t[grp];
-        sigma_inf[g + grp] = sig_a[grp];
-        sigma_inf[2 * g + grp] = spec.sig_c[grp];
-        sigma_inf[3 * g + grp] = spec.sig_f[grp];
-        sigma_inf[7 * g + grp] = spec.nu[grp] * spec.sig_f[grp];
-        sigma_inf[8 * g + grp] = sig_a[grp];
-    }
-    let s0 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 3],
-        indices: vec![0, 0, 1],
-        values: vec![s0_diag[0], spec.s0_col0[1], spec.s0_col1[1]],
-    };
-    let s1 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 2],
-        indices: vec![0, 1],
-        values: vec![0.15 * s0_diag[0], 0.10 * s0_diag[1]],
-    };
+    let (g, idel) = (2_usize, 8_usize);
     let beta_tot = 0.003_707_f64 * beta_scale;
     let beta_weights = [0.032, 0.166, 0.161, 0.219, 0.180, 0.130, 0.082, 0.030];
     let mut chi_delayed = Vec::with_capacity(idel * g);
@@ -163,40 +123,27 @@ fn make_m6_2g_nuclide_scaled(spec: TransientNucSpec, beta_scale: f64) -> Nuclide
         nu_delayed
             .extend_from_slice(&[beta_tot * bw * spec.nu[0], beta_tot * bw * spec.nu[1]]);
     }
-    NuclideData {
+    make_demo_2g_nuclide(Demo2gNuclideSpec {
         zai: spec.zai,
         atomic_mass_amu: spec.mass,
-        decay_lambda_s_inv: 0.0,
-        lambda_sf_s_inv: 0.0,
-        kappa_prompt_j: 0.935 * spec.kappa_tot_j,
-        kappa_decay_j: 0.065 * spec.kappa_tot_j,
-        kappa_capture_j: 1.0e-12,
-        sigma_inf,
-        f_factors: f_factors.into(),
-        scatter_l: vec![s0, s1],
-        chi_prompt: vec![0.82, 0.18],
+        sig_c: spec.sig_c,
+        sig_f: spec.sig_f,
+        nu: spec.nu,
+        s0_col0: spec.s0_col0,
+        s0_col1: spec.s0_col1,
+        s1_diag_fracs: [0.15, 0.10],
+        kappas_j: [0.935 * spec.kappa_tot_j, 0.065 * spec.kappa_tot_j, 1.0e-12],
+        f_factors: make_demo_2g_f_factors(
+            DEMO_RX_SS_NAMES.len(),
+            spec.capt_f_grid,
+            false,
+        ),
+        chi_prompt: [0.82, 0.18],
         chi_delayed,
-        nu_prompt: vec![(1.0 - beta_tot) * spec.nu[0], (1.0 - beta_tot) * spec.nu[1]],
+        nu_prompt: [(1.0 - beta_tot) * spec.nu[0], (1.0 - beta_tot) * spec.nu[1]],
         nu_delayed,
-        decay_branching: DecayBranching {
-            mode_id: Vec::new(),
-            target_zais: Vec::new(),
-            branching_ratios: Vec::new(),
-        },
-        transmutation_branching: TransmutationBranching {
-            rx_id: Vec::new(),
-            target_zais: Vec::new(),
-            isomeric_ratios: Vec::new(),
-        },
-        fission_yields: FissionYields {
-            incident_energies_ev: Vec::new(),
-            product_zais: Vec::new(),
-            indep_yields: Vec::new(),
-            cum_yields: Vec::new(),
-            sf_product_zais: Vec::new(),
-            sf_yields: Vec::new(),
-        },
-    }
+        transmutation_branching: empty_transmutation_branching(),
+    })
 }
 
 /// Builds the 5-nuclide (`U238`, `Pu239`, `Na23`, `Fe56`, `B10`) synthetic transient library with `scales`.
@@ -293,33 +240,9 @@ pub(crate) fn build_transient_bundle_scaled(
     lib_id: &str,
     scales: TransientScales,
 ) -> CliResult<(NuclearDataBundle, Vec<u32>)> {
-    let temps = vec![600.0_f64, 1500.0];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| CliError::Runtime(format!("m6 sqrt_t: {e:?}")))?;
-    let s0_grid = vec![10.0_f64, 1000.0];
-    let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| CliError::Runtime(format!("m6 ln_s0: {e:?}")))?;
-
-    let rx_names = vec![
-        "total".to_string(),
-        "absorption".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "n2n".to_string(),
-        "np".to_string(),
-        "nalpha".to_string(),
-        "nu_fission".to_string(),
-        "dest".to_string(),
-    ];
-    let rx_ss_names = vec![
-        "total".to_string(),
-        "capture".to_string(),
-        "fission".to_string(),
-        "elastic".to_string(),
-        "p1_transport".to_string(),
-    ];
+    let (temps, sqrt_t, sqrt_t_keys, s0_grid, ln_s0, ln_s0_keys) =
+        demo_temp_s0_axes([600.0, 1500.0], [10.0, 1000.0], "m6")?;
+    let (rx_names, rx_ss_names) = demo_2g_rx_names();
     let nuclides = build_m6_nuclides(scales);
     let zais = vec![922_380, 942_390, 110_230, 260_560, 50_100];
     let delayed_lambda_s_inv = jeff8_lambdas();

@@ -21,8 +21,7 @@ use atome_data::{
     AssemblyZone, CoreBoundaryInputs, CoreMap, CsrMatrixF64, DecayHeatMetadata,
     EV_TO_JOULE, EigenTol, EscapeXsMetadata, FluxVec, Kelvin, KgPerS, MacroXsField,
     Manifest, NuclearDataBundle, NuclideData, Pascal, PinReconResult, ThField,
-    ThermalHydraulicsModel, encode_strictly_ascending_f64_keys,
-    reconstruct_core_pin_powers,
+    ThermalHydraulicsModel, reconstruct_core_pin_powers,
 };
 use atome_data::{AxialZoneKind, SfrRegionIndices, build_core_regions_3d};
 use atome_kernel::cast::{u32_to_usize, u64_to_f64, usize_to_f64, usize_to_u32};
@@ -54,6 +53,7 @@ use crate::backend::ComputeBackend;
 use crate::demos::transient::{
     TransientNucSpec, jeff8_lambdas, make_transient_2g_nuclide,
 };
+use crate::demos::{demo_2g_rx_names, demo_temp_s0_axes};
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
 use crate::write_vtk_mesh;
@@ -263,43 +263,54 @@ fn builtin_spx_nuclides() -> Vec<NuclideData> {
     ]
 }
 
-/// Builds the builtin 11-region, 2-group, schema `1.5.0` Superphénix [`NuclearDataBundle`].
-pub(crate) fn build_builtin_spx_v15_bundle() -> CliResult<NuclearDataBundle> {
-    let temps = vec![300.0_f64, 1500.0];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| CliError::Runtime(format!("spx sqrt_t: {e:?}")))?;
-    let s0_grid = vec![10.0_f64, 1000.0];
-    let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| CliError::Runtime(format!("spx ln_s0: {e:?}")))?;
-    let region_ids = vec![
-        "ic_mox".to_string(),
-        "oc_mox".to_string(),
-        "rad_blanket".to_string(),
-        "ax_blanket".to_string(),
-        "scp_abs".to_string(),
-        "scp_foll".to_string(),
-        "sac_abs".to_string(),
-        "dimep_dil".to_string(),
-        "steel_refl".to_string(),
-        "na_plenum".to_string(),
-        "neutron_guide".to_string(),
-    ];
+/// Builds the common 11-region manifest, escape metadata, and pin-reconstruction factors for
+/// the builtin Superphénix `v1.5` bundles (`2G` and `ECCO-33`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shares manifest, escape metadata, and pin-recon assembly between 2G and 33G builtin SPX bundles"
+)]
+fn finalize_builtin_spx_bundle(
+    library_id: &str,
+    bundle_sha256: &str,
+    energy_bounds_ev: Vec<f64>,
+    num_groups: usize,
+    delayed_lambda_s_inv: Vec<f64>,
+    inv_vel: Vec<f64>,
+    sph: Vec<f64>,
+    nuclides: Vec<NuclideData>,
+    label: &str,
+) -> CliResult<NuclearDataBundle> {
+    let (temps, sqrt_t, sqrt_t_keys, s0_grid, ln_s0, ln_s0_keys) =
+        demo_temp_s0_axes([300.0, 1500.0], [10.0, 1000.0], label)?;
+    let region_ids: Vec<String> = [
+        "ic_mox",
+        "oc_mox",
+        "rad_blanket",
+        "ax_blanket",
+        "scp_abs",
+        "scp_foll",
+        "sac_abs",
+        "dimep_dil",
+        "steel_refl",
+        "na_plenum",
+        "neutron_guide",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
     let n_reg = region_ids.len();
-    let nuclides = builtin_spx_nuclides();
     let zais: Vec<u32> = nuclides.iter().map(|n| n.zai).collect();
-    let delayed_lambda_s_inv = jeff8_lambdas();
+    let (rx_names, rx_ss_names) = demo_2g_rx_names();
     let manifest = Manifest {
         schema_version: "1.5.0".to_string(),
-        library_id: "BUILTIN-SPX-V15-2G".to_string(),
+        library_id: library_id.to_string(),
         sha256_provenance: "0".repeat(64),
-        bundle_sha256: "builtin-spx-v15-2g".to_string(),
+        bundle_sha256: bundle_sha256.to_string(),
         njoy_version: "2016.78".to_string(),
         openmc_version: "0.15.0".to_string(),
         hdf5_version: "2.3.0".to_string(),
-        energy_bounds_ev: vec![2.0e7, 5.0e5, 1.0e-5],
-        num_groups: 2,
+        energy_bounds_ev,
+        num_groups,
         delayed_group_count: delayed_lambda_s_inv.len(),
         delayed_lambda_s_inv,
         legendre_order_max: 1,
@@ -313,54 +324,57 @@ pub(crate) fn build_builtin_spx_v15_bundle() -> CliResult<NuclearDataBundle> {
         ln_sigma0_keys: ln_s0_keys,
         sigma0_was_reversed: false,
         region_ids,
-        rx_names: vec![
-            "total".into(),
-            "absorption".into(),
-            "capture".into(),
-            "fission".into(),
-            "n2n".into(),
-            "np".into(),
-            "nalpha".into(),
-            "nu_fission".into(),
-            "dest".into(),
-        ],
-        rx_ss_names: vec![
-            "total".into(),
-            "capture".into(),
-            "fission".into(),
-            "elastic".into(),
-            "p1_transport".into(),
-        ],
+        rx_names,
+        rx_ss_names,
         nuclide_zais: zais,
     };
-    let mut sph = vec![1.0_f64; n_reg * 2];
-    sph[4 * 2] = 0.94;
-    sph[4 * 2 + 1] = 0.86;
-    sph[6 * 2] = 0.95;
-    sph[6 * 2 + 1] = 0.88;
     let mut pin_recon = vec![None; n_reg];
     pin_recon[0] = Some(make_ring_form_factors(9, 0.06));
     pin_recon[1] = Some(make_ring_form_factors(9, 0.10));
     pin_recon[2] = Some(make_ring_form_factors(5, -0.22));
     NuclearDataBundle::try_new_with_pin_recon(
         manifest,
-        vec![1.2e-9, 1.2e-8]
-            .into_iter()
-            .cycle()
-            .take(n_reg * 2)
-            .collect(),
+        inv_vel,
         EscapeXsMetadata {
             bell_factor: 1.20,
             mean_chord_cm: vec![0.60; n_reg],
-            dancoff: vec![0.30; n_reg * 2],
-            sigma_e_cm_inv: vec![1.15; n_reg * 2],
+            dancoff: vec![0.30; n_reg * num_groups],
+            sigma_e_cm_inv: vec![1.15; n_reg * num_groups],
         },
         DecayHeatMetadata::ans51_default_23(),
         Some(sph),
         Some(pin_recon),
         nuclides,
     )
-    .map_err(|e| CliError::Runtime(format!("builtin spx v15 bundle: {e:?}")))
+    .map_err(|e| CliError::Runtime(format!("builtin {label} bundle: {e:?}")))
+}
+
+/// Builds the builtin 11-region, 2-group, schema `1.5.0` Superphénix [`NuclearDataBundle`].
+pub(crate) fn build_builtin_spx_v15_bundle() -> CliResult<NuclearDataBundle> {
+    let n_reg = 11_usize;
+    let nuclides = builtin_spx_nuclides();
+    let delayed_lambda_s_inv = jeff8_lambdas();
+    let mut sph = vec![1.0_f64; n_reg * 2];
+    sph[4 * 2] = 0.94;
+    sph[4 * 2 + 1] = 0.86;
+    sph[6 * 2] = 0.95;
+    sph[6 * 2 + 1] = 0.88;
+    let inv_vel = vec![1.2e-9, 1.2e-8]
+        .into_iter()
+        .cycle()
+        .take(n_reg * 2)
+        .collect();
+    finalize_builtin_spx_bundle(
+        "BUILTIN-SPX-V15-2G",
+        "builtin-spx-v15-2g",
+        vec![2.0e7, 5.0e5, 1.0e-5],
+        2,
+        delayed_lambda_s_inv,
+        inv_vel,
+        sph,
+        nuclides,
+        "spx v15",
+    )
 }
 
 /// Converts a dense row-major `33 × 33` matrix into a `CSR` matrix, retaining non-zeros and the
@@ -577,82 +591,14 @@ fn lift_spx_2g_nuclide_to_ecco33(
 /// Returns [`CliError`] if axis encoding, nuclide lifting, or bundle validation fails.
 pub(crate) fn build_builtin_spx_ecco33_bundle() -> CliResult<NuclearDataBundle> {
     let ng = 33_usize;
-    let temps = vec![300.0_f64, 1500.0];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")
-        .map_err(|e| CliError::Runtime(format!("spx33 sqrt_t: {e:?}")))?;
-    let s0_grid = vec![10.0_f64, 1000.0];
-    let ln_s0: Vec<f64> = s0_grid.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")
-        .map_err(|e| CliError::Runtime(format!("spx33 ln_s0: {e:?}")))?;
-    let region_ids: Vec<String> = [
-        "ic_mox",
-        "oc_mox",
-        "rad_blanket",
-        "ax_blanket",
-        "scp_abs",
-        "scp_foll",
-        "sac_abs",
-        "dimep_dil",
-        "steel_refl",
-        "na_plenum",
-        "neutron_guide",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
-    let n_reg = region_ids.len();
+    let n_reg = 11_usize;
     let delayed_lambda_s_inv = jeff8_lambdas();
     let (chi_p, chi_d) = ecco33_fission_spectra(delayed_lambda_s_inv.len());
     let nuclides: Vec<NuclideData> = builtin_spx_nuclides()
         .iter()
         .map(|nd2| lift_spx_2g_nuclide_to_ecco33(nd2, &chi_p, &chi_d))
         .collect::<Result<Vec<_>, _>>()?;
-    let zais: Vec<u32> = nuclides.iter().map(|n| n.zai).collect();
     let bounds = crate::validation::openmc_decks::ECCO33_BOUNDS_EV;
-    let manifest = Manifest {
-        schema_version: "1.5.0".to_string(),
-        library_id: "BUILTIN-SPX-ECCO33-V15".to_string(),
-        sha256_provenance: "0".repeat(64),
-        bundle_sha256: "builtin-spx-ecco33-v15".to_string(),
-        njoy_version: "2016.78".to_string(),
-        openmc_version: "0.15.0".to_string(),
-        hdf5_version: "2.3.0".to_string(),
-        energy_bounds_ev: bounds.to_vec(),
-        num_groups: ng,
-        delayed_group_count: delayed_lambda_s_inv.len(),
-        delayed_lambda_s_inv,
-        legendre_order_max: 1,
-        allow_upscatter: false,
-        temperature_grid_k: temps,
-        sqrt_t_grid: sqrt_t,
-        sqrt_t_keys,
-        sigma0_grid_b_raw: s0_grid.clone(),
-        sigma0_grid_b_asc: s0_grid,
-        ln_sigma0_grid_asc: ln_s0,
-        ln_sigma0_keys: ln_s0_keys,
-        sigma0_was_reversed: false,
-        region_ids,
-        rx_names: vec![
-            "total".into(),
-            "absorption".into(),
-            "capture".into(),
-            "fission".into(),
-            "n2n".into(),
-            "np".into(),
-            "nalpha".into(),
-            "nu_fission".into(),
-            "dest".into(),
-        ],
-        rx_ss_names: vec![
-            "total".into(),
-            "capture".into(),
-            "fission".into(),
-            "elastic".into(),
-            "p1_transport".into(),
-        ],
-        nuclide_zais: zais,
-    };
     let m_n_kg = 1.674_927_498_04e-27_f64;
     let inv_v_row: Vec<f64> = (0..ng)
         .map(|g| {
@@ -668,28 +614,35 @@ pub(crate) fn build_builtin_spx_ecco33_bundle() -> CliResult<NuclearDataBundle> 
         sph[4 * ng + g] = scp_v;
         sph[6 * ng + g] = sac_v;
     }
-    let mut pin_recon = vec![None; n_reg];
-    pin_recon[0] = Some(make_ring_form_factors(9, 0.06));
-    pin_recon[1] = Some(make_ring_form_factors(9, 0.10));
-    pin_recon[2] = Some(make_ring_form_factors(5, -0.22));
-    NuclearDataBundle::try_new_with_pin_recon(
-        manifest,
+    finalize_builtin_spx_bundle(
+        "BUILTIN-SPX-ECCO33-V15",
+        "builtin-spx-ecco33-v15",
+        bounds.to_vec(),
+        ng,
+        delayed_lambda_s_inv,
         inv_vel,
-        EscapeXsMetadata {
-            bell_factor: 1.20,
-            mean_chord_cm: vec![0.60; n_reg],
-            dancoff: vec![0.30; n_reg * ng],
-            sigma_e_cm_inv: vec![1.15; n_reg * ng],
-        },
-        DecayHeatMetadata::ans51_default_23(),
-        Some(sph),
-        Some(pin_recon),
+        sph,
         nuclides,
+        "spx ecco33",
     )
-    .map_err(|e| CliError::Runtime(format!("builtin spx ecco33 bundle: {e:?}")))
 }
 
 // - region constants section                                                         - //
+
+/// Canonical 10-region Superphénix `ECCO-33` index layout (`dimep_dil` and `neutron_guide` share `7`).
+pub(crate) const SPX_REGION_LUT: SfrRegionIndices = SfrRegionIndices {
+    ic_mox: 0,
+    oc_mox: 1,
+    rad_blanket: 2,
+    ax_blanket: 3,
+    scp_abs: 4,
+    scp_foll: 5,
+    sac_abs: 6,
+    dimep_dil: 7,
+    neutron_guide: 7,
+    steel_refl: 8,
+    na_plenum: 9,
+};
 
 /// Region IDs the Superphénix model needs from a bundle.
 const SPX_REGION_IDS: [&str; 10] = [

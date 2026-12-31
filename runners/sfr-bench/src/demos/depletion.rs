@@ -9,9 +9,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use atome_data::{
-    CsrMatrixF64, DecayBranching, DecayHeatMetadata, EV_TO_JOULE, EigenTol,
-    EscapeXsMetadata, FissionYields, FluxVec, MacroXsField, Manifest, NuclearDataBundle,
-    NuclideData, TransmutationBranching, encode_strictly_ascending_f64_keys,
+    DecayHeatMetadata, EV_TO_JOULE, EigenTol, EscapeXsMetadata, FluxVec, MacroXsField,
+    Manifest, NuclearDataBundle, NuclideData, TransmutationBranching,
 };
 use atome_depletion::{
     BatemanOptions, BreedingWeights, BundleBatemanBuilder, BurnupConfig, BurnupStepper,
@@ -34,7 +33,10 @@ use atome_viz::heatmap::{
 };
 use atome_viz::telemetry::{TelemetryRow, TelemetryWriter};
 
-use super::{DemoScale, uniform_edges};
+use super::{
+    Demo2gNuclideSpec, DemoScale, demo_2g_rx_names, demo_temp_s0_axes,
+    empty_transmutation_branching, make_demo_2g_nuclide, uniform_edges,
+};
 use crate::backend::ComputeBackend;
 use crate::error::{CliError, CliResult};
 use crate::precision::{PrecisionTier, SimPrecision};
@@ -48,67 +50,34 @@ fn demo_deplete_nuclide(
     nu: [f64; 2],
     transmutation_branching: TransmutationBranching,
 ) -> NuclideData {
-    let sig_a = [sig_c[0] + sig_f[0], sig_c[1] + sig_f[1]];
-    let sig_t = [sig_a[0] + 4.4, sig_a[1] + 5.0];
-    let nuf = [nu[0] * sig_f[0], nu[1] * sig_f[1]];
-    let sigma_inf = vec![
-        sig_t[0], sig_t[1], sig_a[0], sig_a[1], sig_c[0], sig_c[1], sig_f[0], sig_f[1],
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, nuf[0], nuf[1], sig_a[0], sig_a[1],
-    ];
-    let s0 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 3],
-        indices: vec![0, 0, 1],
-        values: vec![4.0, 0.4, 5.0],
-    };
-    let s1 = CsrMatrixF64 {
-        n_rows: 2,
-        n_cols: 2,
-        indptr: vec![0, 1, 2],
-        indices: vec![0, 1],
-        values: vec![0.4, 0.5],
-    };
-    NuclideData {
+    make_demo_2g_nuclide(Demo2gNuclideSpec {
         zai,
         atomic_mass_amu: amu,
-        decay_lambda_s_inv: 0.0,
-        lambda_sf_s_inv: 0.0,
-        kappa_prompt_j: kappa_ev * EV_TO_JOULE * 0.96,
-        kappa_decay_j: kappa_ev * EV_TO_JOULE * 0.04,
-        kappa_capture_j: 0.0,
-        sigma_inf,
-        f_factors: vec![1.0; 5 * 2 * 2 * 2].into(),
-        scatter_l: vec![s0, s1],
-        chi_prompt: vec![0.95, 0.05],
+        sig_c,
+        sig_f,
+        nu,
+        s0_col0: [4.0, 0.4],
+        s0_col1: [0.0, 5.0],
+        s1_diag_fracs: [0.10, 0.10],
+        kappas_j: [
+            kappa_ev * EV_TO_JOULE * 0.96,
+            kappa_ev * EV_TO_JOULE * 0.04,
+            0.0,
+        ],
+        f_factors: vec![1.0; 5 * 2 * 2 * 2],
+        chi_prompt: [0.95, 0.05],
         chi_delayed: vec![0.90, 0.10],
-        nu_prompt: vec![0.996 * nu[0], 0.996 * nu[1]],
+        nu_prompt: [0.996 * nu[0], 0.996 * nu[1]],
         nu_delayed: vec![0.004 * nu[0], 0.004 * nu[1]],
-        decay_branching: DecayBranching {
-            mode_id: Vec::new(),
-            target_zais: Vec::new(),
-            branching_ratios: Vec::new(),
-        },
         transmutation_branching,
-        fission_yields: FissionYields {
-            incident_energies_ev: Vec::new(),
-            product_zais: Vec::new(),
-            indep_yields: Vec::new(),
-            cum_yields: Vec::new(),
-            sf_product_zais: Vec::new(),
-            sf_yields: Vec::new(),
-        },
-    }
+    })
 }
 
 /// Builds the synthetic 2-group depletion `NuclearDataBundle` (`U238`, `Pu239`, `Pu240`).
 pub(crate) fn demo_deplete_bundle() -> CliResult<NuclearDataBundle> {
-    let temps = vec![300.0_f64, 1200.0_f64];
-    let sqrt_t: Vec<f64> = temps.iter().map(|t| t.sqrt()).collect();
-    let sqrt_t_keys = encode_strictly_ascending_f64_keys(&sqrt_t, "sqrt_t")?;
-    let s0_asc = vec![10.0_f64, 10_000.0_f64];
-    let ln_s0: Vec<f64> = s0_asc.iter().map(|s| s.ln()).collect();
-    let ln_s0_keys = encode_strictly_ascending_f64_keys(&ln_s0, "ln_s0")?;
+    let (temps, sqrt_t, sqrt_t_keys, s0_asc, ln_s0, ln_s0_keys) =
+        demo_temp_s0_axes([300.0, 1200.0], [10.0, 10_000.0], "demo deplete")?;
+    let (rx_names, rx_ss_names) = demo_2g_rx_names();
     let u238 = demo_deplete_nuclide(
         922_380,
         238.051,
@@ -142,11 +111,7 @@ pub(crate) fn demo_deplete_bundle() -> CliResult<NuclearDataBundle> {
         [0.30, 0.50],
         [0.25, 0.02],
         [3.0, 2.8],
-        TransmutationBranching {
-            rx_id: Vec::new(),
-            target_zais: Vec::new(),
-            isomeric_ratios: Vec::new(),
-        },
+        empty_transmutation_branching(),
     );
     let manifest = Manifest {
         schema_version: "1.0.0".to_string(),
@@ -171,24 +136,8 @@ pub(crate) fn demo_deplete_bundle() -> CliResult<NuclearDataBundle> {
         ln_sigma0_keys: ln_s0_keys,
         sigma0_was_reversed: false,
         region_ids: vec!["core".to_string(), "blanket".to_string()],
-        rx_names: vec![
-            "total".into(),
-            "absorption".into(),
-            "capture".into(),
-            "fission".into(),
-            "n2n".into(),
-            "np".into(),
-            "nalpha".into(),
-            "nu_fission".into(),
-            "dest".into(),
-        ],
-        rx_ss_names: vec![
-            "total".into(),
-            "capture".into(),
-            "fission".into(),
-            "elastic".into(),
-            "p1_transport".into(),
-        ],
+        rx_names,
+        rx_ss_names,
         nuclide_zais: vec![922_380, 942_390, 942_400],
     };
     NuclearDataBundle::try_new(
