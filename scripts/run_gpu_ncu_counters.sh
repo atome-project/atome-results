@@ -123,7 +123,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   if [[ "${WANT_ASTRO}" -eq 1 ]]; then
     echo "  [astro/stars]     ncu_astro_stars.csv      -k regex:stars_ --launch-count 7 (512x288)"
     echo "  [astro/bh]        ncu_astro_bh.csv         -k regex:(grrt_|postproc_) --launch-skip 1 --launch-count 12 (256x144 kerr)"
-    echo "  [astro/galaxy]    ncu_astro_galaxy.csv     -k regex:galaxy_(tree_|sph_|volrt_|lbvh_karras|lbvh_merge) --launch-count 12 (16k spiral+volrt)"
+    echo "  [astro/galaxy]    ncu_astro_galaxy.csv     -k regex:galaxy_(tree_|sph_|volrt_|lbvh_karras|lbvh_merge) --launch-count 16 (16k spiral+sph+volrt)"
   fi
   echo "[aggregate] ${OUT_DIR}/ncu_all_layers_summary.csv + ${OUT_DIR}/NCU_CACHE_BRANCH_REPORT.md"
   exit 0
@@ -220,7 +220,7 @@ if [[ "${WANT_MC}" -eq 1 ]]; then
     run_ncu_target "mc/spx_cmp_het_100k" "${OUT_DIR}/ncu_mc_spx100k.csv" \
       --launch-skip 10 --launch-count 24 -- \
       "${MC_BIN}" run --deck spx-cmp-het ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"} \
-      --backend gpu --histories 100000 --batches 2 --inactive 0 --seed 42 --physics ce --order energy
+      --backend gpu --histories 100000 --batches 1 --inactive 0 --seed 42 --physics ce --order energy
   else
     atome_log_warn "Missing ${MC_BIN}; skipping MC NCU capture"
   fi
@@ -246,8 +246,8 @@ if [[ "${WANT_ASTRO}" -eq 1 ]]; then
 
   if [[ -x "${ASTRO_TARGET}/atome-galaxy" ]]; then
     run_ncu_target "astro/galaxy_lbvh_volrt" "${OUT_DIR}/ncu_astro_galaxy.csv" \
-      -k "regex:galaxy_(tree_|sph_|volrt_|lbvh_karras|lbvh_merge)" --launch-count 12 -- \
-      "${ASTRO_TARGET}/atome-galaxy" --mode spiral --solver lbvh --gpu --particles 16384 --steps 1 --width 320 --height 180 --volrt --volrt-preset tiny --out-dir "${TMP_WL}/a_gal"
+      -k "regex:galaxy_(tree_|sph_|volrt_|lbvh_karras|lbvh_merge)" --launch-count 16 -- \
+      "${ASTRO_TARGET}/atome-galaxy" --mode spiral --solver sph --gpu --particles 16384 --steps 1 --width 320 --height 180 --volrt --volrt-preset tiny --out-dir "${TMP_WL}/a_gal"
   else
     atome_log_warn "Missing ${ASTRO_TARGET}/atome-galaxy; skipping Galaxy NCU capture"
   fi
