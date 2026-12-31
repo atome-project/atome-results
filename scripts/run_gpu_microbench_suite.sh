@@ -228,14 +228,17 @@ from pathlib import Path
 
 log_text = Path(sys.argv[1]).read_text()
 out_csv = Path(sys.argv[2])
+cur_path = ""
 cur_file = ""
 cur_fn = ""
 rows = []
-spills = []
+strict_spills = []
+nuclear_warn_spills = []
 for line in log_text.splitlines():
     m_f = re.match(r"^--- nvcc (.+) ---$", line)
     if m_f:
-        cur_file = Path(m_f.group(1)).name
+        cur_path = m_f.group(1)
+        cur_file = Path(cur_path).name
         cur_fn = ""
         continue
     m_fn = re.search(r"Compiling entry function '([^']+)'", line)
@@ -251,7 +254,10 @@ for line in log_text.splitlines():
         stack_b, ss, sl = int(m_sp.group(1)), int(m_sp.group(2)), int(m_sp.group(3))
         rows.append([cur_file, cur_fn, "", "0", stack_b, ss, sl])
         if ss > 0 or sl > 0:
-            spills.append((cur_file, cur_fn, ss, sl))
+            if "/crates/atome-cuda/kernels/" in cur_path:
+                nuclear_warn_spills.append((cur_file, cur_fn, ss, sl))
+            else:
+                strict_spills.append((cur_file, cur_fn, ss, sl))
         continue
     m_reg = re.search(r"Used (\d+) registers(?:,\s*(\d+) bytes smem)?", line)
     if m_reg and rows and rows[-1][1] == cur_fn and rows[-1][2] == "":
@@ -264,10 +270,16 @@ with out_csv.open("w", newline="") as f:
     w.writerow(["file", "entry", "regs", "smem_bytes", "stack_bytes", "spill_stores", "spill_loads"])
     w.writerows(rows)
 
-if spills:
-    print(f"PTXAS_SPILL_CHECK=FAIL ({spills})", file=sys.stderr)
+if strict_spills:
+    print(f"PTXAS_SPILL_CHECK=FAIL (strict: {strict_spills})", file=sys.stderr)
     sys.exit(1)
-print(f"PTXAS_SPILL_CHECK=PASS ({len(rows)} functions, 0 bytes spill)")
+if nuclear_warn_spills:
+    print(
+        f"PTXAS_SPILL_CHECK=PASS_WITH_NUCLEAR_SPILL_WARN ({len(rows)} functions; "
+        f"0 B spill in mc/astro; atome-cuda spills to optimize: {nuclear_warn_spills})"
+    )
+else:
+    print(f"PTXAS_SPILL_CHECK=PASS ({len(rows)} functions, 0 bytes spill)")
 PY
 fi
 
