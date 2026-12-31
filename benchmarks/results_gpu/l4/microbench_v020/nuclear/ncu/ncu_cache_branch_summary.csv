@@ -1,0 +1,4 @@
+kernel,launches,duration_us,dram_pct,l1_hit_pct,l1_miss_pct,l2_hit_pct,l2_miss_pct,branch_eff_pct,avg_div_branches,active_threads_per_warp,occupancy,regs_per_thread,spill_requests
+sp3_compact_extract_diag_inv_f32,16,65.12,39.70,72.24,27.76,64.36,35.64,100.00,0.00,32.00,85.49%,22,0
+sp3_compact_spmv_dot_alpha_f64,2,186.80,78.99,52.38,47.62,62.14,37.86,75.67,95.58,25.82,94.12%,40,0
+sp3_compact_spmv_f64,2,172.24,86.88,54.75,45.25,59.97,40.03,60.83,150.52,22.28,89.34%,40,0

@@ -1,0 +1,190 @@
+[gpu_bench] slot=l4 detected='NVIDIA L4 (8.9)' mode=timeline label=full_gpu_nsys
+[gpu_bench] out=/content/atome_work/atome-nuclear/export/gpu_bench/l4/full_gpu_nsys ptx=/root/.cache/atome/ptx_cache
+make: Entering directory '/content/atome_work/atome-results'
+RUSTFLAGS="-C target-cpu=native ${RUSTFLAGS:-}" cargo build --release --manifest-path "/content/atome_work/atome-results/runners/sfr-bench/Cargo.toml" --no-default-features --features cuda --locked
+    Finished `release` profile [optimized] target(s) in 0.18s
+make: Leaving directory '/content/atome_work/atome-results'
+make: Entering directory '/content/atome_work/atome-results'
+make: Leaving directory '/content/atome_work/atome-results'
+[profile-gpu] assembling 919-SA Tri(1) x 40L x 33G ECCO-33 operator...
+Atome GPU Performance Profiler (Dev/Tuning — export/gpu_bench only)
+Device: NVIDIA L4 (sm_89) | Peak BW: 300.0 GB/s (known_table) | Gates: 33G <= 1.00s, VRAM <= 6144 MiB, BW >= 65% peak
+Kernel             Scale                 B   Min(ms)   Med(ms)   p95(ms) BW(GB/s)   %Peak     VRAM  Gate           Stat
+spmv_bsr           220560cells           1     0.053     0.053     0.053   703.88 234.63%    288.0  >=65% peak     INFO
+spmv_dot           220560cells           1     0.060     0.060     0.060   681.34 227.11%    288.0  >=65% peak     INFO
+pcg_1g             220560cells_g0        1     6.015     6.100     6.100   587.94 195.98%   1440.0  >=50% peak     INFO
+scatter_33g        220560x33G            1     0.784     0.785     0.785   296.83  98.94%   1440.0  zero-sync      INFO
+spx33g_sp3         220560x33G            1  2772.474  2772.474  2772.474     0.42   0.14%   2272.0  <= 1.00s       FAIL
+pin_recon          117493pins            1     0.015     0.017     0.017   109.43  36.48%    256.0  >=65% peak     INFO
+cram16             2048z_16n             1     2.581     2.582     2.582     3.76   1.25%    256.0  <=300MiB ws    INFO
+pcie_h2d           111.1MiB              1    24.409    24.410    24.410     4.77   1.59%    352.0  zero per-iter  INFO
+pcie_d2h           111.1MiB              1    24.815    24.981    24.981     4.66   1.55%    352.0  zero per-iter  INFO
+th_mox_fluid       358SAx40L             1   343.968   344.030   344.030     0.45   0.15%    654.0  >=65% peak     INFO
+th_mox_tdma        97018pins             1   514.748   514.842   514.842     0.42   0.14%    654.0  >=65% peak     INFO
+th_rb_fluid        225SAx40L             1    42.198    42.482    42.482     0.79   0.26%    398.0  >=65% peak     INFO
+th_rb_tdma         20475pins             1    76.905    76.919    76.919     0.60   0.20%    398.0  >=65% peak     INFO
+
+33G 1G-odCMFD Stage Attribution (220,560 x 33G):
+Stage                 Wall(s)   %Total  Notes
+setup_upload           0.2982   10.76%  Resident tables + BSR/dedup upload & NVRTC diag_inv
+h2d_copy               0.0023    0.08%  31 prolongation ratio uploads (+ warm start)
+gpu_fine_pcg           1.0254   36.98%  33G device sweeps: scatter + PCG + F x (34 sweeps)
+d2h_copy               0.2709    9.77%  31 device restrictions + node data D2H
+host_cmfd_coarse       0.4390   15.84%  31 node assemblies (host) + coarse eigensolves (device 0.225 s) (keff=0.9751505)
+other_overhead         0.7366   26.57%  Device fission/deltas/residual + host driver
+total                  2.7725  100.00%  Peak VRAM 2272.00 MiB
+
+ATG Blackwell INT8 -> i64 -> FP64 vs. Native FP64:
+case,batch,m,n,k,mode,n_slices,median_ms,eff_gflops,speedup_vs_fp64,rel_l2_err,max_abs_i64_acc,wraparound_free
+scatter_33g,2048,33,33,33,fp64_native,0,0.756736,194.517,1.000,0.000e0,0,true
+scatter_33g,2048,33,33,33,atg_s4_dp4a,4,0.404320,364.063,1.872,3.121e-9,150547,true
+scatter_33g,2048,33,33,33,atg_s4_tc,4,1.365728,107.780,0.554,3.121e-9,150547,true
+scatter_33g,2048,33,33,33,atg_s6_dp4a,6,0.687936,213.970,1.100,1.302e-13,150547,true
+scatter_33g,2048,33,33,33,atg_s6_tc,6,1.944320,75.707,0.389,1.302e-13,150547,true
+scatter_33g,2048,33,33,33,atg_s8_dp4a,8,1.097120,134.168,0.690,2.467e-16,150547,true
+scatter_33g,2048,33,33,33,atg_s8_tc,8,2.651264,55.520,0.285,2.467e-16,150547,true
+cram_64x64,256,64,64,64,fp64_native,0,0.694400,193.286,1.000,0.000e0,0,true
+cram_64x64,256,64,64,64,atg_s4_tc,4,0.229728,584.246,3.023,3.120e-9,213065,true
+cram_64x64,256,64,64,64,atg_s6_tc,6,0.325536,412.298,2.133,1.303e-13,213065,true
+cram_64x64,256,64,64,64,atg_s8_tc,8,0.446528,300.581,1.555,3.098e-16,213065,true
+dense_128x128,64,128,128,128,fp64_native,0,1.367584,196.284,1.000,0.000e0,0,true
+dense_128x128,64,128,128,128,atg_s4_tc,4,0.344640,778.887,3.968,3.118e-9,333507,true
+dense_128x128,64,128,128,128,atg_s6_tc,6,0.520896,515.334,2.625,1.302e-13,333507,true
+dense_128x128,64,128,128,128,atg_s8_tc,8,0.723904,370.816,1.889,4.087e-16,333507,true
+
+Collecting data...
+Generating '/tmp/nsys-report-06f1.qdstrm'
+[1/8] [0%                          ] nsys_timeline.nsys-rep[1/8] [0%                          ] nsys_timeline.nsys-rep[1/8] [13%                         ] nsys_timeline.nsys-rep[1/8] [====26%                     ] nsys_timeline.nsys-rep[1/8] [=======39%                  ] nsys_timeline.nsys-rep[1/8] [===========53%              ] nsys_timeline.nsys-rep[1/8] [===============66%          ] nsys_timeline.nsys-rep[1/8] [=================74%        ] nsys_timeline.nsys-rep[1/8] [========================100%] nsys_timeline.nsys-rep[1/8] [========================100%] nsys_timeline.nsys-rep
+[2/8] [0%                          ] nsys_timeline.sqlite[2/8] [1%                          ] nsys_timeline.sqlite[2/8] [2%                          ] nsys_timeline.sqlite[2/8] [3%                          ] nsys_timeline.sqlite[2/8] [4%                          ] nsys_timeline.sqlite[2/8] [5%                          ] nsys_timeline.sqlite[2/8] [6%                          ] nsys_timeline.sqlite[2/8] [7%                          ] nsys_timeline.sqlite[2/8] [8%                          ] nsys_timeline.sqlite[2/8] [9%                          ] nsys_timeline.sqlite[2/8] [10%                         ] nsys_timeline.sqlite[2/8] [11%                         ] nsys_timeline.sqlite[2/8] [12%                         ] nsys_timeline.sqlite[2/8] [13%                         ] nsys_timeline.sqlite[2/8] [14%                         ] nsys_timeline.sqlite[2/8] [=15%                        ] nsys_timeline.sqlite[2/8] [=16%                        ] nsys_timeline.sqlite[2/8] [=17%                        ] nsys_timeline.sqlite[2/8] [==18%                       ] nsys_timeline.sqlite[2/8] [==19%                       ] nsys_timeline.sqlite[2/8] [==20%                       ] nsys_timeline.sqlite[2/8] [==21%                       ] nsys_timeline.sqlite[2/8] [===22%                      ] nsys_timeline.sqlite[2/8] [===23%                      ] nsys_timeline.sqlite[2/8] [===24%                      ] nsys_timeline.sqlite[2/8] [====25%                     ] nsys_timeline.sqlite[2/8] [====26%                     ] nsys_timeline.sqlite[2/8] [====27%                     ] nsys_timeline.sqlite[2/8] [====28%                     ] nsys_timeline.sqlite[2/8] [=====29%                    ] nsys_timeline.sqlite[2/8] [=====30%                    ] nsys_timeline.sqlite[2/8] [=====31%                    ] nsys_timeline.sqlite[2/8] [=====32%                    ] nsys_timeline.sqlite[2/8] [======33%                   ] nsys_timeline.sqlite[2/8] [======34%                   ] nsys_timeline.sqlite[2/8] [======35%                   ] nsys_timeline.sqlite[2/8] [=======36%                  ] nsys_timeline.sqlite[2/8] [=======37%                  ] nsys_timeline.sqlite[2/8] [=======38%                  ] nsys_timeline.sqlite[2/8] [=======39%                  ] nsys_timeline.sqlite[2/8] [========40%                 ] nsys_timeline.sqlite[2/8] [========41%                 ] nsys_timeline.sqlite[2/8] [========42%                 ] nsys_timeline.sqlite[2/8] [=========43%                ] nsys_timeline.sqlite[2/8] [=========44%                ] nsys_timeline.sqlite[2/8] [=========45%                ] nsys_timeline.sqlite[2/8] [=========46%                ] nsys_timeline.sqlite[2/8] [==========47%               ] nsys_timeline.sqlite[2/8] [==========48%               ] nsys_timeline.sqlite[2/8] [==========49%               ] nsys_timeline.sqlite[2/8] [===========50%              ] nsys_timeline.sqlite[2/8] [===========51%              ] nsys_timeline.sqlite[2/8] [===========52%              ] nsys_timeline.sqlite[2/8] [===========53%              ] nsys_timeline.sqlite[2/8] [============54%             ] nsys_timeline.sqlite[2/8] [============55%             ] nsys_timeline.sqlite[2/8] [============56%             ] nsys_timeline.sqlite[2/8] [============57%             ] nsys_timeline.sqlite[2/8] [=============58%            ] nsys_timeline.sqlite[2/8] [=============59%            ] nsys_timeline.sqlite[2/8] [=============60%            ] nsys_timeline.sqlite[2/8] [==============61%           ] nsys_timeline.sqlite[2/8] [==============62%           ] nsys_timeline.sqlite[2/8] [==============63%           ] nsys_timeline.sqlite[2/8] [==============64%           ] nsys_timeline.sqlite[2/8] [===============65%          ] nsys_timeline.sqlite[2/8] [===============66%          ] nsys_timeline.sqlite[2/8] [===============67%          ] nsys_timeline.sqlite[2/8] [================68%         ] nsys_timeline.sqlite[2/8] [================69%         ] nsys_timeline.sqlite[2/8] [================70%         ] nsys_timeline.sqlite[2/8] [================71%         ] nsys_timeline.sqlite[2/8] [=================72%        ] nsys_timeline.sqlite[2/8] [=================73%        ] nsys_timeline.sqlite[2/8] [=================74%        ] nsys_timeline.sqlite[2/8] [==================75%       ] nsys_timeline.sqlite[2/8] [==================76%       ] nsys_timeline.sqlite[2/8] [==================77%       ] nsys_timeline.sqlite[2/8] [==================78%       ] nsys_timeline.sqlite[2/8] [===================79%      ] nsys_timeline.sqlite[2/8] [===================80%      ] nsys_timeline.sqlite[2/8] [===================81%      ] nsys_timeline.sqlite[2/8] [===================82%      ] nsys_timeline.sqlite[2/8] [====================83%     ] nsys_timeline.sqlite[2/8] [====================84%     ] nsys_timeline.sqlite[2/8] [====================85%     ] nsys_timeline.sqlite[2/8] [=====================86%    ] nsys_timeline.sqlite[2/8] [=====================87%    ] nsys_timeline.sqlite[2/8] [=====================88%    ] nsys_timeline.sqlite[2/8] [=====================89%    ] nsys_timeline.sqlite[2/8] [======================90%   ] nsys_timeline.sqlite[2/8] [======================91%   ] nsys_timeline.sqlite[2/8] [======================92%   ] nsys_timeline.sqlite[2/8] [=======================93%  ] nsys_timeline.sqlite[2/8] [=======================94%  ] nsys_timeline.sqlite[2/8] [=======================95%  ] nsys_timeline.sqlite[2/8] [=======================96%  ] nsys_timeline.sqlite[2/8] [========================97% ] nsys_timeline.sqlite[2/8] [========================98% ] nsys_timeline.sqlite[2/8] [========================99% ] nsys_timeline.sqlite[2/8] [========================100%] nsys_timeline.sqlite[2/8] [========================100%] nsys_timeline.sqlite
+SKIPPED: /content/atome_work/atome-nuclear/export/gpu_bench/l4/full_gpu_nsys/nsys_timeline.sqlite does not contain NV Tools Extension (NVTX) data.
+[3/8] Executing 'nvtx_sum' stats report
+[4/8] Executing 'osrt_sum' stats report
+
+ Time (%)  Total Time (ns)  Num Calls     Avg (ns)         Med (ns)        Min (ns)        Max (ns)      StdDev (ns)            Name         
+ --------  ---------------  ---------  ---------------  ---------------  -------------  --------------  -------------  ----------------------
+     55.0   33,585,280,074        847     39,652,042.6          7,705.0          1,012  14,673,156,574  516,276,433.4  futex                 
+     24.6   15,046,198,310        182     82,671,419.3    100,145,348.0          1,489     328,575,232   41,848,541.9  poll                  
+     19.6   12,000,249,406          3  4,000,083,135.3  4,000,086,364.0  4,000,037,823   4,000,125,219       43,787.4  pthread_cond_timedwait
+      0.6      374,080,653      1,237        302,409.6         33,254.0          1,000     143,585,130    4,111,842.6  ioctl                 
+      0.1       59,941,947         33      1,816,422.6        482,633.0         48,423      15,975,286    4,097,058.4  pthread_join          
+      0.0       25,355,501          5      5,071,100.2      5,070,859.0      5,067,832       5,075,013        2,595.0  nanosleep             
+      0.0        6,842,895        146         46,869.1          8,493.0          1,334       1,137,545      142,598.2  mmap64                
+      0.0        3,465,070        100         34,650.7         21,709.0         14,383         222,498       35,144.4  pthread_create        
+      0.0        2,113,392         95         22,246.2          9,283.0          2,868         340,592       47,575.9  munmap                
+      0.0        1,862,286          5        372,457.2        367,154.0        355,999         399,966       17,459.4  posix_spawnp          
+      0.0        1,679,172         25         67,166.9          6,302.0          1,328         500,591      136,572.1  fread                 
+      0.0        1,136,818         59         19,268.1          3,523.0          1,123         484,023       67,205.7  read                  
+      0.0        1,023,255         94         10,885.7          6,812.0          1,982         192,342       21,441.9  mprotect              
+      0.0        1,010,419        214          4,721.6          3,158.5          1,186          35,571        4,519.1  fopen                 
+      0.0          996,921         89         11,201.4          2,769.0          1,004         167,096       33,895.5  close                 
+      0.0          960,619        104          9,236.7          6,712.5          1,615          68,243        9,505.6  open64                
+      0.0          933,056         19         49,108.2          8,688.0          2,635         267,720       85,104.4  mmap                  
+      0.0          898,668         26         34,564.2         32,192.5         31,598          55,970        5,562.3  fgets                 
+      0.0          629,871          6        104,978.5        108,715.5         81,918         120,957       13,613.7  pthread_cond_wait     
+      0.0          626,631         17         36,860.6         39,651.0         10,477          64,058       17,619.3  sem_timedwait         
+      0.0          537,303          3        179,101.0         47,565.0         29,679         460,059      243,481.1  pthread_rwlock_wrlock 
+      0.0          190,615         29          6,572.9          6,033.0          1,013          26,249        4,767.7  write                 
+      0.0          190,568        119          1,601.4          1,216.0          1,002           4,997          890.3  fclose                
+      0.0          182,601         40          4,565.0          5,156.5          1,013          10,143        2,431.6  statx                 
+      0.0          103,781         23          4,512.2          4,450.0          1,814           7,713        2,296.8  pipe2                 
+      0.0           90,333         21          4,301.6          4,613.0          1,597           8,582        2,022.7  open                  
+      0.0           88,585          5         17,717.0         16,043.0         15,970          24,480        3,781.0  waitpid               
+      0.0           66,437          9          7,381.9          8,469.0          1,000          10,137        2,916.2  fflush                
+      0.0           35,593         18          1,977.4          1,851.5          1,006           4,056          790.9  fcntl                 
+      0.0           34,060          6          5,676.7          5,802.0          5,198           6,199          394.3  pthread_cond_broadcast
+      0.0           22,002          2         11,001.0         11,001.0          8,365          13,637        3,727.9  socket                
+      0.0           16,663          7          2,380.4          2,312.0          2,026           3,210          391.0  fwrite                
+      0.0           14,411          1         14,411.0         14,411.0         14,411          14,411            0.0  connect               
+      0.0           12,368          1         12,368.0         12,368.0         12,368          12,368            0.0  pthread_rwlock_rdlock 
+      0.0            2,220          1          2,220.0          2,220.0          2,220           2,220            0.0  signal                
+      0.0            1,787          1          1,787.0          1,787.0          1,787           1,787            0.0  listen                
+      0.0            1,335          1          1,335.0          1,335.0          1,335           1,335            0.0  bind                  
+
+[5/8] Executing 'cuda_api_sum' stats report
+
+ Time (%)  Total Time (ns)  Num Calls    Avg (ns)      Med (ns)    Min (ns)    Max (ns)      StdDev (ns)             Name           
+ --------  ---------------  ---------  -------------  -----------  --------  -------------  -------------  -------------------------
+     33.7    3,039,553,203         27  112,576,044.6  2,295,390.0     9,044  1,542,840,547  349,536,515.1  cuStreamSynchronize      
+     33.1    2,985,336,752        243   12,285,336.4      1,978.0       671    515,307,811   68,544,790.4  cuEventSynchronize       
+     21.2    1,908,994,980      2,648      720,919.6    387,395.5    10,770     81,511,096    2,682,367.2  cuMemcpyDtoHAsync_v2     
+      9.7      871,053,657        489    1,781,295.8    762,612.0     2,861     25,041,971    3,370,574.0  cuMemcpyHtoDAsync_v2     
+      1.8      158,359,008     37,813        4,188.0      3,887.0     3,176      2,527,363       13,049.6  cuLaunchKernel           
+      0.2       18,010,231        433       41,594.1      3,827.0       709      8,458,300      408,849.5  cuMemAllocAsync          
+      0.2       16,946,025          6    2,824,337.5  1,856,633.0   165,450      6,766,452    2,867,377.0  cuModuleLoadData         
+      0.1       12,585,327      1,180       10,665.5      9,978.5     8,940         25,719        2,269.8  cuMemcpyDtoDAsync_v2     
+      0.1        7,016,999      1,437        4,883.1      2,618.0     1,815         45,945        5,669.3  cuMemsetD8Async          
+      0.0        1,341,086         17       78,887.4     51,329.0     7,969        566,489      128,390.2  cuMemGetInfo_v2          
+      0.0        1,081,353          6      180,225.5    184,332.0    19,933        416,495      146,025.5  cuModuleUnload           
+      0.0        1,043,246      1,028        1,014.8        350.0       190        470,899       14,798.5  cuEventDestroy_v2        
+      0.0          953,202          1      953,202.0    953,202.0   953,202        953,202            0.0  cuCtxSynchronize         
+      0.0          859,788        433        1,985.7      1,451.0       880         16,766        2,168.1  cuMemFreeAsync           
+      0.0          829,383      1,028          806.8        468.5       218         28,505        1,205.6  cuEventCreate            
+      0.0          761,219        162        4,698.9      2,520.5     1,618         24,300        4,405.0  cuEventRecord            
+      0.0            1,000          1        1,000.0      1,000.0     1,000          1,000            0.0  cuMemPoolTrimTo          
+      0.0              772          1          772.0        772.0       772            772            0.0  cuCtxSetCurrent          
+      0.0              617          1          617.0        617.0       617            617            0.0  cuDeviceGetDefaultMemPool
+
+[6/8] Executing 'cuda_gpu_kern_sum' stats report
+
+ Time (%)  Total Time (ns)  Instances    Avg (ns)       Med (ns)      Min (ns)    Max (ns)     StdDev (ns)                     Name                  
+ --------  ---------------  ---------  -------------  -------------  ----------  -----------  -------------  ----------------------------------------
+     47.2    3,548,985,475         12  295,748,789.6  295,188,841.0  76,879,319  515,295,311  228,589,165.7  subchannel_pin_tdma_f64                 
+     30.8    2,318,049,853         12  193,170,821.1  193,182,726.5  42,156,686  343,993,183  157,481,639.0  subchannel_axial_march_block_f64        
+      3.4      256,907,759      1,128      227,755.1      229,279.0      23,424      263,679       16,475.8  sp3_compact_pcg_init_res_precond_f32_f64
+      3.1      231,068,412      6,072       38,054.7       57,472.0       2,240      216,383       31,486.5  sp3_compact_spmv_dot_alpha_f64          
+      2.0      148,519,273      6,066       24,483.9       37,152.0       2,239       53,696       19,227.5  sp3_pcg_xr_precond_dots_beta_f32_f64    
+      1.4      108,856,831      1,359       80,100.7      100,832.0      14,816      120,416       32,471.4  sp3_group_scatter_rhs_f64               
+      1.4      108,676,027         66    1,646,606.5    1,632,026.5   1,605,403    1,690,427       29,188.2  cmfd_fission_f64                        
+      1.3       97,928,865         31    3,158,995.6    3,164,726.0   3,072,951    3,209,845       38,045.1  cmfd_collapse_cells_1g_f64              
+      1.1       83,866,799        411      204,055.5        1,728.0       1,504    1,006,461      371,611.1  cmfd_scale_f64                          
+      1.1       80,115,577         31    2,584,373.5    2,585,751.0   2,572,504    2,599,383        7,602.8  cmfd_restrict_faces_f64                 
+      1.0       72,304,789        579      124,878.7        1,696.0       1,504    1,012,636      327,538.2  cmfd_scale_copy_f64                     
+      0.8       61,292,607         31    1,977,180.9    1,977,178.0   1,972,506    1,986,905        2,949.1  cmfd_delta_partials_f64                 
+      0.7       55,060,297        510      107,961.4        4,800.0       4,160    1,026,268      277,756.0  cmfd_dot3_partials_f64                  
+      0.7       51,083,500         54      945,990.7      507,598.0     220,543    2,692,279      815,131.2  atg_ozaki_gemm_tiled_s8_f64             
+      0.6       47,609,866      2,442       19,496.3       24,224.0       1,408       27,040        9,577.6  coarse_bicg_spmv_ts_f64                 
+      0.6       42,328,027      2,442       17,333.3       21,504.0       1,376       24,192        8,425.9  coarse_bicg_spmv_rv_f64                 
+      0.4       29,673,019      6,066        4,891.7        3,904.0       3,392        8,320        1,399.7  sp3_pcg_update_p_dev_f64                
+      0.4       26,680,273      2,442       10,925.6       13,568.0       1,376       16,095        5,427.8  coarse_bicg_xr_rho_f64                  
+      0.4       26,558,059         35      758,801.7      757,470.0     750,589      769,821        5,069.9  sp3_init_phi0_cell_all_f64              
+      0.4       26,458,443         31      853,498.2      852,286.0     846,877      875,102        5,568.3  cmfd_prolong_f64                        
+      0.2       16,773,476         18      931,859.8      748,957.0     686,237    1,363,003      312,043.0  atg_fp64_gemm_batched_ref               
+      0.2       15,488,013          6    2,581,335.5    2,578,407.5   2,570,040    2,605,880       13,627.2  cram16_batched_ipf_f64                  
+      0.2       13,281,071      2,442        5,438.6        6,368.0       1,376        7,328        2,096.6  coarse_bicg_p_y_f64                     
+      0.2       12,978,482         18      721,026.8      678,653.5     377,055    1,095,772      292,625.8  atg_ozaki_gemm_batched_s8_f64           
+      0.2       12,169,368      2,442        4,983.4        5,888.0       1,376        6,592        1,840.2  coarse_bicg_s_z_f64                     
+      0.1        7,080,640      1,128        6,277.2        6,208.0       5,760        7,552          323.0  sp3_update_phi0_group_f64               
+      0.1        6,027,873         39      154,560.8      175,263.0      44,736      233,503       48,260.0  sp3_compact_spmv_f64                    
+      0.1        4,727,545      1,128        4,191.1        4,160.0       3,488        5,248          299.6  sp3_pcg_init_scalars_tol_f64            
+      0.0        2,733,656         31       88,182.5       88,512.0      84,224       92,991        2,098.7  cmfd_aggregate_nodes_1g_f64             
+      0.0        2,275,832        100       22,758.3       22,720.0      22,112       24,576          376.5  sp3_compact_extract_diag_inv_f32        
+      0.0        2,070,299        158       13,103.2       12,144.0      10,816       18,880        2,425.0  coarse_spmv_f64                         
+      0.0        1,510,715        127       11,895.4       11,936.0      10,495       13,376          686.1  coarse_bicg_init_r_f64                  
+      0.0          523,552         33       15,865.2       16,064.0      14,592       16,640          594.4  cmfd_sub_sq_partials_f64                
+      0.0          439,839          1      439,839.0      439,839.0     439,839      439,839            0.0  cmfd_flat_init_f64                      
+      0.0          377,918        158        2,391.9        2,400.0       2,112        2,656          131.1  coarse_axpby_f64                        
+      0.0          302,655        158        1,915.5        1,888.0       1,664        2,368          159.2  coarse_diag_mul_f64                     
+      0.0           54,272          6        9,045.3        9,056.0       8,896        9,216          112.1  sp3_reconstruct_pins_f64                
+
+[7/8] Executing 'cuda_gpu_mem_time_sum' stats report
+
+ Time (%)  Total Time (ns)  Count   Avg (ns)    Med (ns)   Min (ns)   Max (ns)   StdDev (ns)            Operation           
+ --------  ---------------  -----  -----------  ---------  --------  ----------  -----------  ------------------------------
+     63.4      810,665,419    489  1,657,802.5  558,782.0       352  24,803,056  3,337,413.3  [CUDA memcpy Host-to-Device]  
+     29.6      378,167,059  2,648    142,812.3    1,184.0       448  80,734,327  2,454,590.1  [CUDA memcpy Device-to-Host]  
+      6.0       76,959,043  1,180     65,219.5   20,479.5    17,152   1,021,820    196,927.6  [CUDA memcpy Device-to-Device]
+      1.0       12,909,593  1,437      8,983.7      384.0       351     475,679     43,942.6  [CUDA memset]                 
+
+[8/8] Executing 'cuda_gpu_mem_size_sum' stats report
+
+ Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)            Operation           
+ ----------  -----  --------  --------  --------  --------  -----------  ------------------------------
+ 10,713.923  1,180     9.080     3.529     3.529   116.456       24.424  [CUDA memcpy Device-to-Device]
+  4,730.695  1,437     3.292     0.000     0.000   116.456       12.319  [CUDA memset]                 
+  4,087.348    489     8.359     3.529     0.000   116.456       15.971  [CUDA memcpy Host-to-Device]  
+  1,281.866  2,648     0.484     0.000     0.000   116.456        6.135  [CUDA memcpy Device-to-Host]  
+
+Generated:
+	/content/atome_work/atome-nuclear/export/gpu_bench/l4/full_gpu_nsys/nsys_timeline.nsys-rep
+	/content/atome_work/atome-nuclear/export/gpu_bench/l4/full_gpu_nsys/nsys_timeline.sqlite
+[gpu_bench] COMPLETE -> /content/atome_work/atome-nuclear/export/gpu_bench/l4/full_gpu_nsys/
