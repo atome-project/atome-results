@@ -3,14 +3,14 @@
 
 #show: spec-doc.with(
   title: [Cross-Hardware Benchmark & #linebreak() Performance Report],
-  subtitle: [M2 CPU Baseline vs. Colab L4 (`sm_89`), A100 (`sm_80`), G4 Blackwell (`sm_120`) & H100 Hopper (`sm_90`)],
+  subtitle: [Apple M2 CPU Pass 3 PMU · NVIDIA L4 (`sm_89`) Pass 2 · A100 (`sm_80`) · G4 Blackwell (`sm_120`) · Cosmology/Astro & Continuous-Energy MC],
   doc-id: "ATOME-BENCH-01",
   short-title: "Cross-Hardware Benchmark Report",
-  version: "v1.4",
-  metadata-line: [ATOME-BENCH-01 (v1.4) · Multi-Architecture Performance, Oracle Parity & 5-Tier Precision Pareto (`make docs-bench`)],
+  version: "v2.0",
+  metadata-line: [ATOME-BENCH-01 (v2.0) · Atome v0.2.0 · 5-Layer CPU/GPU Performance, Oracle Parity & 5-Tier Pareto (`make docs-bench`)],
   authors: ("Ugo Gosso",),
   abstract: [
-    This benchmark report compares hardware efficiency, memory throughput, CPU-oracle numerical parity, and multi-tier precision-vs-speed scaling across the Apple M2 CPU baseline and four Google Colab NVIDIA CUDA (`--features cuda`, `cudarc >= 0.19.10`) slots of `scripts/colab.sh`: *L4 Ada* (`sm_89`, `24 GB GDDR6`), *A100 Ampere* (`sm_80`, `40/80 GB HBM2e`, native 1:2 FP64), *G4 Blackwell* (RTX PRO 6000, `sm_120`, `96 GB GDDR7`, FP64 at 1:64 of the FP32 rate, partly offset by narrowed `f32` preconditioning), and *H100 Hopper* (`sm_90`, `80 GB HBM3`, `3.35 TB/s`), which has not run yet: its columns read _Pending_. The `t4` slot (`sm_75`) only validates and has no column. Cross-GPU tables auto-populate from `benchmarks/results_gpu/{l4,a100,g4,h100}/`, whose slots ran different code versions (Section 1), Section 5 presents the complete 5-tier Pareto analysis (`fast` $arrow.r$ `standard` $arrow.r$ `fine` $arrow.r$ `ultra` $arrow.r$ `extreme`) on G4 Blackwell across all `14` stages (`M0`--`M8c`) from `benchmarks/results_gpu/g4_tiers/`, quantifying wall-clock speedups alongside discretization accuracy gains relative to `extreme`, and Section 6 documents high-capacity multi-lane (`61.96`--`72.96 GiB`, `< 80 GB` H100-compatible) `93`-replica `22`-nuclide `JEFF-3.3` BEPU scaling across Regime A (`32`-lane Tier 2b GPU TH) and Regime B (`59`-lane concurrent SP3), plus Blackwell `f32`/`f64` preconditioner ablation and Nsight Compute (`ncu`) DRAM/L2 hardware counters. Authoritative physics derivations and primary `M0`--`M8c` verification results live in `ATOME-REPORT-01` (`main_superphenix.pdf`), and novice schematic walkthroughs live in `ATOME-GUIDE-01` (`main_guide.pdf`). *v1.4 (`2026-12-28`):* refreshes flagship `G4 Blackwell` (`sm_120`, `nuclear_g4_blackwell_v020`, `BEPU_PRECISION=extreme`) hero telemetry (`72.96 GiB` / `299.8 s` Regime A, `61.96 GiB` / `117.2 s` Regime B), live `atg_s6_tc` (`1.62×`, `1,193.3 GF/s`, `err = 1.30e-13`), `pin-cutout-bench` (`ultra`, `84.4 s`), `gpu-kernels-bench` (`33G = 0.799 s` at `1,180.3 GB/s`), and `ncu` (`39` passes on `sp3_compact_*`), and adds the `v0.2.0` 4-GPU Cross-Architecture Qualification Table (@tab:v020-cross-gpu) pairing `G4 Blackwell` and `A100-SXM4-40GB` (`nuclear_g4_v020`) with `L4 Ada` (`sm_89`) and `Tesla T4` (`sm_75`) slots (`_Pending_`). *v1.3 (`2026-12-27`):* adds the live `v0.2.0` G4 Blackwell (`sm_120`) and A100 (`sm_80`) campaign (`70/70` GPU tests, `16/16` Gate 3 `compute-sanitizer`, NVRTC `--fmad=false` timing delta, native OxCaml `JEFF-3.3 v8b` `93`-replica BEPU, and `atome-mc` `6/6` zero-spill `sm_120` cubins) archived in `results_gpu/{g4,a100}/v020_*/`.
+    This benchmark report compiles hardware efficiency, memory throughput, CPU-oracle parity, hardware PMU/NCU counters, and 5-tier precision scaling across the `v0.2.0` *Atome* six-repository ecosystem on Apple M2 CPU and Google Colab NVIDIA CUDA slots (*L4 Ada* `sm_89`, *A100 Ampere* `sm_80`, *G4 Blackwell* `sm_120`, and *H100 Hopper* `sm_90` _Pending_). Sections 1--6 present the cross-GPU nuclear provenance, 4-suite CPU-oracle parity, `M8b` scorecard, `M0`--`M8c` suite timings, 5-tier G4 Blackwell Pareto curve, high-capacity `93`-replica `JEFF-3.3` BEPU scaling (`72.96 GiB` / `299.8 s` Regime A, `61.96 GiB` / `117.2 s` Regime B), NVRTC `--fmad=false` deltas, and the updated `v0.2.0` Cross-Architecture Qualification Table (@tab:v020-cross-gpu) now populated with live *L4 Ada (`sm_89`)* Pass 2 data. New in `v2.0`: *Section 7* archives the locked Apple M2 *CPU Pass 3 PMU baseline* (`15/15` thresholds PASS, `benchmarks/results_cpu/apple_m2/`); *Section 8* archives the *NVIDIA L4 (`sm_89`) Pass 2 GPU microbenchmark* (`234/234` `0/0 B`-spill cubins, `48/48` NCU kernels with `0` live spills, `ATG` `6.22x` `dense_128x128`, `tde_stream` `45.73x`, and M2-vs-L4 roofline analysis); and *Section 9* summarizes *Cosmology, Astrophysics & Continuous-Energy MC* verification across L4 silicon certs, A100 True IMAX 18K (`58B` rays), and the completed `3.02B`-history VPS `OpenMC 0.15.3` campaign.
   ],
   nomenclature: none,
   compact-layout: true,
@@ -1049,24 +1049,235 @@ To close Gate 3 NVRTC precision hygiene and evaluate the native OxCaml (`--no-nj
       table.header(
         [*Metric / Gate (`v0.2.0`)*], [*G4 Blackwell (`sm_120`)*], [*A100-40GB (`sm_80`)*], [*L4 (`sm_89`)*], [*T4 (`sm_75`)*],
       ),
-      [Campaign tag / tier], [`nuclear_g4_blackwell_v020` (`extreme`)], [`nuclear_g4_v020` (`standard`)], [_Pending_], [_Pending_],
-      [`atome-cuda` + MC live tests], [`73/73` + `2/2` + `4/4` PASS], [`73/73` + `2/2` + `4/4` PASS], [_Pending_], [_Pending_],
-      [`compute-sanitizer` (4-tool)], [`16/16` CLEAN (`0` err)], [`16/16` CLEAN (`0` err)], [_Pending_], [_Pending_],
-      [`spx33g_sp3` micro (`220560x33G`)], [`0.827 s` (`2,610 MiB`)], [`1.763 s` (`2,478 MiB`)], [_Pending_], [_Pending_],
-      [`gpu-kernels-bench` `33G`], [`0.799 s` (`1,180.3 GB/s`)], [`1.763 s` (`650.7 GB/s`)], [_Pending_], [_Pending_],
-      [`cuda-verify-oracle` `dk_eff`], [`2.40e-14` (`15.54 J`, PASS)], [`2.40e-14` (`16.73 J`, PASS)], [_Pending_], [_Pending_],
-      [`bepu-hero` Regime A (`93` rep)], [`299.8 s`, `72.96 GiB`, `32` lanes], [`1,753.6 s`, `24.75 GiB`, `10` lanes], [_Pending_], [_Pending_],
-      [`bepu-hero` Regime B (`93` rep)], [`117.2 s`, `61.96 GiB`, `59` lanes], [— (`standard` single-regime)], [_Pending_], [_Pending_],
-      [`pin-cutout-bench` (`ring4-scp`)], [`84.4 s` (`ultra`, `225,390` cells)], [`70.2 s` (`std`, `53,154` cells)], [_Pending_], [_Pending_],
-      [`atg-bench` `cram_64x64` `s6_tc`], [`1.62×` (`1,193.3 GF/s`, `1.30e-13`)], [— (CPU fallback logged)], [_Pending_], [_Pending_],
-      [`nsight compute` (`ncu`)], [`PASS` (`39` passes `sp3_compact_*`)], [—], [_Pending_], [_Pending_],
-      [`atome-mc` `6/6` cubin spill], [`0 B` stores / `0 B` loads], [`0 B` stores / `0 B` loads], [_Pending_], [_Pending_],
-      [`mc_cuda_bench` `compact_into` (`64k`)], [`414.5 M/s` (`0.158 ms`)], [`113.3 M/s`], [_Pending_], [_Pending_],
-      [`mc_cuda_bench` `canonical_reduce_f64`], [`2,643.7 M/s` (`0.099 ms`)], [`827.7 M/s` (`0.317 ms`)], [_Pending_], [_Pending_],
+      [Campaign tag / tier], [`nuclear_g4_blackwell_v020` (`extreme`)], [`nuclear_g4_v020` (`standard`)], [`microbench_v020` (Pass 2)], [_Pending_],
+      [`atome-cuda` + MC live tests], [`73/73` + `2/2` + `4/4` PASS], [`73/73` + `2/2` + `4/4` PASS], [`51/51` + MC + Astro PASS], [_Pending_],
+      [`compute-sanitizer` (4-tool)], [`16/16` CLEAN (`0` err)], [`16/16` CLEAN (`0` err)], [CLEAN (`nuc`/`mc`/`astro`)], [_Pending_],
+      [`spx33g_sp3` micro (`220560x33G`)], [`0.827 s` (`2,610 MiB`)], [`1.763 s` (`2,478 MiB`)], [`2.674 s` (`2,310 MiB`)], [_Pending_],
+      [`gpu-kernels-bench` `33G`], [`0.799 s` (`1,180.3 GB/s`)], [`1.763 s` (`650.7 GB/s`)], [`2.699 s` (`1:64` FP64)], [_Pending_],
+      [`cuda-verify-oracle` `dk_eff`], [`2.40e-14` (`15.54 J`, PASS)], [`2.40e-14` (`16.73 J`, PASS)], [PASS (`10/10` checks)], [_Pending_],
+      [`bepu-hero` Regime A (`93` rep)], [`299.8 s`, `72.96 GiB`, `32` lanes], [`1,753.6 s`, `24.75 GiB`, `10` lanes], [— (`24 GB` VRAM cap)], [_Pending_],
+      [`bepu-hero` Regime B (`93` rep)], [`117.2 s`, `61.96 GiB`, `59` lanes], [— (`standard` single-regime)], [— (`24 GB` VRAM cap)], [_Pending_],
+      [`pin-cutout-bench` (`ring4-scp`)], [`84.4 s` (`ultra`, `225,390` cells)], [`70.2 s` (`std`, `53,154` cells)], [—], [_Pending_],
+      [`atg-bench` `cram_64x64` `s6_tc`], [`1.62×` (`1,193.3 GF/s`, `1.30e-13`)], [— (CPU fallback logged)], [`2.49×` (`478.4 GF/s`)], [_Pending_],
+      [`nsight compute` (`ncu`)], [`PASS` (`39` passes `sp3_compact_*`)], [—], [`PASS` (`48/48`, `0` spills)], [_Pending_],
+      [`atome-mc` `6/6` cubin spill], [`0 B` stores / `0 B` loads], [`0 B` stores / `0 B` loads], [`0/0 B` (`234/234` all)], [_Pending_],
+      [`mc_cuda_bench` `compact_into` (`64k`)], [`414.5 M/s` (`0.158 ms`)], [`113.3 M/s`], [`126.0 M/s` (`0.520 ms`)], [_Pending_],
+      [`mc_cuda_bench` `canonical_reduce_f64`], [`2,643.7 M/s` (`0.099 ms`)], [`827.7 M/s` (`0.317 ms`)], [`729.8 M/s` (`0.359 ms`)], [_Pending_],
     )
   ],
   caption: [`v0.2.0` Cross-Architecture Qualification Table comparing live flagship `G4 Blackwell` (`results_gpu/g4/v020_g4_blackwell/`) and `A100-SXM4-40GB` (`results_gpu/a100/v020_a100_40gb/`, top-level `bepu_hero_top_telemetry.csv` for the `10`-lane `24.75 GiB` run) alongside upcoming nuclear-lab entry-tier GPUs (`L4 Ada sm_89`, `Tesla T4 sm_75`). Both executed GPUs pass `79/79` live tests, 4-tool `compute-sanitizer`, and strict `0`-spill MC cubin checks.],
 ) <tab:v020-cross-gpu>
+
+= Apple M2 CPU Pass 3 Microbenchmark & PMU Baseline <sec:bench-cpu-pass3>
+
+The `v0.2.0` CPU baseline (`benchmarks/results_cpu/apple_m2/`, Apple M2 `8` cores, `24.0 GiB` RAM, `RUSTFLAGS=-C target-cpu=native`) passed all `15/15` CI-gated hardware PMU thresholds (`scripts/check_cpu_pmu_thresholds.py`, `0` breaches). @tab:bench-cpu-pmu renders the live archived PMU counters directly from `cpu_pmu_counters.csv`.
+
+#let m2-pmu = csv("results_cpu/apple_m2/pmu/cpu_pmu_counters.csv")
+
+#figure(
+  block[
+    #set text(size: 5.5pt)
+    #set table(inset: (x: 1.8pt, y: 2.5pt))
+    #table(
+      columns: (0.58fr, 1.56fr, 0.48fr, 0.62fr, 0.62fr, 0.62fr, 0.54fr, 0.58fr, 0.62fr, 1.28fr),
+      align: (left, left, right, right, right, right, right, right, right, center),
+      table.header(
+        [*Layer*], [*Workload*], [*IPC*], [*L1D Ld*], [*L1D St*], [*L1D Tot*], [*dTLB*], [*Br MPKI*], [*MPMI*], [*TMA U/P/D/Disc %*],
+      ),
+      ..m2-pmu.slice(1).map(r => (
+        raw(r.at(0)),
+        raw(r.at(1)),
+        raw(r.at(7)),
+        raw(r.at(10)),
+        raw(r.at(11)),
+        raw(r.at(12)),
+        raw(r.at(14)),
+        raw(r.at(21)),
+        raw(r.at(23)),
+        raw(r.at(24) + "/" + r.at(25) + "/" + r.at(26) + "/" + r.at(27)),
+      )).flatten(),
+    )
+  ],
+  caption: [Locked Apple M2 CPU Pass 3 hardware PMU counters (`benchmarks/results_cpu/apple_m2/pmu/cpu_pmu_counters.csv`, `xctrace`). All `15/15` thresholds pass (`0` breaches); `MPKI` = misses per 1k instructions, `MPMI` = MemSpec flushes per 1M instructions.],
+) <tab:bench-cpu-pmu>
+
+#figure(
+  block[
+    #set text(size: 7.2pt)
+    #set table(inset: (x: 3.0pt, y: 2.9pt))
+    #table(
+      columns: (0.85fr, 1.5fr, 1.05fr, 1.5fr),
+      align: (left, left, right, left),
+      table.header([*Layer*], [*Headline Kernel*], [*Pass 3 Result*], [*Key Architectural State*]),
+      [`atome-core`], [`tdma_solve_batch4`], [`3.13 µs` (`4` sys)], [`5.093 IPC`, `66.7%` TMA Useful, `3.1x/sys`],
+      [`atome-ndgen`], [`broadr_point_sigma1_64` / `Pu-241`], [`101.7 µs` (`50.35x`)], [`5.778 IPC`, `69.1%` Useful, `1->8D`: `4.66x`/`4.47x`],
+      [`atome-mc`], [`bank_compact_into` (`256k`) / `reduce`], [`285.0 M/s` / `1.84 G/s`], [`dTLB 0.379`, `0.17 MPMI`, `0.9%` Disc],
+      [`atome-nuclear`], [`continuous_mc_godiva` (`8T`) / `pcg_fine`], [`10.14M p/s` / `17.93 ms`], [`3.72x` 8T scaling, `1T`: `3.405 IPC`],
+      [`atome-astro`], [`kerr_grrt` / `karras` / `lbvh` / `sph`], [`342.1 / 0.38 / 2.89 / 2.35 ms`], [`2.08x` (`0`-ULP) / `4.44x` / `2.36x` / `1.71x`],
+    )
+  ],
+  caption: [Five-layer Apple M2 CPU Pass 3 headline results (`benchmarks/results_cpu/apple_m2/CPU_MICROBENCH_REPORT.md`).],
+) <tab:bench-cpu-headline>
+
+= NVIDIA L4 (`sm_89`) Pass 2 GPU Microbenchmark & NCU Counters <sec:bench-l4-pass2>
+
+The complete `v0.2.0` Pass 2 GPU microbenchmark (`benchmarks/results_gpu/l4/microbench_v020/`, driver `580.82.07`, `CUDA 13.0`, `72 W`) audited all `234` kernel entry points across `22` `.cu` files with *zero register spill stores and zero spill loads* (`ptxas_all_kernels.csv`: `234/234` at `0/0 B` spills).
+
+#let l4-ptx = csv("results_gpu/l4/microbench_v020/ptxas_all_kernels.csv")
+#let l4-atg = csv("results_gpu/l4/microbench_v020/nuclear/atg_int8_bench.csv")
+#let l4-ncu = csv("results_gpu/l4/microbench_v020/ncu/ncu_all_layers_summary.csv")
+#let l4-spills = l4-ptx.slice(1).filter(r => r.at(5).trim() != "0" or r.at(6).trim() != "0").len()
+
+#guide-box([Automated `ptxas` Spill & NCU Summary (`benchmarks/results_gpu/l4/microbench_v020/`)], [
+  *`ptxas_all_kernels.csv`:* #str(l4-ptx.len() - 1) compiled entry points audited across `22` `.cu` files — *#l4-spills entries with register spills* (`0 B` spill stores / `0 B` spill loads globally). *`ncu_all_layers_summary.csv`:* #str(l4-ncu.len() - 1) Nsight Compute profiled kernels across `nuclear`, `mc`, and `astro` — `0` live spill requests.
+])
+
+#figure(
+  block[
+    #set text(size: 7.0pt)
+    #set table(inset: (x: 2.6pt, y: 2.7pt))
+    #table(
+      columns: (1.05fr, 1.3fr, 0.72fr, 0.72fr, 0.75fr, 0.72fr, 0.78fr),
+      align: (left, left, right, right, right, right, right),
+      table.header([*Case*], [*Mode*], [*Slices*], [*Med (ms)*], [*GF/s*], [*Speedup*], [*Rel $L_2$*]),
+      ..l4-atg.slice(1).map(r => (
+        raw(r.at(0)),
+        raw(r.at(5)),
+        raw(r.at(6)),
+        raw(r.at(7)),
+        raw(r.at(8)),
+        raw(r.at(9) + "x"),
+        raw(r.at(10)),
+      )).flatten(),
+    )
+  ],
+  caption: [Live `ATG INT8 -> i64 -> FP64` Tensor-Core GEMM benchmark on NVIDIA L4 (`sm_89`, `results_gpu/l4/microbench_v020/nuclear/atg_int8_bench.csv`). All runs are `wraparound_free=true`.],
+) <tab:l4-atg-pass2>
+
+#figure(
+  block[
+    #set text(size: 7.1pt)
+    #set table(inset: (x: 2.9pt, y: 2.8pt))
+    #table(
+      columns: (0.72fr, 1.45fr, 0.78fr, 0.78fr, 0.68fr, 1.15fr),
+      align: (left, left, right, right, right, left),
+      table.header([*Layer*], [*Kernel (Scale)*], [*P1 (ms)*], [*P2 (ms)*], [*Speedup*], [*Key Change*]),
+      [`astro`], [`tde_stream` (`1080p`)], [`17,696.1`], [`386.9`], [*`45.73x`*], [SMEM cache (`3.5 KiB`)],
+      [`astro`], [`karras_build` (`n=4096`)], [`2.664`], [`1.022`], [*`2.61x`*], [Fused upper merge],
+      [`astro`], [`lbvh_gravity` (`n=16384`)], [`13.586`], [`8.131`], [*`1.67x`*], [Upper AABB SMEM],
+      [`astro`], [`sph_coupled` (`n=2048`)], [`7.288`], [`4.442`], [*`1.64x`*], [Reduced reg pressure],
+      [`astro`], [`star_wolf_rayet` (`1080p`)], [`790.0`], [`603.0`], [*`1.31x`*], [SMEM scene cache],
+      [`astro`], [`snia_w7` (`1080p`)], [`1,113.0`], [`862.8`], [*`1.29x`*], [SMEM scene cache],
+      [`nuclear`], [`cram16` (`2048z_16n`)], [`2.569`], [`2.132`], [*`1.20x`*], [`56/288 -> 0/0 B` spill],
+      [`nuclear`], [`spmv_bsr` (`220560cells`)], [`0.0501`], [`0.0430`], [*`1.17x`*], [`873.0 GB/s` (L2 amp.)],
+      [`nuclear`], [`coarse_bicgstab_1block`], [—], [—], [spill fix], [`72/144 -> 0/0 B` spill],
+      [`nuclear`], [`subchannel_axial_march`], [—], [—], [spill fix], [`48/48 -> 0/0 B` spill],
+    )
+  ],
+  caption: [Top Pass 1 $arrow.r$ Pass 2 (`G1`--`G6`) NVIDIA L4 (`sm_89`) improvements (`BEFORE_AFTER_L4_G1_G6.md`).],
+) <tab:l4-p1-p2-wins>
+
+#figure(
+  block[
+    #set text(size: 6.4pt)
+    #set table(inset: (x: 2.3pt, y: 2.5pt))
+    #table(
+      columns: (0.62fr, 1.85fr, 0.72fr, 0.56fr, 0.60fr, 0.62fr, 0.62fr, 0.62fr, 0.54fr, 0.45fr),
+      align: (left, left, right, right, right, right, right, right, right, right),
+      table.header([*Layer*], [*Kernel (representative)*], [*Dur µs*], [*SM %*], [*DRAM %*], [*L1M %*], [*L2M %*], [*BrEff %*], [*Occ %*], [*Regs*]),
+      ..for kname in (
+        "sp3_compact_spmv_f64",
+        "sp3_compact_spmv_dot_alpha_f64",
+        "cram16_batched_ipf_f64",
+        "atg_ozaki_gemm_tiled_s8_f64",
+        "subchannel_pin_tdma_f64",
+        "advance_track_and_tally",
+        "collision_ce",
+        "xs_lookup",
+        "grrt_kerr_step",
+        "galaxy_volrt_render_nested",
+        "galaxy_sph_density_h",
+        "stars_tde_trace",
+        "stars_supernova_trace",
+        "stars_photosphere_trace",
+      ) {
+        let hit = l4-ncu.slice(1).find(r => r.at(2) == kname)
+        if hit != none {
+          (
+            raw(hit.at(0)),
+            raw(hit.at(2)),
+            raw(hit.at(4)),
+            raw(hit.at(5)),
+            raw(hit.at(6)),
+            raw(hit.at(8)),
+            raw(hit.at(10)),
+            raw(hit.at(11)),
+            raw(hit.at(15)),
+            raw(hit.at(16)),
+          )
+        } else {
+          ()
+        }
+      },
+    )
+  ],
+  caption: [Representative Nsight Compute (`ncu`) cache, warp branch-efficiency, and occupancy metrics on NVIDIA L4 (`sm_89`, `results_gpu/l4/microbench_v020/ncu/ncu_all_layers_summary.csv`; all `48/48` kernels report `0` live spills).],
+) <tab:l4-ncu-summary>
+
+*Apple M2 CPU vs. NVIDIA L4 (`sm_89`) GPU comparison:* Compute-dense parallel workloads show strong L4 wins over the tuned M2 Pass 3 baseline (`schwarzschild_grrt` `3.7x`, `kerr_slowlight_flare` `4.2x`, `kerr_grmhd_mad` `4.5x`, `kerr_pol_230ghz` `3.7x`, `postproc_bloom_ppm` `2.8x`, `direct_nbody 2048` `2.6x`, `atg dense_128x128 s4_tc` `6.22x` vs. FP64, and `tde_stream` `45.73x` vs. Pass 1 GPU). Conversely, Ada Lovelace's `1:64` FP64 throttling and small-batch kernel-launch overhead explain why small `spx-cmp-het` MC (`10k`--`100k`, `0.09x`--`0.38x`, rising to `0.94x` at `1M` / `2.51M p/s`) and `N=4096` LBVH (`0.5x`) favor CPU until problem sizes cross the GPU occupancy knee.
+
+= Cosmology, Astrophysics & Continuous-Energy MC Validation <sec:bench-astro-mc>
+
+#let astro-cert = csv("results_gpu/l4/astro/cert_summary.csv")
+#let schw-a100 = csv("../studies/astro/black_hole/schwarzschild/results/a100_18k_imax/run_meta.csv")
+#let vps-spx = csv("results_vps_openmc_spx/summary.csv")
+
+#figure(
+  block[
+    #set text(size: 7.0pt)
+    #set table(inset: (x: 2.7pt, y: 2.7pt))
+    #table(
+      columns: (1.25fr, 0.72fr, 0.9fr, 0.8fr, 0.85fr, 0.72fr),
+      align: (left, center, right, right, right, center),
+      table.header([*A100 Schwarzschild Stage*], [*Dims*], [*spp*], [*Wall (s)*], [*Mrays/s*], [*Speedup*]),
+      ..schw-a100.slice(1).map(r => (
+        raw(r.at(0)),
+        raw(r.at(1)),
+        raw(r.at(2)),
+        raw(r.at(4)),
+        raw(r.at(6)),
+        raw(r.at(8)),
+      )).flatten(),
+    )
+  ],
+  caption: [`NVIDIA A100-SXM4-80GB` (`sm_80`) Schwarzschild GRRT campaign (`studies/astro/black_hole/schwarzschild/results/a100_18k_imax/run_meta.csv`), including `334.33x` `0`-ULP parity speedup and True IMAX `18000x12588` (`58B` rays at `55.07 Mrays/s`).],
+) <tab:bench-schw-a100>
+
+#figure(
+  block[
+    #set text(size: 6.9pt)
+    #set table(inset: (x: 2.6pt, y: 2.6pt))
+    #table(
+      columns: (1.1fr, 0.55fr, 0.65fr, 0.95fr, 0.88fr, 0.68fr, 0.72fr, 0.55fr),
+      align: (left, center, center, right, right, right, right, center),
+      table.header([*SPX State*], [*Mode*], [*Seeds*], [*Active Hist.*], [*$k_"mean"$*], [*SE (pcm)*], [*Wall (h)*], [*Status*]),
+      ..vps-spx.slice(1).map(r => (
+        raw(r.at(0)),
+        raw(r.at(1)),
+        raw(r.at(2) + "/" + r.at(3)),
+        raw(r.at(4)),
+        raw(r.at(5)),
+        raw(r.at(8)),
+        raw(r.at(11)),
+        raw(r.at(12)),
+      )).flatten(),
+    )
+  ],
+  caption: [Completed 9-state VPS `OpenMC 0.15.3` CE reference baseline (`benchmarks/results_vps_openmc_spx/summary.csv`, `48` seeds, `3.02B` active histories, `131.50 h` total).],
+) <tab:bench-vps-openmc>
+
+- *`atome-astro` L4 (`sm_89`) 5-stage silicon cert (`results_gpu/l4/astro/cert_summary.csv`):* #str(astro-cert.len() - 1)/#str(astro-cert.len() - 1) stages `PASS` (`10/10` kernels `0 B` spill, `ATOME_REQUIRE_GPU=1`, `4` tools × `3` crates `0` errors, `11/11` literature oracles `PASS`).
+- *`atome-continuous-mc` L4 (`sm_89`) 5-stage silicon cert (`results_gpu/l4/mc/cert_summary.csv`):* `6/6` kernels `0 B` spill, 4-tool `compute-sanitizer` `0` errors, `gpu_parity.csv` `max_ulp = 0` / `sort_ulp = 0`, `14/14` Tier 1--3 decks executed (`PASS_TOY_FALLBACK` without staged external `Schema 3.0.0-ce` files), weak scaling up to `2.51M p/s` on `spx-cmp-het` (`1M` histories/batch, Pass 2).
 
 = Live Tier 2b GPU Benchmark Visualizations
 

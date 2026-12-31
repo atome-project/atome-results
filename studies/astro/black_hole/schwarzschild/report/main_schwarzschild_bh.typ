@@ -104,6 +104,8 @@ All `8/8` `compute-sanitizer` runs (`memcheck`, `racecheck`, `synccheck`, `initc
 
 = Reproducibility
 
+*Note (`v0.2.0` L4 Pass 2):* All `10/10` `atome-astro` CUDA kernels also pass the live NVIDIA L4 (`sm_89`) 5-stage certification (`0 B` spills, 4-tool `compute-sanitizer` CLEAN, `11/11` oracles PASS; `benchmarks/results_gpu/l4/astro/cert_summary.csv`), achieving `3.7x` speedup on `schwarzschild_grrt` (`256x144`, `54.57 ms`) over tuned Apple M2 CPU Pass 3.
+
 ```zsh
 cargo test -p schwarzschild-bh-model --locked
 cargo run -p schwarzschild-bh-model --locked

@@ -3,14 +3,14 @@
 
 #show: spec-doc.with(
   title: [Novice Visual Guide to #linebreak() Atome Simulation Diagrams],
-  subtitle: [Plain-Language Walkthrough of Every Reactor Schema · Spatial Transport, Nodal #SP3, odCMFD, Criticality, Breeding, Thermal-Hydraulics, Fast Transients, Full-Core 919-SA, Tier 2 Subchannel & BEPU Uncertainty Benchmarks · How to Run Them],
+  subtitle: [Plain-Language Walkthrough · Superphénix SFR (`M0`--`M9`), Continuous-Energy Monte Carlo & Fusion, Cosmology & Relativistic Astrophysics (`atome-astro`) · Multi-Repo Commands],
   doc-id: "ATOME-GUIDE-01",
   short-title: "Novice Diagram Guide",
-  version: "v1.5",
-  metadata-line: [ATOME-GUIDE-01 (v1.5) · Companion Visual Guide to `ATOME-REPORT-01`],
+  version: "v2.0",
+  metadata-line: [ATOME-GUIDE-01 (v2.0) · Atome v0.2.0 · Companion Visual Guide to `ATOME-REPORT-01` & `ATOME-BENCH-01`],
   authors: ("Ugo Gosso",),
   abstract: [
-    This companion handbook explains every diagram and schema produced by the *Atome* nuclear reactor simulation suite (`studies/nuclear/sfr/superphenix/results/` & `benchmarks/results_gpu/`, compiled quantitatively in `ATOME-REPORT-01`) for readers without a prior background in nuclear engineering. Section 1 introduces how a Sodium-cooled Fast Reactor (SFR) works, how to read top-down hexagonal (`Hex-Z`) and vertical cross-section (`RZ`) slices, how scientific color scales encode physical fields, and what key nuclear units mean. The following sections walk through the live simulation diagrams one by one—explaining what each picture shows, how to read its axes and colors, and what reactor physics stands out visually, through the Milestone `M7a` full 919-assembly Superphénix core, Milestone `M7b` Level 2 Trigonal-$Z$ Nodal #SP3 / `odCMFD` / rod-cusping suite, Milestone `M8a` Tier 2a `546`-subchannel wire-wrap mixing & hot-assembly zoom, Milestone `M8b` full-core GPU `117,493`-pin / `237,318`-subchannel Tier 2b thermal-hydraulics, and Milestone `M8c` batched 33-group control-rod S-curve with 93-replica simultaneous two-sided 95/95 Wilks uncertainty (BEPU) envelopes. The last section (@sec:guide-run) lists the commands behind every diagram: one Make target per milestone (`M0`--`M8c`), the precision tiers, the Colab GPU runner and its modes, the `JEFF-3.3` covariance bundle build, and the regeneration of the report figures and PDFs.
+    This companion handbook explains every diagram and schema produced by the `v0.2.0` *Atome* six-repository simulation suite—deterministic nuclear reactors (`studies/nuclear/sfr/superphenix/results/` and `benchmarks/results_gpu/`), continuous-energy nuclear and fusion Monte Carlo (`studies/nuclear/mc/`), and cosmology and relativistic astrophysics (`studies/astro/`)—for readers without a specialized background. Sections 1--11 walk through the Superphénix SFR schematics through `M8c` BEPU uncertainty envelopes. New in `v2.0`: the Continuous-Energy Monte Carlo chapter explains Woodcock delta-tracking, Tier 1--3 ICSBEP/Superphénix/D--T fusion decks, and the completed NVIDIA L4 certification; the Cosmology & Relativistic Astrophysics chapter explains Lupton `asinh` HDR imaging, relativistic Doppler beaming, Bardeen D-shadows, gravitational lensing Einstein arcs, cosmic-web IGM filaments, Hubble/JWST deep-field skies, galaxy mergers, and Track E compact objects/supernovae. The final chapter (@sec:guide-run) gives the exact `v0.2.0` multi-repo commands, structured logging flags, CPU Pass 3 PMU and GPU Pass 2 microbenchmark suites, and the `14`-PDF build workflow.
   ],
   nomenclature: none,
   compact-layout: true,
@@ -766,21 +766,185 @@ To prove the transient solver is mathematically rock-solid, `transient_demo` com
   [Flow falls faster than power, so the hottest channel heats up and the margin shrinks almost linearly. Every replica of the committed run reaches the boiling margin within the `100 s` transient, and `transient_ulof/summary.csv` gives the Wilks bounds on the time to boiling. The fixture is the `160 MW` Phénix-scale model with synthetic data, so these times are not a Superphénix prediction.],
 )
 
-= Running Atome: The Commands Behind Every Diagram <sec:guide-run>
+= Continuous-Energy Monte Carlo & D--T Fusion (`atome-continuous-mc`) <sec:guide-cmc>
 
-Every picture in this guide is a file written by one `make` target run from the repository root; the `Makefile` wraps `atome-cli`, the Rust command-line program of Service B. This section maps each milestone to its command and output folder, then covers the precision tiers, the regeneration of the report figures and PDFs, the one-command Colab GPU runner and the `JEFF-3.3` nuclear-data bundle. `docs/USAGE.md` documents installation and every variable; `make help` prints the targets and their defaults.
+*Big picture:* Deterministic solvers (Sections 2--11) group neutrons into energy buckets and solve differential equations over a mesh. *Monte Carlo* takes the opposite view: it follows millions of individual simulated neutrons step by step as they fly straight, collide with atomic nuclei, scatter, trigger fission, or breed tritium—averaging their histories to reveal the reactor's behavior.
 
-== Build and First Run
+Two ideas make *Atome*'s Monte Carlo (`atome-mc` + `atome-continuous-mc`) unusual:
+- *Woodcock delta-tracking ("virtual collisions"):* Instead of stopping every neutron at every complicated fuel-pin wall, the engine fills space with an invisible "upper-bound" fog. Sometimes a neutron hits the fog and simply keeps flying unchanged (a *virtual* collision); the math cancels out exactly so the average physics stays unbiased.
+- *Canonical `0`-ULP reproducibility:* Every neutron receives its own deterministic `SplitMix64` random stream, and tallies combine in a fixed two-pass 256-lane order (`reduce_tallies.cu`), so CPU and NVIDIA GPU runs agree bit for bit (`max_ulp = 0`, `sort_ulp = 0`).
 
-Running needs `make`, Rust through `rustup` (`service_b/rust-toolchain.toml` pins `nightly-2026-10-26`), a C toolchain, `pkg-config` and the HDF5 library. OxCaml is needed only for Service A, Typst `0.15.1` only for the PDFs, and an NVIDIA GPU only for the CUDA targets, which add `--no-default-features --features cuda` themselves.
+#let guide-mc-t1 = csv("../studies/nuclear/mc/results/mc_verify/oracle_mc_tier1_icsbep.csv")
+#let guide-mc-t2 = csv("../studies/nuclear/mc/results/mc_verify/oracle_mc_tier2_spx.csv")
+#let guide-mc-t3 = csv("../studies/nuclear/mc/results/mc_verify/oracle_mc_tier3_fusion.csv")
+
+#figure(
+  table(
+    columns: (1.2fr, 1.35fr, 0.75fr, 1.15fr, 0.65fr),
+    align: (left, left, right, right, center),
+    table.header([*Tier 1 ICSBEP Deck*], [*Benchmark ID*], [*$k_"exp"$*], [*`atome-ndgen` L2b (pcm)*], [*Geom*]),
+    ..guide-mc-t1.slice(1).map(r => (raw(r.at(0)), raw(r.at(1)), raw(r.at(2)), raw(r.at(5)), raw(r.at(6)))).flatten(),
+  ),
+  caption: [Tier 1 bare/reflected fast-critical spheres (`oracle_mc_tier1_icsbep.csv`). Native `atome-ndgen 0.2.0` matches `OpenMC 0.15.3` within `~1 sigma`.],
+) <tab:guide-mc-t1>
+
+#figure(
+  table(
+    columns: (1.25fr, 0.6fr, 0.9fr, 0.75fr, 1.0fr, 0.8fr),
+    align: (left, center, right, right, right, right),
+    table.header([*Tier 2 SPX Deck*], [*Mode*], [*$k_"mean"$*], [*SE (pcm)*], [*Active Hist.*], [*Rate (p/s)*]),
+    ..guide-mc-t2.slice(1).map(r => (raw(r.at(0)), raw(r.at(1)), raw(r.at(2)), raw(r.at(3)), raw(r.at(4)), raw(r.at(5)))).flatten(),
+  ),
+  caption: [Completed 9-state VPS `OpenMC 0.15.3` Superphénix reference campaign (`48` seeds, `3.02B` active histories, `131.50 h`).],
+) <tab:guide-mc-t2>
+
+#figure(
+  table(
+    columns: (1.4fr, 0.8fr, 0.8fr, 0.9fr, 1.0fr, 0.6fr),
+    align: (left, right, right, right, right, center),
+    table.header([*Tier 3 Fusion Deck*], [*`TBR_6`*], [*`TBR_7`*], [*`TBR` Total*], [*KERMA (MW)*], [*OK*]),
+    ..guide-mc-t3.slice(1).map(r => (raw(r.at(0)), raw(r.at(1)), raw(r.at(2)), raw(r.at(3)), raw(r.at(4)), raw(r.at(5)))).flatten(),
+  ),
+  caption: [Tier 3 `14.1 MeV` D--T fusion breeding-blanket tallies (`MT=105/91` tritium breeding and `MT=301` KERMA heating). Both exceed `TBR = 1.0` self-sufficiency.],
+) <tab:guide-mc-t3>
+
+#guide-box([Live NVIDIA L4 (`sm_89`) Continuous-MC GPU Certification], [
+  All `6/6` Monte Carlo CUDA kernels compile with `0 B` register spills, pass 4-tool `compute-sanitizer` (`0` errors across `memcheck`, `racecheck`, `synccheck`, `initcheck`), match CPU at `0` ULP (`gpu_parity.csv`: `max_ulp = 0`, `sort_ulp = 0`), run all `14/14` Tier 1--3 decks, and scale to `2.51M p/s` on `spx-cmp-het` (`1M` histories/batch, `stable`/`auto` order). On Colab without staged `Schema 3.0.0-ce` data files, Stage 4 exercises the built-in analytic cross-section fallback (`PASS_TOY_FALLBACK`).
+])
+
+= Cosmology & Relativistic Astrophysics Schemas (`atome-astro`) <sec:guide-astro>
+
+*Big picture:* The exact same verified Woodcock delta-tracking and deterministic RNG substrate that transports neutrons inside Superphénix also traces light rays curving around black holes, filtering through dusty spiral galaxies, and grazing neutron-star crusts.
+
+Three visual cues help you read every astrophysics diagram:
+- *Lupton `asinh` HDR stretch:* Black-hole disks vary by orders of magnitude in brightness from outer dust to inner plasma. An `asinh` curve gently compresses intense highlights without clipping them flat white, keeping true physical colors visible everywhere.
+- *Doppler beaming & blueshift:* Gas whipping *toward* your eye (the left side of these prograde disks) appears brighter and shifted electric blue-white; gas receding on the right looks dimmer and amber-red.
+- *Einstein rings & deep-field sky:* Strong gravity bends light from distant galaxies behind a foreground black hole or galaxy cluster into curved arcs and unbroken rings, set against a deterministic Hubble/JWST-style extragalactic deep field of pinpoint stars and distant background galaxies.
+
+== Non-Rotating Schwarzschild Black Hole (`schwarzschild_planck.png`)
+
+#schema-entry(
+  "../studies/astro/black_hole/schwarzschild/results/planck_render/schwarzschild_planck.png",
+  img-height: 6.4cm,
+  [Unclamped Planck + Lupton `asinh` Schwarzschild black-hole render (`480x336`, `16 spp`).],
+  [Light rays traced backward through a 3D Novikov--Thorne turbulent accretion disk and optically thin hot corona surrounding a non-rotating event horizon ($r_s = 2 M$).],
+  [Horizontal/vertical axes span the camera image plane in linear HDR mapped through Lupton `asinh` (`alpha = 4.0`, `s = 0.17`). Warm amber hues trace cooler outer disk filaments; hot white-blue glow marks Doppler-boosted inner plasma.],
+  [Notice three signatures of general relativity: (1) the perfectly circular dark *event-horizon shadow* (asymptotic radius $3 sqrt(3) M$), (2) the razor-thin `n=1` *photon ring* hugging the shadow where light loops once around the black hole, and (3) the warped back side of the disk bent upward over the top and downward under the bottom.],
+)
+
+== Live A100 CPU vs. GPU `0`-ULP Parity Triptych (`parity_triptych.png`)
+
+#schema-entry(
+  "../studies/astro/black_hole/schwarzschild/results/a100_18k_imax/parity_triptych.png",
+  img-height: 4.5cm,
+  [3-panel A100-SXM4-80GB parity check (`512x384`, `8 spp`): Rust CPU | CUDA GPU | `100x` residual.],
+  [Side-by-side proof that the GPU renderer produces the *exact same pixels* as the pure-Rust CPU renderer, differing by zero bits (`red_bits = 0x40e6e5c0916b3e5e`, identical PPM SHA-256).],
+  [Left panel: CPU reference (`24.43 s`). Center panel: NVIDIA A100 (`0.0731 s`, `334.33x` speedup). Right panel: pixel difference amplified `100x`—pure black confirms `0`-ULP identity.],
+  [Proving exact bit-level agreement at `512x384` lets researchers trust full True IMAX `18000x12588` renders (`58B` rays, `55.07 Mrays/s`) computed on GPU without silent floating-point drift.],
+)
+
+== Rotating Kerr Black Hole (`kerr_a998_planck.png`)
+
+#schema-entry(
+  "../studies/astro/black_hole/kerr/results/kerr_a998_planck/kerr_a998_planck.png",
+  img-height: 6.4cm,
+  [Extremal rotating Kerr black hole (`a* = 0.998`, `480x336`, `16 spp`, outgoing Kerr--Schild).],
+  [Light traced through a relativistic disk reaching all the way down to the prograde innermost stable circular orbit ($r_"ISCO" = 1.237 M$), where spacetime itself is dragged sideways by the black hole's spin.],
+  [Same Lupton `asinh` stretch and unclamped Planck radiance as Section 13.1, integrated with exact 6D Hamiltonian RK4 (`max |H| < 1e-12`).],
+  [Compare this shadow to Section 13.1! Because spin drags prograde orbits closer to the horizon on the left while pushing retrograde orbits out on the right, the shadow flattens into the famous *Bardeen D-shadow*, and approaching inner plasma shines electric blue-white against the dimmed amber receding side. The companion polarized module (`grrt_kerr_pol.cu`) matches EHT Gold `86/230/345 GHz` benchmarks.],
+)
+
+== Multi-Population Galaxies, Deep-Field Sky & Cluster Lensing
+
+#figure(
+  grid(
+    columns: (1fr, 1fr),
+    gutter: 10pt,
+    image("../studies/astro/galaxy/results/nbody_renders/spiral.png", width: 100%),
+    image("../studies/astro/galaxy/results/nbody_renders/merger.png", width: 100%),
+  ),
+  caption: [Z-up HDR galaxy renders (`480x360`, `4096` particles, `120` KDK steps, `--bloom`): isolated spiral disk (left) and two-galaxy prograde major merger with tidal tails (right).],
+) <fig:guide-galaxy>
+
+Beyond particle splatting, `atome-astro-galaxy` adds *3D volumetric dust radiative transfer* (`volrt`), *cluster strong gravitational lensing* (elliptical cored-SIS potential + 4 member subhalos generating tangential Einstein arcs), *AGN biconical ionization cones / relativistic jets / M82 starburst superwinds*, and a deterministic *Hubble/JWST extragalactic deep-field sky* populated with distant elliptical and spiral background galaxies on a 6-face cubemap. In `atome-astro-rt`, `PointMassLens`, `SisHaloLens`, and `CosmicFilamentMedium` extend the same verified physics to cosmological thin lenses and intergalactic cosmic-web gas filaments.
+
+== Track E Stars, Compact Objects & Transients
+
+#let guide-stars-tov = csv("../studies/astro/stars/results/track_e_verify/oracle_tov_eos.csv")
+#let guide-stars-nl = csv("../studies/astro/stars/results/track_e_verify/oracle_neckel_labs.csv")
+
+Track E (`atome-astro-stars`) applies *Atome*'s ODE, radiative-transfer, and `CRAM-16` radioactive-decay solvers across the stellar graveyard—from `11`--`14 km` neutron stars to exploding supernovae and tidal disruption events (`tde_stream`, accelerated `45.73x` on L4 `sm_89` in Pass 2):
+
+#figure(
+  grid(
+    columns: (1.35fr, 0.85fr),
+    gutter: 10pt,
+    table(
+      columns: (0.65fr, 0.85fr, 0.8fr, 0.85fr, 0.8fr),
+      align: (left, right, right, right, center),
+      table.header([*EOS*], [*$M_"max"$*], [*Err*], [*$R_{1.4}$ (km)*], [*OK*]),
+      ..guide-stars-tov.slice(1).map(r => (raw(r.at(0)), raw(r.at(1)), raw(r.at(3)), raw(r.at(4)), raw(r.at(7)))).flatten(),
+    ),
+    table(
+      columns: (1fr, 1fr),
+      align: (right, right),
+      table.header([*$lambda$ (nm)*], [*Solar RMS*]),
+      ..guide-stars-nl.slice(1).map(r => (raw(r.at(0)), raw(r.at(1)))).flatten(),
+    ),
+  ),
+  caption: [Track E sample oracles: piecewise-polytropic TOV neutron stars vs. Read et al. (2009) (left) and zero-parameter 1D LTE solar limb darkening vs. Neckel & Labs (1994) (right).],
+) <tab:guide-stars-oracles>
+
+= Running Atome (`v0.2.0`): Multi-Repo Commands, Logging & Benchmarks <sec:guide-run>
+
+The `v0.2.0` ecosystem spans six sibling repositories under a common parent directory (`atome-core`, `atome-mc`, `atome-ndgen`, `atome-nuclear`, `atome-astro`, `atome-results`). This section lists the everyday commands across all repos, structured logging flags, CPU/GPU microbenchmark workflows, and the one-command Colab GPU runner.
+
+== Build, Verification & All `14` PDFs (`atome-results` & `atome-nuclear`)
+
+Building requires `make`, Rust (`rustup`, MSRV `1.89` edition `2024`, `nightly-2026-10-26` strictly for local Creusot `0.16`), a C toolchain, `pkg-config`, and `libhdf5` (nuclear repos only; `atome-mc` and `atome-astro` are pure Rust). OxCaml `5.4.0+ox` is needed only for `atome-ndgen`, Typst `0.15.1` only for PDFs, and an NVIDIA GPU only for `--features cuda`.
 
 ```bash
-make release                                         # build service_b/target/release/atome-cli
-make m0-m1-verify OUT_DIR=export/sim_out             # proof baseline, bundle checksums, 2-group k_inf
-make viz-demo PRECISION=fast OUT_DIR=export/sim_out  # the Section 2 diagrams at the fast tier
+# In atome-results/ (scorecard + all 14 PDFs + study model crates)
+make scorecard                                # 26 PASS, 0 FAIL, 1 EXTERNAL (H100), 1 DEFERRED
+make docs                                     # compiles all 14 PDFs into export/ (gitignored)
+cargo run -p mc-model --locked                # Continuous-energy MC study oracles
+cargo run -p schwarzschild-bh-model --locked  # Schwarzschild shadow & parity tables
+cargo run -p kerr-bh-model --locked           # Kerr D-shadow & EHT Gold oracles
+cargo run -p galaxy-nbody-model --locked      # Galaxy conservation, Sod/Sedov, LBVH & dust RT
+cargo run -p stars-model --locked             # Track E TOV, NICER, Neckel & Labs, W7 & CRAM-16
+
+# In atome-nuclear/ (physics & numerics specification PDFs + status check)
+make docs-specs                               # export/main_physics.pdf & export/main_numerics.pdf
+./scripts/check_status_claims.sh              # drift-lock check on proof & .cu counts
+
+# In atome-ndgen/ (standalone OxCaml 5.4.0+ox nuclear data compiler, zero Rocq)
+make check-all                                # fmt, style (.mli/.ml sep.), build, 131 tests
 ```
 
-== One Command per Milestone
+== Structured Logging & Unified Error Codes
+
+Every Rust CLI (`atome-cli`, `atome-study-cli`, `atome-astro-rt`, `atome-galaxy`, `atome-stars`) routes diagnostics through `tracing` / `tracing-subscriber` with zero redundant log-and-propagate and deterministic exit codes:
+
+```bash
+RUST_LOG=info cargo run --release -p atome-study-cli -- --help
+ATOME_LOG=debug cargo run --release -p atome-cli -- inspect-bundle <bundle_dir>
+```
+
+== CPU Pass 3 PMU & GPU Pass 2 Microbenchmark Suites
+
+```bash
+# Apple M2 / Linux CPU microbench + hardware PMU counters + CI threshold gate
+bash atome-results/scripts/run_cpu_microbench_suite.sh --out-dir export/cpu_bench
+python3 atome-results/scripts/check_cpu_pmu_thresholds.py \
+  --csv atome-results/benchmarks/results_cpu/apple_m2/pmu/cpu_pmu_counters.csv
+
+# NVIDIA GPU microbench (all 3 layers + ptxas spill audit + optional NCU counters)
+bash atome-results/scripts/run_gpu_microbench_suite.sh --slot auto --out-dir export/gpu_bench
+bash atome-nuclear/scripts/mc_gpu_cert.sh --out-dir export/mc_gpu_cert
+bash atome-astro/scripts/gpu_silicon_cert.sh --out-dir export/astro_gpu_cert
+```
+
+== One Command per Superphénix Milestone
 
 #figure(
   table(
@@ -858,8 +1022,8 @@ make viz-demo PRECISION=fast OUT_DIR=export/sim_out  # the Section 2 diagrams at
     [`make pack-gpu-results GPU_SLOT=<slot>`],
     [`export/atome_gpu_<slot>.tar.gz`, unpacked with `tar -xzf atome_gpu_<slot>.tar.gz -C benchmarks/results_gpu`.],
 
-    [`make docs`], [The five PDFs in `export/`, after the `docs-lint` check.],
-    [`make docs-bench`], [`export/main_superphenix.pdf` and `export/main_benchmarks.pdf`.],
+    [`make docs`], [All `14` PDFs in `export/` (`docs-superphenix`, `docs-bench`, `docs-guide`, `docs-studies` incl. `main_mc.pdf`, `docs-astro` 4 PDFs, `docs-m35`).],
+    [`make docs-bench`], [`export/main_benchmarks.pdf` (`ATOME-BENCH-01`, `v2.0`).],
     [`make report`], [`report-assets`, then `export/main_superphenix.pdf` and `export/main_guide.pdf`.],
     [`make report-gpu GPU_SLOT=<slot>`], [`report-assets-gpu`, then `docs-bench`.],
   ),

@@ -159,6 +159,10 @@ Initial conditions allocate disjoint counter streams via `atome-mc-kernel`'s `St
   caption: [Pascucci et al. (2004) flared-disk dust RT benchmark with exact Cardelli (1989) optical/NIR extinction and Woodcock Monte Carlo transmission (note: thermal MIR/FIR dust re-emission is outside `volrt` scope).],
 ) <tab:galaxy-dust>
 
+= Cosmological Extensions & L4 (`sm_89`) GPU Certification
+
+Beyond the particle-splatted renders above, `atome-astro-galaxy` includes 3D brick-skipped volumetric dust radiative transfer (`volrt`, `Cardelli 1989` $R_V = 3.1$ extinction), elliptical cored-SIS cluster strong gravitational lensing (four perturbing member subhalos generating tangential Einstein arcs), AGN biconical ionization cones / Doppler jets / starburst H-$alpha$ superwinds, and a deterministic Hubble/JWST extragalactic deep-field sky (`extragalactic_deep_field_sky_rgb`, distant elliptical/spiral galaxies on a 6-face cubemap). All `10/10` `atome-astro` CUDA kernels pass NVIDIA L4 (`sm_89`) 5-stage certification (`0 B` spills, 4-tool `compute-sanitizer` CLEAN, `11/11` oracles PASS; `benchmarks/results_gpu/l4/astro/cert_summary.csv`). In Pass 2 (`microbench_v020`), `karras_build` (`n=4096`) improved `2.61x` (`1.022 ms`), `lbvh_gravity` (`n=16384`) `1.67x` (`8.131 ms`), and `sph_coupled` (`n=2048`) `1.64x` (`4.442 ms`).
+
 = Reproducibility
 
 ```zsh

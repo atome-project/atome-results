@@ -121,6 +121,8 @@ The accretion disk inner edge anchors directly at the exact Bardeen--Press--Teuk
 
 = Reproducibility
 
+*Note (`v0.2.0` L4 Pass 2):* `kerr_grrt` passes the live NVIDIA L4 (`sm_89`) 5-stage certification (`0 B` spills, 4-tool `compute-sanitizer` CLEAN, `benchmarks/results_gpu/l4/astro/cert_summary.csv`), reaching `4.2x` (`kerr_slowlight_flare`), `4.5x` (`kerr_grmhd_mad`), and `3.7x` (`kerr_pol_230ghz`) over tuned Apple M2 CPU Pass 3 (`kerr_grrt` CPU Pass 3 itself achieved `2.08x` at `0`-ULP parity).
+
 ```zsh
 cargo test -p kerr-bh-model --locked
 cargo run -p kerr-bh-model --locked

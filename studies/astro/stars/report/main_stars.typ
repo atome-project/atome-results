@@ -129,6 +129,8 @@ Bolometric luminosity couples live `solve_ni56_decay_cram16` abundances into an 
 
 = Reproducibility
 
+*Note (`v0.2.0` L4 Pass 2):* All four Track E kernels (`stars_photosphere_trace`, `stars_pulsar_trace`, `stars_supernova_trace`, `stars_tde_trace`) pass the live NVIDIA L4 (`sm_89`) 5-stage certification (`0 B` spills, 4-tool `compute-sanitizer` CLEAN, `benchmarks/results_gpu/l4/astro/cert_summary.csv`). Pass 2 shared-memory scene caching delivered `45.73x` on `tde_stream` (`17,696.1 -> 386.9 ms` at `1080p`), `1.31x` on `star_wolf_rayet`, `1.29x` on `snia_w7`, `1.26x` on `kilonova_gw170817`, and `1.24x` on `type_ii_supernova`.
+
 ```zsh
 cargo test -p stars-model --locked
 cargo run -p stars-model --locked
