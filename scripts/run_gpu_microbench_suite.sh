@@ -295,26 +295,37 @@ if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
   if [[ "${WITH_ATG}" -eq 1 ]]; then
     atome_log_info "[Stage 2c/5] ATG 5-insight GPU benchmark (Ozaki INT8 vs FP64)"
     (cd "${ATOME_RESULTS_DIR}" && cargo build --release -p atome-sfr-bench --no-default-features --features cuda)
-    "${ATOME_RESULTS_DIR}/target/release/atome-sfr-bench" atg-bench "${OUT_DIR}/nuclear/atg_gpu" \
+    SFR_BIN="${CARGO_TARGET_DIR:-${ATOME_RESULTS_DIR}/target}/release/atome-sfr-bench"
+    "${SFR_BIN}" atg-bench "${OUT_DIR}/nuclear/atg_gpu" \
       --backend gpu --fast 2>&1 | tee "${OUT_DIR}/logs/stage2_atg_gpu.log"
   fi
 
   if [[ "${WITH_NCU}" -eq 1 ]] && command -v ncu >/dev/null 2>&1; then
     atome_log_info "[Stage 2d/5] Nsight Compute counters (spmv,pcg,cram,th)"
-    bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+    if bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
       --mode counters --kernels spmv,pcg,cram,th --label full_gpu_ncu \
-      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_ncu.log"
-    if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu" ]]; then
-      mkdir -p "${OUT_DIR}/nuclear/ncu"
-      cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu/." "${OUT_DIR}/nuclear/ncu/"
+      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_ncu.log"; then
+      if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu" ]]; then
+        mkdir -p "${OUT_DIR}/nuclear/ncu"
+        cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu/." "${OUT_DIR}/nuclear/ncu/"
+      fi
+    else
+      atome_log_warn "[Stage 2d/5] Nsight Compute skipped/failed (e.g. ERR_NVGPUCTRPERM on virtualized Colab GPU)"
     fi
   fi
 
   if [[ "${WITH_NSYS}" -eq 1 ]] && command -v nsys >/dev/null 2>&1; then
     atome_log_info "[Stage 2e/5] Nsight Systems timeline"
-    bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
-      --mode timeline --label full_gpu_nsys \
-      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_nsys.log"
+    if bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
+      --mode timeline --iters 3 --label full_gpu_nsys \
+      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_nsys.log"; then
+      if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_nsys" ]]; then
+        mkdir -p "${OUT_DIR}/nuclear/nsys"
+        cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_nsys/." "${OUT_DIR}/nuclear/nsys/"
+      fi
+    else
+      atome_log_warn "[Stage 2e/5] Nsight Systems skipped/failed"
+    fi
   fi
 fi
 
@@ -416,6 +427,15 @@ if nuc_csv.exists():
     for r in csv.DictReader(nuc_csv.open()):
         rows.append(["nuclear", "gpu_micro", r["kernel"], r["scale"], r["median_ms"], r["bw_gbps"], "GB/s", f"eff={r['bw_eff_pct']}% gate={r['gate_status']}"])
         md.append(f"| `{r['kernel']}` | `{r['scale']}` | {float(r['min_ms']):.3f} | {float(r['median_ms']):.3f} | {float(r['p95_ms']):.3f} | {float(r['bw_gbps']):.2f} | {float(r['bw_eff_pct']):.1f} | {float(r['vram_mib']):.1f} | **{r['gate_status']}** |")
+    md.append("")
+
+atg_gpu_sum = out / "nuclear" / "atg_gpu" / "atg_vs_wave4_summary.csv"
+if atg_gpu_sum.exists():
+    md += ["### 2b. ATG 5-Insight GPU Summary (`atg_vs_wave4_summary.csv`)", "",
+           "| Insight | Metric | Wave 4 Baseline | ATG Result | Verdict |",
+           "| :--- | :--- | :--- | :--- | :---: |"]
+    for r in csv.DictReader(atg_gpu_sum.open()):
+        md.append(f"| `{r.get('insight','')}` | {r.get('metric','')} | {r.get('wave4_baseline','')} | {r.get('atg_result','')} | **{r.get('verdict','')}** |")
     md.append("")
 
 mc_csv = out / "mc" / "mc_gpu_scaling.csv"
