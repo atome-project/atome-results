@@ -164,7 +164,18 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   exit 0
 fi
 
-for tool in nvidia-smi nvcc cargo python3 tar; do
+export PATH="${HOME}/.cargo/bin:${PATH}"
+REQ_TOOLS=(python3 tar)
+if [[ "${SKIP_PTX}" -eq 0 || "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 ]]; then
+  REQ_TOOLS+=(nvidia-smi)
+fi
+if [[ "${SKIP_PTX}" -eq 0 ]]; then
+  REQ_TOOLS+=(nvcc)
+fi
+if [[ "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 ]]; then
+  REQ_TOOLS+=(cargo)
+fi
+for tool in "${REQ_TOOLS[@]}"; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     echo "error: required tool '${tool}' not found in PATH" >&2
     exit 1
@@ -175,6 +186,7 @@ atome_export_ubuntu_hdf5_fallback || true
 mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/logs"
 
 # - Stage 0: GPU & Environment Telemetry - #
+if [[ "${SKIP_PTX}" -eq 0 || "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 || ! -f "${OUT_DIR}/env.txt" ]]; then
 {
   echo "timestamp_utc=${STAMP}"
   echo "gpu=${GPU_NAME}"
@@ -184,8 +196,8 @@ mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/log
   echo "driver=${DRIVER_VER}"
   echo "clocks=${CLOCKS}"
   echo "power_limit=${POWER_LIMIT}"
-  echo "nvcc=$(nvcc --version | tail -n 1 || echo unknown)"
-  echo "rustc=$(rustc --version || echo unknown)"
+  echo "nvcc=$(command -v nvcc >/dev/null 2>&1 && nvcc --version | tail -n 1 || echo unknown)"
+  echo "rustc=$(command -v rustc >/dev/null 2>&1 && rustc --version || echo unknown)"
   for entry in \
     "atome-core:${ATOME_CORE_DIR}" \
     "atome-mc:${MC_DIR}" \
@@ -201,6 +213,7 @@ mkdir -p "${OUT_DIR}/nuclear" "${OUT_DIR}/mc" "${OUT_DIR}/astro" "${OUT_DIR}/log
     fi
   done
 } > "${OUT_DIR}/env.txt"
+fi
 
 # - Stage 1: Hardened ptxas Audit Across All Atome CUDA Kernels - #
 if [[ "${SKIP_PTX}" -eq 0 ]]; then
@@ -447,7 +460,9 @@ if atg_gpu_sum.exists():
            "| Insight | Metric | Wave 4 Baseline | ATG Result | Verdict |",
            "| :--- | :--- | :--- | :--- | :---: |"]
     for r in csv.DictReader(atg_gpu_sum.open()):
-        md.append(f"| `{r.get('insight','')}` | {r.get('metric','')} | {r.get('wave4_baseline','')} | {r.get('atg_result','')} | **{r.get('verdict','')}** |")
+        def _esc(s):
+            return (s or "").replace("|", " · ").strip()
+        md.append(f"| `{_esc(r.get('insight',''))}` | {_esc(r.get('metric',''))} | {_esc(r.get('wave4_baseline',''))} | {_esc(r.get('atg_result',''))} | **{_esc(r.get('verdict',''))}** |")
     md.append("")
 
 mc_csv = out / "mc" / "mc_gpu_scaling.csv"
@@ -510,6 +525,143 @@ if gal_csv.exists():
         rows.append(["astro", "galaxy_gpu", r["name"], sc, r["ms_per_step"], r["throughput"], r["unit"], f"vs_cpu={spd}"])
         md.append(f"| `{r['name']}` | {r['backend']} | {r['particles']} | {float(r['ms_per_step']):.2f} | {float(r['throughput']):.3f} {r['unit']} | {spd} |")
     md.append("")
+
+# - Section 5: NCU Hardware Counters (L1/L2 Cache Misses & Warp Branch Divergence) - #
+import io, statistics
+
+def _parse_float(s):
+    if s is None:
+        return None
+    t = str(s).strip().replace(",", "").replace("%", "")
+    if not t or t.lower() in ("n/a", "nan", "inf", "-inf"):
+        return None
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+def _med_fmt(vals, fmt="{:.2f}"):
+    nums = [v for v in vals if v is not None]
+    return fmt.format(statistics.median(nums)) if nums else "—"
+
+ncu_nuc_csv = out / "nuclear" / "ncu" / "ncu_counters.csv"
+ncu_mc_csv = out / "mc" / "ncu_mc_roofline.csv"
+if ncu_nuc_csv.exists() or ncu_mc_csv.exists():
+    md += ["## 5. GPU Hardware Counters (NCU: L1/L2 Cache Misses & Warp Branch Divergence)", ""]
+
+if ncu_nuc_csv.exists():
+    by_k = {}
+    with ncu_nuc_csv.open(encoding="utf-8", errors="replace") as fh:
+        csv_lines = [ln for ln in fh if not ln.startswith("==PROF==") and not ln.startswith("==WARNING==")]
+    reader = csv.DictReader(io.StringIO("".join(csv_lines)))
+    for r in reader:
+        k = (r.get("Kernel Name") or "").strip()
+        m = (r.get("Metric Name") or "").strip()
+        if not k or not m:
+            continue
+        rec = by_k.setdefault(k, {"ids": set(), "metrics": {}})
+        rec["ids"].add((r.get("ID") or "").strip())
+        val = _parse_float(r.get("Metric Value"))
+        if val is not None:
+            rec["metrics"].setdefault(m, []).append(val)
+    if by_k:
+        sum_path = ncu_nuc_csv.parent / "ncu_cache_branch_summary.csv"
+        sum_rows = []
+        md += [
+            "### 5a. Nuclear NCU Cache & Branch Summary (`nuclear/ncu/ncu_counters.csv`)",
+            "",
+            "| Kernel | Launches | Duration (µs) | DRAM (%) | L1/TEX Hit (%) | L1/TEX Miss (%) | L2 Hit (%) | L2 Miss (%) | Branch Eff (%) | Avg Div Branches | Active Thr/Warp | Occ (%) / Warps | Regs | Spill Req |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: |",
+        ]
+        for k in sorted(by_k):
+            rec = by_k[k]
+            mt = rec["metrics"]
+            launches = len(rec["ids"])
+            dur_s = _med_fmt(mt.get("Duration", []))
+            dram_s = _med_fmt(mt.get("DRAM Throughput", []))
+            l1_hit_vals = mt.get("L1/TEX Hit Rate", [])
+            l1_hit_m = statistics.median(l1_hit_vals) if l1_hit_vals else None
+            l1_hit_s = f"{l1_hit_m:.2f}" if l1_hit_m is not None else "—"
+            l1_miss_s = f"{max(0.0, 100.0 - l1_hit_m):.2f}" if l1_hit_m is not None else "—"
+            l2_hit_vals = mt.get("L2 Hit Rate", [])
+            l2_hit_m = statistics.median(l2_hit_vals) if l2_hit_vals else None
+            l2_hit_s = f"{l2_hit_m:.2f}" if l2_hit_m is not None else "—"
+            l2_miss_s = f"{max(0.0, 100.0 - l2_hit_m):.2f}" if l2_hit_m is not None else "—"
+            br_eff_s = _med_fmt(mt.get("Branch Efficiency", []))
+            div_br_s = _med_fmt(mt.get("Avg. Divergent Branches", []))
+            act_thr_s = _med_fmt(mt.get("Avg. Active Threads Per Warp", []))
+            if mt.get("Achieved Occupancy"):
+                occ_s = f"{statistics.median(mt['Achieved Occupancy']):.2f}%"
+            elif mt.get("Achieved Active Warps Per SM"):
+                occ_s = f"{statistics.median(mt['Achieved Active Warps Per SM']):.1f}w"
+            else:
+                occ_s = "—"
+            regs_s = _med_fmt(mt.get("Registers Per Thread", []), "{:.0f}")
+            spill_s = _med_fmt(mt.get("Local Memory Spilling Requests", []), "{:.0f}")
+            sum_rows.append([k, launches, dur_s, dram_s, l1_hit_s, l1_miss_s, l2_hit_s, l2_miss_s, br_eff_s, div_br_s, act_thr_s, occ_s, regs_s, spill_s])
+            md.append(f"| `{k}` | {launches} | {dur_s} | {dram_s} | {l1_hit_s} | {l1_miss_s} | {l2_hit_s} | {l2_miss_s} | {br_eff_s} | {div_br_s} | {act_thr_s} | {occ_s} | {regs_s} | {spill_s} |")
+        with sum_path.open("w", newline="") as sf:
+            sw = csv.writer(sf)
+            sw.writerow(["kernel", "launches", "duration_us", "dram_pct", "l1_hit_pct", "l1_miss_pct", "l2_hit_pct", "l2_miss_pct", "branch_eff_pct", "avg_div_branches", "active_threads_per_warp", "occupancy", "regs_per_thread", "spill_requests"])
+            sw.writerows(sum_rows)
+        md.append("")
+
+if ncu_mc_csv.exists():
+    raw_lines = ncu_mc_csv.read_text(encoding="utf-8", errors="replace").splitlines()
+    hdr_idx = None
+    for idx, ln in enumerate(raw_lines):
+        if '"Kernel Name"' in ln or ln.startswith("ID,") or ln.startswith('"ID",'):
+            hdr_idx = idx
+            break
+    if hdr_idx is not None:
+        # Skip optional units row right after header on `ncu --page raw --csv`
+        data_lines = [raw_lines[hdr_idx]]
+        for ln in raw_lines[hdr_idx + 1:]:
+            if ln.startswith("==PROF==") or ln.startswith("==WARNING==") or not ln.strip():
+                continue
+            if ln.startswith('"","","","",""') or ln.startswith(",,,,"):
+                continue
+            data_lines.append(ln)
+        mc_k = {}
+        reader = csv.DictReader(io.StringIO("\n".join(data_lines)))
+        cols = reader.fieldnames or []
+        def _find_col(*substrs):
+            for c in cols:
+                cl = c.lower()
+                if all(s in cl for s in substrs):
+                    return c
+            return None
+        c_dur = _find_col("duration")
+        c_dram = _find_col("dram", "throughput") or _find_col("memory", "throughput")
+        c_l1 = _find_col("l1", "hit") or _find_col("l1", "throughput")
+        c_l2 = _find_col("l2", "hit") or _find_col("l2", "throughput")
+        c_occ = _find_col("occupancy") or _find_col("active warps")
+        c_br = _find_col("branch") or _find_col("not predicated") or _find_col("uniform")
+        for r in reader:
+            k = (r.get("Kernel Name") or "").strip()
+            if not k:
+                continue
+            rec = mc_k.setdefault(k, {"n": 0, "dur": [], "dram": [], "l1": [], "l2": [], "occ": [], "br": []})
+            rec["n"] += 1
+            if c_dur: rec["dur"].append(_parse_float(r.get(c_dur)))
+            if c_dram: rec["dram"].append(_parse_float(r.get(c_dram)))
+            if c_l1: rec["l1"].append(_parse_float(r.get(c_l1)))
+            if c_l2: rec["l2"].append(_parse_float(r.get(c_l2)))
+            if c_occ: rec["occ"].append(_parse_float(r.get(c_occ)))
+            if c_br: rec["br"].append(_parse_float(r.get(c_br)))
+        if mc_k:
+            md += [
+                "### 5b. Continuous-MC NCU Roofline (`mc/ncu_mc_roofline.csv`)",
+                "",
+                "| Kernel | Launches | Duration | DRAM/Mem | L1 | L2 | Occ | Branch/Pred |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+            for k in sorted(mc_k):
+                rec = mc_k[k]
+                md.append(f"| `{k}` | {rec['n']} | {_med_fmt(rec['dur'])} | {_med_fmt(rec['dram'])} | {_med_fmt(rec['l1'])} | {_med_fmt(rec['l2'])} | {_med_fmt(rec['occ'])} | {_med_fmt(rec['br'])} |")
+            md.append("")
+    else:
+        md += ["### 5b. Continuous-MC NCU Roofline (`mc/ncu_mc_roofline.csv`)", "", "_(ncu skipped or no CSV header captured — inspect `mc/ncu_mc_roofline.csv`)_", ""]
 
 with (out / "gpu_microbench_master.csv").open("w", newline="") as f:
     w = csv.writer(f)
