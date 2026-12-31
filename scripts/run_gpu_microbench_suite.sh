@@ -33,7 +33,8 @@ Options:
   --mc-bundle <path>                Optional real Schema 3.0.0-ce bundle.h5 for continuous-mc
   --with-10m                        Include 10M histories/batch in continuous-mc scaling sweep
   --with-atg                        Run atome-sfr-bench atg-bench --backend gpu --fast (Ozaki INT8 vs FP64)
-  --with-ncu                        Capture Nsight Compute counters (spmv,pcg,cram,th + MC 30-launch)
+  --with-ncu                        Capture unified 3-layer NCU cache/branch/warp counters
+  --only-ncu                        Run ONLY the fast 3-layer NCU counter pass (skip timing stages)
   --with-nsys                       Capture Nsight Systems timeline for nuclear
   --skip-ptx                        Skip Stage 1 ptxas 0-spill audit
   --skip-nuclear                    Skip Stage 2 nuclear GPU microbench
@@ -57,6 +58,7 @@ MC_BUNDLE=""
 WITH_10M=0
 WITH_ATG=0
 WITH_NCU=0
+ONLY_NCU=0
 WITH_NSYS=0
 SKIP_PTX=0
 SKIP_NUCLEAR=0
@@ -80,6 +82,7 @@ while [[ $# -gt 0 ]]; do
     --with-10m) WITH_10M=1; shift ;;
     --with-atg) WITH_ATG=1; shift ;;
     --with-ncu) WITH_NCU=1; shift ;;
+    --only-ncu) ONLY_NCU=1; WITH_NCU=1; SKIP_PTX=1; SKIP_NUCLEAR=1; SKIP_MC=1; SKIP_ASTRO=1; shift ;;
     --with-nsys) WITH_NSYS=1; shift ;;
     --skip-ptx) SKIP_PTX=1; shift ;;
     --skip-nuclear) SKIP_NUCLEAR=1; shift ;;
@@ -160,19 +163,22 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
     echo "[Stage 4] bash ${ATOME_ASTRO_DIR}/scripts/gpu_microbench.sh --suite all --res 1920x1080 ${ASTRO_4K_FLAG[*]} --warmup ${ASTRO_WARMUP} --iters ${ASTRO_ITERS} --out-dir ${OUT_DIR}/astro"
   fi
+  if [[ "${WITH_NCU}" -eq 1 ]]; then
+    echo "[Stage 4.5] bash ${SCRIPT_DIR}/run_gpu_ncu_counters.sh --out-dir ${OUT_DIR}/ncu --layers $( [[ "${ONLY_NCU}" -eq 1 ]] && echo all || echo auto )"
+  fi
   echo "[Stage 5] Aggregate gpu_microbench_master.csv + GPU_MICROBENCH_REPORT.md + SHA256SUMS + tarball"
   exit 0
 fi
 
 export PATH="${HOME}/.cargo/bin:${PATH}"
 REQ_TOOLS=(python3 tar)
-if [[ "${SKIP_PTX}" -eq 0 || "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 ]]; then
+if [[ "${SKIP_PTX}" -eq 0 || "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 || "${ONLY_NCU}" -eq 1 ]]; then
   REQ_TOOLS+=(nvidia-smi)
 fi
 if [[ "${SKIP_PTX}" -eq 0 ]]; then
   REQ_TOOLS+=(nvcc)
 fi
-if [[ "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 ]]; then
+if [[ "${SKIP_NUCLEAR}" -eq 0 || "${SKIP_MC}" -eq 0 || "${SKIP_ASTRO}" -eq 0 || "${ONLY_NCU}" -eq 1 ]]; then
   REQ_TOOLS+=(cargo)
 fi
 for tool in "${REQ_TOOLS[@]}"; do
@@ -325,20 +331,6 @@ if [[ "${SKIP_NUCLEAR}" -eq 0 ]]; then
       --backend gpu --fast 2>&1 | tee "${OUT_DIR}/logs/stage2_atg_gpu.log"
   fi
 
-  if [[ "${WITH_NCU}" -eq 1 ]] && command -v ncu >/dev/null 2>&1; then
-    atome_log_info "[Stage 2d/5] Nsight Compute counters (spmv,pcg,cram,th)"
-    if bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
-      --mode counters --kernels spmv,pcg,cram,th --label full_gpu_ncu \
-      2>&1 | tee "${OUT_DIR}/logs/stage2_nuclear_ncu.log"; then
-      if [[ -d "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu" ]]; then
-        mkdir -p "${OUT_DIR}/nuclear/ncu"
-        cp -r "${ATOME_NUCLEAR_DIR}/export/gpu_bench/${SLOT_LABEL}/full_gpu_ncu/." "${OUT_DIR}/nuclear/ncu/"
-      fi
-    else
-      atome_log_warn "[Stage 2d/5] Nsight Compute skipped/failed (e.g. ERR_NVGPUCTRPERM on virtualized Colab GPU)"
-    fi
-  fi
-
   if [[ "${WITH_NSYS}" -eq 1 ]] && command -v nsys >/dev/null 2>&1; then
     atome_log_info "[Stage 2e/5] Nsight Systems timeline"
     if bash "${ATOME_NUCLEAR_DIR}/scripts/gpu_bench" "${SLOT}" \
@@ -382,14 +374,6 @@ if [[ "${SKIP_MC}" -eq 0 ]]; then
       --physics ce --order energy --out-csv "${OUT_DIR}/mc/mc_gpu_tiers.csv" \
       2>&1 | tee "${OUT_DIR}/logs/stage3_mc_${deck}.log"
   done
-
-  if [[ "${WITH_NCU}" -eq 1 ]] && command -v ncu >/dev/null 2>&1; then
-    atome_log_info "[Stage 3d/5] Nsight Compute MC 30-launch roofline"
-    ncu --csv --page raw --set basic --launch-skip 10 --launch-count 30 \
-      "${MC_BIN}" run --deck spx-cmp-het --backend gpu \
-      --histories 10000 --batches 2 --inactive 0 --seed 42 --physics ce --order energy \
-      > "${OUT_DIR}/mc/ncu_mc_roofline.csv" 2>&1 || true
-  fi
 fi
 
 # - Stage 4: atome-astro GPU Microbench - #
@@ -400,6 +384,25 @@ if [[ "${SKIP_ASTRO}" -eq 0 ]]; then
     --warmup "${ASTRO_WARMUP}" --iters "${ASTRO_ITERS}" \
     --out-dir "${OUT_DIR}/astro" \
     2>&1 | tee "${OUT_DIR}/logs/stage4_astro_microbench.log"
+fi
+
+# - Stage 4.5: Unified 3-Layer Targeted NCU Hardware Counter Pass - #
+if [[ "${WITH_NCU}" -eq 1 ]]; then
+  NCU_LAYERS="all"
+  if [[ "${ONLY_NCU}" -eq 0 ]]; then
+    _nl=()
+    [[ "${SKIP_NUCLEAR}" -eq 0 ]] && _nl+=("nuclear")
+    [[ "${SKIP_MC}" -eq 0 ]] && _nl+=("mc")
+    [[ "${SKIP_ASTRO}" -eq 0 ]] && _nl+=("astro")
+    if [[ "${#_nl[@]}" -gt 0 ]]; then
+      NCU_LAYERS="$(IFS=,; echo "${_nl[*]}")"
+    fi
+  fi
+  atome_log_info "[Stage 4.5/5] Running unified 3-layer NCU counter profiler (layers=${NCU_LAYERS})"
+  NCU_ARGS=(--out-dir "${OUT_DIR}/ncu" --layers "${NCU_LAYERS}")
+  [[ -n "${MC_BUNDLE}" ]] && NCU_ARGS+=(--mc-bundle "${MC_BUNDLE}")
+  bash "${SCRIPT_DIR}/run_gpu_ncu_counters.sh" "${NCU_ARGS[@]}" \
+    2>&1 | tee "${OUT_DIR}/logs/stage4_5_ncu_all_layers.log" || true
 fi
 
 # - Stage 5: Aggregate Master CSV, CPU<->GPU Speedup Report, SHA256SUMS & Tarball - #
@@ -544,12 +547,33 @@ def _med_fmt(vals, fmt="{:.2f}"):
     nums = [v for v in vals if v is not None]
     return fmt.format(statistics.median(nums)) if nums else "—"
 
+ncu_unified_csv = out / "ncu" / "ncu_all_layers_summary.csv"
 ncu_nuc_csv = out / "nuclear" / "ncu" / "ncu_counters.csv"
 ncu_mc_csv = out / "mc" / "ncu_mc_roofline.csv"
-if ncu_nuc_csv.exists() or ncu_mc_csv.exists():
+if ncu_unified_csv.exists():
+    md += [
+        "## 5. GPU Hardware Counters (NCU: All 3 Layers — L1/L2 Cache Misses & Warp Branch Divergence)",
+        "",
+        "| Layer | Target | Kernel | Launches | Dur (µs) | SM % | DRAM % | L1 Miss % | L2 Miss % | Branch Eff % | Div Br | Active Thr/Warp | Not-Pred-Off | Occ % | Regs | Spills |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    def _df(r, k):
+        v = (r.get(k) or "").strip()
+        return v if v else "—"
+    for r in csv.DictReader(ncu_unified_csv.open(encoding="utf-8", errors="replace")):
+        md.append(
+            f"| `{r['layer']}` | `{r['target']}` | `{r['kernel']}` | {r['launches']} | "
+            f"{_df(r,'duration_us')} | {_df(r,'sm_pct')} | {_df(r,'dram_pct')} | "
+            f"{_df(r,'l1_miss_pct')} | {_df(r,'l2_miss_pct')} | {_df(r,'branch_eff_pct')} | "
+            f"{_df(r,'avg_div_branches')} | {_df(r,'active_threads_per_warp')} | "
+            f"{_df(r,'not_pred_off_per_warp')} | {_df(r,'achieved_occ_pct')} | "
+            f"{_df(r,'regs_per_thread')} | {_df(r,'spill_requests')} |"
+        )
+    md.append("")
+elif ncu_nuc_csv.exists() or ncu_mc_csv.exists():
     md += ["## 5. GPU Hardware Counters (NCU: L1/L2 Cache Misses & Warp Branch Divergence)", ""]
 
-if ncu_nuc_csv.exists():
+if not ncu_unified_csv.exists() and ncu_nuc_csv.exists():
     by_k = {}
     with ncu_nuc_csv.open(encoding="utf-8", errors="replace") as fh:
         csv_lines = [ln for ln in fh if not ln.startswith("==PROF==") and not ln.startswith("==WARNING==")]
@@ -606,7 +630,7 @@ if ncu_nuc_csv.exists():
             sw.writerows(sum_rows)
         md.append("")
 
-if ncu_mc_csv.exists():
+if not ncu_unified_csv.exists() and ncu_mc_csv.exists():
     raw_lines = ncu_mc_csv.read_text(encoding="utf-8", errors="replace").splitlines()
     hdr_idx = None
     for idx, ln in enumerate(raw_lines):
@@ -635,7 +659,7 @@ if ncu_mc_csv.exists():
         c_dram = _find_col("dram", "throughput") or _find_col("memory", "throughput")
         c_l1 = _find_col("l1", "hit") or _find_col("l1", "throughput")
         c_l2 = _find_col("l2", "hit") or _find_col("l2", "throughput")
-        c_occ = _find_col("occupancy") or _find_col("active warps")
+        c_occ = _find_col("warps_active", "pct_of_peak") or _find_col("warps_active", "per_cycle") or _find_col("occupancy")
         c_br = _find_col("branch") or _find_col("not predicated") or _find_col("uniform")
         for r in reader:
             k = (r.get("Kernel Name") or "").strip()
