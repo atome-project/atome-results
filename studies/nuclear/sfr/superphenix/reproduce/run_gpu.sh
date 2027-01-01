@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# GPU reproduction runner for superphenix-multiphysics-report (ATOME-REPORT-01, v0.2.0).
+# Full GPU reproduction runner for superphenix-multiphysics-report (ATOME-REPORT-01, v0.2.0).
 set -euo pipefail
 
 export PATH="${HOME}/.cargo/bin:${PATH}"
@@ -23,11 +23,34 @@ INPUT_DIR="${INPUT_DIR:-${PWD}/inputs}"
 OUT_DIR="${OUT_DIR:-${PWD}/results}"
 ATOME_TAG="${ATOME_TAG:-v0.2.0}"
 PTX_CACHE="${ATOME_PTX_CACHE_DIR:-${WORK_DIR}/ptx_cache}"
+export ATOME_PTX_CACHE_DIR="${PTX_CACHE}"
 CLI="${CARGO_TARGET_DIR:-${WORK_DIR}/atome-nuclear/target}/release/atome-cli"
 BENCH="${CARGO_TARGET_DIR:-${WORK_DIR}/atome-results/target}/release/atome-sfr-bench"
 
-run() {
-  if [[ "${DRY_RUN}" -eq 1 ]]; then printf '[dry-run] %s\n' "$*"; else "$@"; fi
+STAGE_RESULTS=()
+FAILED_STAGES=()
+
+run_stage() {
+  local label="$1"
+  shift
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '[dry-run][%s] %s\n' "${label}" "$*"
+    STAGE_RESULTS+=("${label}: DRY_RUN")
+    return 0
+  fi
+  local t0="${SECONDS}"
+  echo "=== [stage] START ${label} ==="
+  if "$@"; then
+    local dt=$((SECONDS - t0))
+    echo "=== [stage] PASS ${label} (${dt}s) ==="
+    STAGE_RESULTS+=("${label}: PASS (${dt}s)")
+  else
+    local rc=$?
+    local dt=$((SECONDS - t0))
+    echo "=== [stage] FAIL ${label} (exit ${rc}, ${dt}s) ===" >&2
+    STAGE_RESULTS+=("${label}: FAIL (exit ${rc}, ${dt}s)")
+    FAILED_STAGES+=("${label}")
+  fi
 }
 
 verify_sums() {
@@ -41,11 +64,20 @@ verify_sums() {
 
 write_sums() {
   local dir="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    (cd "${dir}" && find . -type f ! -name SHA256SUMS.txt | sort | xargs sha256sum > SHA256SUMS.txt)
-  else
-    (cd "${dir}" && find . -type f ! -name SHA256SUMS.txt | sort | xargs shasum -a 256 > SHA256SUMS.txt)
-  fi
+  (
+    cd "${dir}"
+    local files=()
+    while IFS= read -r f; do
+      files+=("${f}")
+    done < <(find . -type f ! -name SHA256SUMS.txt | sort)
+    if [[ "${#files[@]}" -eq 0 ]]; then
+      : > SHA256SUMS.txt
+    elif command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "${files[@]}" > SHA256SUMS.txt
+    else
+      shasum -a 256 "${files[@]}" > SHA256SUMS.txt
+    fi
+  )
 }
 
 resolve_bundle_dir() {
@@ -54,6 +86,19 @@ resolve_bundle_dir() {
   manifest="$(find "${extract_root}" -maxdepth 4 -name manifest.json -print 2>/dev/null | head -n 1 || true)"
   if [[ -n "${manifest}" ]]; then
     dirname "${manifest}"
+  fi
+}
+
+extract_bundle_if_present() {
+  local tarball="$1"
+  local extract_root="$2"
+  if [[ -f "${tarball}" && -z "$(resolve_bundle_dir "${extract_root}")" ]]; then
+    if [[ "${DRY_RUN}" -eq 1 ]]; then
+      printf '[dry-run] tar -xzf %s -C %s\n' "${tarball}" "${extract_root}"
+    else
+      mkdir -p "${extract_root}"
+      tar -xzf "${tarball}" -C "${extract_root}"
+    fi
   fi
 }
 
@@ -72,40 +117,74 @@ LANES_A="${ATOME_BEPU_LANES_A:-${DEF_LANES_A}}"
 LANES_B="${ATOME_BEPU_LANES_B:-${DEF_LANES_B}}"
 REPLICAS="${ATOME_REPLICAS:-${DEF_REPLICAS}}"
 PRECISION="${ATOME_PRECISION:-${DEF_PRECISION}}"
-echo "[run_gpu] vram_mib=${VRAM_MIB} precision=${PRECISION} replicas=${REPLICAS} lanes_a=${LANES_A} lanes_b=${LANES_B}"
 
-run mkdir -p "${OUT_DIR}/gpu" "${PTX_CACHE}"
-BUNDLE_EXTRACT_ROOT="${WORK_DIR}/bundles/spx_v23_1968g_to_33g_extract"
+preflight_gpu() {
+  "${CLI}" info
+  "${CLI}" check-gpu
+  if [[ -n "${BUNDLE_DIR}" ]]; then
+    "${CLI}" inspect-bundle "${BUNDLE_DIR}"
+  fi
+  "${BENCH}" cuda-probe
+}
 
-if [[ "${DRY_RUN}" -eq 0 && -f "${INPUT_DIR}/SHA256SUMS.txt" ]]; then
-  verify_sums "${INPUT_DIR}"
-fi
-if [[ -f "${INPUT_DIR}/spx_v23_1968g_to_33g.tar.gz" ]]; then
-  if [[ -z "$(resolve_bundle_dir "${BUNDLE_EXTRACT_ROOT}")" ]]; then
-    run mkdir -p "${BUNDLE_EXTRACT_ROOT}"
-    run tar -xzf "${INPUT_DIR}/spx_v23_1968g_to_33g.tar.gz" -C "${BUNDLE_EXTRACT_ROOT}"
+run_cuda_tests() {
+  (cd "${WORK_DIR}/atome-nuclear" && ATOME_REQUIRE_GPU=1 cargo test --release --locked -p atome-cuda --features cuda --lib)
+}
+
+run_oracle_parity() {
+  if [[ ! -f "${ORACLE_DIR}/manifest.json" ]]; then
+    "${BENCH}" dump-oracle "${ORACLE_DIR}"
+  fi
+  "${BENCH}" cuda-verify-oracle "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --out "${OUT_DIR}/gpu/oracle_parity" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+}
+
+if [[ "${DRY_RUN}" -eq 0 ]]; then
+  mkdir -p "${OUT_DIR}/gpu" "${PTX_CACHE}"
+  if [[ -f "${INPUT_DIR}/SHA256SUMS.txt" ]]; then
+    verify_sums "${INPUT_DIR}"
   fi
 fi
+
+BUNDLE_EXTRACT_ROOT="${WORK_DIR}/bundles/spx_v23_1968g_to_33g_extract"
+extract_bundle_if_present "${INPUT_DIR}/spx_v23_1968g_to_33g.tar.gz" "${BUNDLE_EXTRACT_ROOT}"
+extract_bundle_if_present "${INPUT_DIR}/spx_jeff33_native_v20.tar.gz" "${WORK_DIR}/bundles/spx_jeff33_native_v20_extract"
 BUNDLE_DIR="$(resolve_bundle_dir "${BUNDLE_EXTRACT_ROOT}")"
-
-run "${CLI}" info
-run "${CLI}" check-gpu
+BUNDLE_ARGS=()
 if [[ -n "${BUNDLE_DIR}" ]]; then
-  run "${CLI}" inspect-bundle "${BUNDLE_DIR}"
-elif [[ "${DRY_RUN}" -eq 1 ]]; then
-  run "${CLI}" inspect-bundle "${BUNDLE_EXTRACT_ROOT}"
+  BUNDLE_ARGS=(--bundle "${BUNDLE_DIR}")
 fi
-
 ORACLE_DIR="${WORK_DIR}/cpu_oracle"
-if [[ ! -f "${ORACLE_DIR}/manifest.json" ]]; then
-  run "${BENCH}" dump-oracle "${ORACLE_DIR}"
-fi
-run "${BENCH}" cuda-verify-oracle "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --out "${OUT_DIR}/gpu/oracle_parity"
-if [[ -n "${BUNDLE_DIR}" || "${DRY_RUN}" -eq 1 ]]; then
-  TARGET_BUNDLE="${BUNDLE_DIR:-${BUNDLE_EXTRACT_ROOT}}"
-  run "${BENCH}" bepu-hero "${OUT_DIR}/gpu/bepu_regime_a" --regime a --precision "${PRECISION}" --replicas "${REPLICAS}" --lanes "${LANES_A}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" --bundle "${TARGET_BUNDLE}"
-  run "${BENCH}" bepu-hero "${OUT_DIR}/gpu/bepu_regime_b" --regime b --precision "${PRECISION}" --replicas "${REPLICAS}" --lanes "${LANES_B}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" --bundle "${TARGET_BUNDLE}"
-fi
+REPORT_GPU_DIR="${OUT_DIR}/gpu/report_assets_gpu"
+
+echo "[run_gpu] report=superphenix-multiphysics-report vram_mib=${VRAM_MIB} precision=${PRECISION} replicas=${REPLICAS} lanes_a=${LANES_A} lanes_b=${LANES_B} bundle=${BUNDLE_DIR:-none}"
+
+# 1. Pre-flight
+run_stage preflight preflight_gpu
+# 2. Live-GPU atome-cuda test suite
+run_stage cuda_tests run_cuda_tests
+# 3. CPU-oracle vs GPU parity verification
+run_stage oracle_parity run_oracle_parity
+# 4. Phased report-assets-gpu suite
+run_stage report_m0_m6 "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m0-m6 --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m7_m8a "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m7-m8a --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m8b "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8b --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m8c_scurve "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages scurve --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m8c_steady "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages steady --m8c-replicas "${REPLICAS}" --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m8c_transient "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages transient --m8c-replicas "${REPLICAS}" --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 5. BEPU Hero Regime A (full-core Tier 2b subchannel TH)
+run_stage bepu_hero_regime_a "${BENCH}" bepu-hero "${OUT_DIR}/gpu/bepu_regime_a" --regime a --precision "${PRECISION}" --replicas "${REPLICAS}" --lanes "${LANES_A}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 6. BEPU Hero Regime B (single-pass multi-lane Tier 1 TH)
+run_stage bepu_hero_regime_b "${BENCH}" bepu-hero "${OUT_DIR}/gpu/bepu_regime_b" --regime b --precision "${PRECISION}" --replicas "${REPLICAS}" --lanes "${LANES_B}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 7. Explicit 7-SA Voronoi pin cutouts (Cluster A + Cluster B)
+run_stage pin_cutouts "${BENCH}" pin-cutout-bench "${OUT_DIR}/gpu/pin_cutouts" --cluster both --precision "${PRECISION}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 8. Multi-preset SPX continuous-energy comparison (GPU)
+run_stage spx_ce_bench "${BENCH}" spx-ce-bench "${OUT_DIR}/gpu/spx_ce_bench" --presets cmp,c1d,nominal --precision "${PRECISION}" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 9. 3D CMP depletion benchmark (GPU)
+run_stage deplete_3d "${BENCH}" deplete-3d-bench "${OUT_DIR}/gpu/deplete_3d" --preset cmp --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 10. 3D CMP transient benchmark (CRW + ULOF, GPU)
+run_stage transient_3d "${BENCH}" transient-3d-bench "${OUT_DIR}/gpu/transient_3d" --preset cmp --scenario both --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+# 11. ATG 5-insight benchmark (GPU)
+run_stage atg_bench "${BENCH}" atg-bench "${OUT_DIR}/gpu/atg_bench" --backend gpu --device 0 --ptx-cache "${PTX_CACHE}" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 
 if [[ "${DRY_RUN}" -eq 0 ]]; then
   {
@@ -118,8 +197,22 @@ if [[ "${DRY_RUN}" -eq 0 ]]; then
     echo "replicas=${REPLICAS}"
     echo "lanes_a=${LANES_A}"
     echo "lanes_b=${LANES_B}"
+    echo "bundle=${BUNDLE_DIR:-none}"
     echo "gpu=$(nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader 2>/dev/null | head -n 1 || echo unknown)"
   } > "${OUT_DIR}/gpu/PROVENANCE.txt"
+  {
+    echo "report_id=superphenix-multiphysics-report"
+    echo "mode=gpu"
+    echo "failed_count=${#FAILED_STAGES[@]}"
+    for line in "${STAGE_RESULTS[@]}"; do
+      echo "${line}"
+    done
+  } > "${OUT_DIR}/gpu/SUMMARY.txt"
   write_sums "${OUT_DIR}/gpu"
+fi
+
+if [[ "${#FAILED_STAGES[@]}" -gt 0 ]]; then
+  echo "[run_gpu] COMPLETED WITH FAILURES: ${FAILED_STAGES[*]}" >&2
+  exit 1
 fi
 echo "[run_gpu] DONE -> ${OUT_DIR}/gpu"
