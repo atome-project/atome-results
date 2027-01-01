@@ -3,6 +3,9 @@
 # Environment preparation for superphenix-multiphysics-report (ATOME-REPORT-01, v0.2.0).
 set -euo pipefail
 
+export PATH="${HOME}/.cargo/bin:${PATH}"
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+
 MODE="cpu"
 DRY_RUN=0
 ATOME_TAG="${ATOME_TAG:-v0.2.0}"
@@ -26,6 +29,43 @@ run() {
   if [[ "${DRY_RUN}" -eq 1 ]]; then printf '[dry-run] %s\n' "$*"; else "$@"; fi
 }
 
+verify_sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c -
+  else
+    shasum -a 256 -c -
+  fi
+}
+
+install_linux_deps() {
+  if [[ "$(uname -s)" != "Linux" ]] || ! command -v apt-get >/dev/null 2>&1; then
+    return 0
+  fi
+  if command -v pkg-config >/dev/null 2>&1 \
+    && [[ -f /usr/include/fontconfig/fontconfig.h ]] \
+    && { [[ -f /usr/include/hdf5/serial/hdf5.h ]] || [[ -f /usr/include/hdf5.h ]]; }; then
+    return 0
+  fi
+  local apt_prefix=()
+  if [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
+    apt_prefix=(sudo)
+  fi
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[dry-run] apt-get install build-essential pkg-config libhdf5-dev libfontconfig1-dev fonts-dejavu-core curl ca-certificates git xz-utils"
+    return 0
+  fi
+  "${apt_prefix[@]}" apt-get update || true
+  DEBIAN_FRONTEND=noninteractive "${apt_prefix[@]}" apt-get install -y --no-install-recommends \
+    build-essential pkg-config libhdf5-dev libfontconfig1-dev fonts-dejavu-core curl ca-certificates git xz-utils
+}
+
+export_ubuntu_hdf5_fallback() {
+  if [[ "$(uname -s)" == "Linux" && -f "/usr/include/hdf5/serial/hdf5.h" ]]; then
+    export CPATH="/usr/include/hdf5/serial${CPATH:+:${CPATH}}"
+    export LIBRARY_PATH="/usr/lib/x86_64-linux-gnu/hdf5/serial${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+  fi
+}
+
 install_rustup_verified() {
   local arch target sha url tmp
   arch="$(uname -m)"
@@ -36,33 +76,84 @@ install_rustup_verified() {
   esac
   url="https://static.rust-lang.org/rustup/archive/${ATOME_RUSTUP_VERSION}/${target}/rustup-init"
   if [[ "${DRY_RUN}" -eq 1 ]]; then
-    echo "[dry-run] download ${url}, verify sha256=${sha}, run rustup-init -y --profile minimal"
+    echo "[dry-run] download ${url}, verify sha256=${sha}, run rustup-init -y --profile minimal --default-toolchain stable"
     return 0
   fi
   tmp="$(mktemp)"
   curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${tmp}" "${url}"
-  printf '%s  %s\n' "${sha}" "${tmp}" | sha256sum -c -
+  printf '%s  %s\n' "${sha}" "${tmp}" | verify_sha256_stdin
   chmod +x "${tmp}"
-  "${tmp}" -y --profile minimal
+  "${tmp}" -y --profile minimal --default-toolchain stable
   rm -f "${tmp}"
   export PATH="${HOME}/.cargo/bin:${PATH}"
 }
 
-echo "[install_env] report=superphenix-multiphysics-report mode=${MODE} tag=${ATOME_TAG}"
-command -v cargo >/dev/null 2>&1 || install_rustup_verified
+ensure_rust_toolchain() {
+  if ! command -v rustup >/dev/null 2>&1; then
+    install_rustup_verified
+  fi
+  if [[ "${RUSTUP_TOOLCHAIN}" == "stable" ]] && ! cargo --version >/dev/null 2>&1; then
+    run rustup toolchain install stable --profile minimal
+  fi
+}
+
+write_nuclear_cargo_patch() {
+  local cfg="${WORK_DIR}/atome-nuclear/.cargo/config.toml"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[dry-run] write ${cfg} ([patch.crates-io] for atome-core)"
+    return 0
+  fi
+  mkdir -p "${WORK_DIR}/atome-nuclear/.cargo"
+  cat > "${cfg}" <<'EOF'
+[patch.crates-io]
+atome-kernel = { path = "../atome-core/crates/atome-kernel" }
+atome-mesh = { path = "../atome-core/crates/atome-mesh" }
+atome-uq = { path = "../atome-core/crates/atome-uq" }
+atome-viz = { path = "../atome-core/crates/atome-viz" }
+EOF
+}
+
+write_results_cargo_patch() {
+  local src="${WORK_DIR}/atome-results/.cargo/config.toml.example"
+  local dst="${WORK_DIR}/atome-results/.cargo/config.toml"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[dry-run] cp ${src} ${dst}"
+    return 0
+  fi
+  cp "${src}" "${dst}"
+}
+
+echo "[install_env] report=superphenix-multiphysics-report mode=${MODE} tag=${ATOME_TAG} work=${WORK_DIR} toolchain=${RUSTUP_TOOLCHAIN}"
+install_linux_deps
+export_ubuntu_hdf5_fallback
+ensure_rust_toolchain
 run mkdir -p "${WORK_DIR}"
 
-for repo in atome-core atome-nuclear atome-results; do
+for repo in atome-core atome-mc atome-nuclear atome-astro atome-results; do
   if [[ ! -d "${WORK_DIR}/${repo}/.git" ]]; then
     run git clone --branch "${ATOME_TAG}" --depth 1 "https://github.com/atome-project/${repo}.git" "${WORK_DIR}/${repo}"
+  else
+    echo "[install_env] reusing ${WORK_DIR}/${repo}"
   fi
 done
 
+write_nuclear_cargo_patch
+write_results_cargo_patch
+
 if [[ "${MODE}" == "gpu" ]]; then
-  run cargo build --release --locked --manifest-path "${WORK_DIR}/atome-nuclear/Cargo.toml" -p atome-cli --features cuda
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[dry-run] (cd ${WORK_DIR}/atome-nuclear && cargo build --release --locked -p atome-cli --features cuda)"
+  else
+    (cd "${WORK_DIR}/atome-nuclear" && cargo build --release --locked -p atome-cli --features cuda)
+  fi
   run make -C "${WORK_DIR}/atome-results" release-cuda
 else
-  run cargo build --release --locked --manifest-path "${WORK_DIR}/atome-nuclear/Cargo.toml" -p atome-cli
-  run cargo build --release --locked --manifest-path "${WORK_DIR}/atome-results/runners/sfr-bench/Cargo.toml" --no-default-features
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[dry-run] (cd ${WORK_DIR}/atome-nuclear && cargo build --release --locked -p atome-cli)"
+    echo "[dry-run] (cd ${WORK_DIR}/atome-results && RUSTFLAGS=\"-C target-cpu=native \${RUSTFLAGS:-}\" cargo build --release --locked --manifest-path runners/sfr-bench/Cargo.toml --no-default-features)"
+  else
+    (cd "${WORK_DIR}/atome-nuclear" && cargo build --release --locked -p atome-cli)
+    (cd "${WORK_DIR}/atome-results" && RUSTFLAGS="-C target-cpu=native ${RUSTFLAGS:-}" cargo build --release --locked --manifest-path runners/sfr-bench/Cargo.toml --no-default-features)
+  fi
 fi
 echo "[install_env] DONE (${MODE})"
