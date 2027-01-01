@@ -70,7 +70,7 @@ CUDA_RUN       := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CAC
 CUDA_RUN_AWAKE := RUSTFLAGS="-C target-cpu=native $${RUSTFLAGS:-}" ATOME_PTX_CACHE_DIR="$(ABS_PTX_CACHE_DIR)" $(KEEP_AWAKE) cargo run --release --manifest-path "$(BENCH_MANIFEST)" --no-default-features --features cuda --locked --
 
 .PHONY: help fmt fmt-check clippy doc-check cuda-check test test-cross-language deny machete \
-	scorecard check-all docs docs-superphenix docs-bench docs-guide docs-studies docs-astro docs-m35 check-spx-model \
+	scorecard check-all docs docs-superphenix docs-bench docs-guide docs-mc docs-astro check-spx-model \
 	check-njoy-free-parity lattice-burnup-study multilib-glls-study oracle-dashboard \
 	c5g7-bench thermal-depletion-study emit-openmc-pwr spx-het-sph \
 	release-cpu release-cuda core-map dump-oracle \
@@ -90,13 +90,12 @@ help:
 	@echo "  deny                   Check advisories, bans, licenses, and sources (cargo-deny)"
 	@echo "  machete                Check for unused dependencies (cargo-machete)"
 	@echo "  scorecard              Run scripts/check_validation_scorecard.sh"
-	@echo "  docs                   Compile all 14 Typst PDFs into export/ (0 warnings)"
-	@echo "  docs-superphenix       Compile Superphenix monograph -> export/main_superphenix.pdf"
-	@echo "  docs-bench             Compile cross-hardware GPU benchmark report -> export/main_benchmarks.pdf"
-	@echo "  docs-guide             Compile plain-language visual handbook -> export/main_guide.pdf"
-	@echo "  docs-studies           Compile astrid, phenix, vera, msre, ebr2, and mc PDFs -> export/"
+	@echo "  docs                   Compile all 8 Typst PDFs into export/ (0 warnings)"
+	@echo "  docs-superphenix       Compile Superphenix monograph -> export/atome-study-superphenix.pdf"
+	@echo "  docs-bench             Compile cross-hardware GPU benchmark report -> export/atome-bench-01-benchmarks.pdf"
+	@echo "  docs-guide             Compile plain-language visual handbook -> export/atome-guide-01-handbook.pdf"
+	@echo "  docs-mc                Compile continuous-energy MC study -> export/atome-study-mc.pdf"
 	@echo "  docs-astro             Compile schwarzschild_bh, kerr_bh, galaxy, and stars PDFs -> export/"
-	@echo "  docs-m35               Compile multi-library GLLS assimilation report -> export/main_m35_assimilation.pdf"
 	@echo "  check-spx-model        Run studies/nuclear/sfr/superphenix/model against atome-sdk (sfr)"
 	@echo "  check-njoy-free-parity Run NJOY-free parity checker (--dry-run unless NATIVE_BUNDLE & NJOY_BUNDLE set)"
 	@echo "  lattice-burnup-study   Run native 2D/1D lattice & 180-nuclide multi-cycle burnup study"
@@ -150,39 +149,30 @@ scorecard:
 
 check-all: fmt-check clippy doc-check cuda-check test deny machete docs
 
-docs: docs-superphenix docs-bench docs-guide docs-studies docs-astro docs-m35
+docs: docs-superphenix docs-bench docs-guide docs-mc docs-astro
 
 docs-superphenix:
 	mkdir -p export
-	typst compile --root . studies/nuclear/sfr/superphenix/report/main_superphenix.typ export/main_superphenix.pdf
+	typst compile --root . studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ export/atome-study-superphenix.pdf
 
 docs-bench:
 	mkdir -p export
-	typst compile --root . benchmarks/main_benchmarks.typ export/main_benchmarks.pdf
+	typst compile --root . benchmarks/atome-bench-01-benchmarks.typ export/atome-bench-01-benchmarks.pdf
 
 docs-guide:
 	mkdir -p export
-	typst compile --root . guide/main_guide.typ export/main_guide.pdf
+	typst compile --root . guide/atome-guide-01-handbook.typ export/atome-guide-01-handbook.pdf
 
-docs-studies:
+docs-mc:
 	mkdir -p export
-	typst compile --root . studies/nuclear/sfr/astrid/report/main_astrid.typ export/main_astrid.pdf
-	typst compile --root . studies/nuclear/sfr/phenix/report/main_phenix.typ export/main_phenix.pdf
-	typst compile --root . studies/nuclear/pwr/vera/report/main_vera.typ export/main_vera.pdf
-	typst compile --root . studies/nuclear/msr/msre/report/main_msre.typ export/main_msre.pdf
-	typst compile --root . studies/nuclear/sfr/ebr2/report/main_ebr2.typ export/main_ebr2.pdf
-	typst compile --root . studies/nuclear/mc/report/main_mc.typ export/main_mc.pdf
+	typst compile --root . studies/nuclear/mc/report/atome-study-mc.typ export/atome-study-mc.pdf
 
 docs-astro:
 	mkdir -p export
-	typst compile --root . studies/astro/black_hole/schwarzschild/report/main_schwarzschild_bh.typ export/main_schwarzschild_bh.pdf
-	typst compile --root . studies/astro/black_hole/kerr/report/main_kerr_bh.typ export/main_kerr_bh.pdf
-	typst compile --root . studies/astro/galaxy/report/main_galaxy.typ export/main_galaxy.pdf
-	typst compile --root . studies/astro/stars/report/main_stars.typ export/main_stars.pdf
-
-docs-m35:
-	mkdir -p export
-	typst compile --root . benchmarks/main_m35_assimilation.typ export/main_m35_assimilation.pdf
+	typst compile --root . studies/astro/black_hole/schwarzschild/report/atome-study-schwarzschild-bh.typ export/atome-study-schwarzschild-bh.pdf
+	typst compile --root . studies/astro/black_hole/kerr/report/atome-study-kerr-bh.typ export/atome-study-kerr-bh.pdf
+	typst compile --root . studies/astro/galaxy/report/atome-study-galaxy.typ export/atome-study-galaxy.pdf
+	typst compile --root . studies/astro/stars/report/atome-study-stars.typ export/atome-study-stars.pdf
 
 check-spx-model:
 	cargo run -p superphenix-model --locked

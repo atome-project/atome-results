@@ -110,5 +110,5 @@ All `8/8` `compute-sanitizer` runs (`memcheck`, `racecheck`, `synccheck`, `initc
 cargo test -p schwarzschild-bh-model --locked
 cargo run -p schwarzschild-bh-model --locked
 cargo run -p schwarzschild-bh-model --locked -- --emit-oracles studies/astro/black_hole/schwarzschild/results/planck_render
-typst compile --root . studies/astro/black_hole/schwarzschild/report/main_schwarzschild_bh.typ export/main_schwarzschild_bh.pdf
+typst compile --root . studies/astro/black_hole/schwarzschild/report/atome-study-schwarzschild-bh.typ export/atome-study-schwarzschild-bh.pdf
 ```

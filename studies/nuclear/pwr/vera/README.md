@@ -16,6 +16,5 @@ exports `VTK_HEXAHEDRON` (`.vtu`) fields via `atome_viz::vtk::write_vtu`.
 | `core_map/vera_p1_p5.json` | Canonical `VERA` `P1`--`P5` geometry, boron & limit parameters |
 | `model/` | Runnable `vera-model` crate (`cargo run -p vera-model`) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_vera.typ` | Standalone Typst report (`make docs-studies` → `export/main_vera.pdf`) |
 
-Run `cargo test -p vera-model --locked`, `cargo run -p vera-model --locked`, or `make docs-studies` from the repository root (`1` unit test incl. VTU export, `1` doc-test).
+Run `cargo test -p vera-model --locked` or `cargo run -p vera-model --locked` from the repository root (`1` unit test incl. VTU export, `1` doc-test).

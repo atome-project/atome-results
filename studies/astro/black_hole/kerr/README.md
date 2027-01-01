@@ -16,7 +16,7 @@ covariant Doppler/redshift into unclamped Planck blackbody emission with Lupton
 | `config/kerr_bh.json` | Canonical mass, spin, disk/corona, camera, and parity config |
 | `model/` | Runnable `kerr-bh-model` crate (`cargo run -p kerr-bh-model`) |
 | `results/kerr_a998_planck/` | v5 `a* = 0.998` preview PNG, `bardeen_shadow.csv`, `parity_summary.csv`, and `manifest.txt` |
-| `report/main_kerr_bh.typ` | Standalone Typst report (`make docs-astro` → `export/main_kerr_bh.pdf`) |
+| `report/atome-study-kerr-bh.typ` | Standalone Typst report (`make docs-astro` → `export/atome-study-kerr-bh.pdf`) |
 
 Run `cargo test -p kerr-bh-model --locked`,
 `cargo run -p kerr-bh-model --locked`, or `make docs-astro` from the repository

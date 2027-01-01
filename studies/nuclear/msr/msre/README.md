@@ -16,6 +16,5 @@ margins via `SaltEos::flibe()` and `evaluate_msr_safety_margins`.
 | `core_map/msre_core.json` | Canonical `MSRE` `FLiBe` geometry, drift & safety parameters |
 | `model/` | Runnable `msre-model` crate (`cargo run -p msre-model`) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_msre.typ` | Standalone Typst report (`make docs-studies` → `export/main_msre.pdf`) |
 
-Run `cargo test -p msre-model --locked`, `cargo run -p msre-model --locked`, or `make docs-studies` from the repository root (`1` unit test, `1` doc-test).
+Run `cargo test -p msre-model --locked` or `cargo run -p msre-model --locked` from the repository root (`1` unit test, `1` doc-test).

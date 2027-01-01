@@ -15,6 +15,6 @@ domain-named CPU verification suite alongside `ATOME-REPORT-01`.
 | `core_map/` | Canonical `superphenix_919.json` (`CMP`), `superphenix_919_c1d.json`, and `superphenix_919_nominal.json` core maps |
 | `model/` | Runnable `superphenix-model` crate (`cargo run -p superphenix-model`, `1` doc-test) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_superphenix.typ` | `ATOME-REPORT-01` Typst monograph (`make docs-superphenix` → `export/main_superphenix.pdf`) |
+| `report/atome-study-superphenix.typ` | `ATOME-REPORT-01` Typst monograph (`make docs-superphenix` → `export/atome-study-superphenix.pdf`) |
 
 From the repository root, run `make check-spx-model` (`cargo run -p superphenix-model --locked`), `cargo test -p superphenix-model --doc --locked`, or `make docs-superphenix`.

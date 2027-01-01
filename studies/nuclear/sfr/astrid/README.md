@@ -19,6 +19,5 @@ oxide-SFR safety margins, and encodes `APOLLO3` / Faure (2019) validation gates:
 | `core_map/astrid_cfv.json` | 3-ring compact `CFV` hexagonal core map (`37` SAs, pitch `17.5 cm`) |
 | `model/` | Runnable `astrid-model` crate (`cargo run -p astrid-model`) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_astrid.typ` | Standalone Typst report (`make docs-studies` → `export/main_astrid.pdf`) |
 
-Run `cargo test -p astrid-model --locked`, `cargo run -p astrid-model --locked`, or `make docs-studies` from the repository root (`2` unit tests, `2` doc-tests).
+Run `cargo test -p astrid-model --locked` or `cargo run -p astrid-model --locked` from the repository root (`2` unit tests, `2` doc-tests).

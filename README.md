@@ -16,7 +16,7 @@ It is a **12-crate Cargo workspace** (`atome-sfr-bench` plus **7 nuclear reactor
 | Prototype integration tests | **3** passing (`2` `atg_physics_prototype` + `1` `jfnk_prototype`) | `make test` |
 | Cross-language OxCaml↔Rust tests | **6/6** passing (`atome-ndgen` → HDF5/JSON → Rust `atome-io`/`atome-neutronics`) | `OPAM_SWITCH=<switch> make test-cross-language` |
 | Offline study runners & scorecard | **Verified** (`lattice-burnup-study`, `multilib-glls-study`, `oracle-dashboard`, `check-njoy-free-parity --dry-run`, `scorecard` **12/12** PASS / `0` FAIL) | `make lattice-burnup-study`, `make multilib-glls-study`, `make oracle-dashboard`, `make scorecard` |
-| Typst PDF reports (`export/*.pdf`) | **13/13** compiling cleanly (**0** warnings) | `make docs` |
+| Typst PDF reports (`export/*.pdf`) | **8/8** compiling cleanly (**0** warnings) | `make docs` |
 | Static checks & hygiene | **0** warnings (`fmt`, 90-col unique style: `72` files / `507` banners / `0 UNSAFE`, `clippy -D warnings`, `rustdoc -D warnings`, `cuda-check`, `deny`, `machete`) | `make check-all` |
 
 ---
@@ -67,13 +67,12 @@ make scorecard              # Multi-repo SQA & live GPU CSV gate summary (script
 OPAM_SWITCH=/path/to/oxcaml-switch make test-cross-language
 
 # Compile Typst PDF reports into export/ (0 warnings)
-make docs                   # All 13 Typst PDFs
-make docs-superphenix       # Superphénix monograph       -> export/main_superphenix.pdf
-make docs-bench             # Cross-hardware GPU report   -> export/main_benchmarks.pdf
-make docs-guide             # Plain-language visual guide -> export/main_guide.pdf
-make docs-studies           # 5 reactor study PDFs        -> export/main_{astrid,phenix,vera,msre,ebr2}.pdf
-make docs-astro             # 4 astrophysics study PDFs   -> export/main_{schwarzschild_bh,kerr_bh,galaxy,stars}.pdf
-make docs-m35               # Multi-library GLLS report   -> export/main_m35_assimilation.pdf
+make docs                   # All 8 Typst PDFs
+make docs-superphenix       # Superphénix monograph       -> export/atome-study-superphenix.pdf
+make docs-bench             # Cross-hardware GPU report   -> export/atome-bench-01-benchmarks.pdf
+make docs-guide             # Plain-language visual guide -> export/atome-guide-01-handbook.pdf
+make docs-mc                # Continuous-energy MC study  -> export/atome-study-mc.pdf
+make docs-astro             # 4 astrophysics study PDFs   -> export/atome-study-{schwarzschild-bh,kerr-bh,galaxy,stars}.pdf
 
 # Offline benchmark, assimilation, parity & dual-oracle workflows
 make check-spx-model        # Run studies/nuclear/sfr/superphenix/model against atome-sdk (sfr)
@@ -109,8 +108,8 @@ Key subcommand families:
 | :--- | :--- |
 | `studies/` | Domain-separated studies: `studies/nuclear/` (**7** crates: `sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/{beavrs,vera}`, `msr/msre`) and `studies/astro/` (**3** crates: `black_hole/{schwarzschild,kerr}`, `galaxy`); see [`studies/README.md`](studies/README.md) |
 | `runners/sfr-bench/` | Multi-physics benchmark, validation, BEPU, lattice/burnup, dual-oracle, and GLLS CLI (`atome-sfr-bench`); see [`runners/sfr-bench/README.md`](runners/sfr-bench/README.md) |
-| `benchmarks/` | Cross-hardware GPU result slots (`l4/`, `a100/`, `g4/`, `h100/`), `main_benchmarks.typ`, and `main_m35_assimilation.typ` |
-| `guide/` | Plain-language visual simulation handbook (`main_guide.typ`) |
+| `benchmarks/` | Cross-hardware GPU result slots (`l4/`, `a100/`, `g4/`, `h100/`) and `atome-bench-01-benchmarks.typ` |
+| `guide/` | Plain-language visual simulation handbook (`atome-guide-01-handbook.typ`) |
 | `templates/` | Shared Typst layouts (`common/`), vector assets (`assets/`), and bibliography (`references.yml`) |
 | `scripts/` | Colab/VPS runners (`colab.sh`, `colab_g4_hero.sh`, `colab_openmc_ce.sh`, `vps_openmc_*.sh`), `check_njoy_free_parity.sh`, `check_rust_style.sh`, `check_validation_scorecard.sh`, `prune_results.sh` |
 | `doc/` | Overview, architecture diagrams, campaign spec, roadmap, validation thresholds, done milestones, TODO, and CC-BY 4.0 license |
@@ -124,18 +123,14 @@ Key subcommand families:
 
 | Output PDF | Typst Source | Make Target | Scope |
 | :--- | :--- | :--- | :--- |
-| `export/main_superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/main_superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
-| `export/main_benchmarks.pdf` | `benchmarks/main_benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
-| `export/main_guide.pdf` | `guide/main_guide.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
-| `export/main_astrid.pdf` | `studies/nuclear/sfr/astrid/report/main_astrid.typ` | `make docs-studies` | ASTRID `CFV` low-void sodium-plenum study & `APOLLO3` gates |
-| `export/main_phenix.pdf` | `studies/nuclear/sfr/phenix/report/main_phenix.typ` | `make docs-studies` | Phénix `EOL` `IAEA-TECDOC-1703` natural circulation & `ACLP` flowering |
-| `export/main_ebr2.pdf` | `studies/nuclear/sfr/ebr2/report/main_ebr2.typ` | `make docs-studies` | `EBR-II` `SHRT-17` (LOF) & `SHRT-45R` (ULOF) `300 s` transients |
-| `export/main_vera.pdf` | `studies/nuclear/pwr/vera/report/main_vera.typ` | `make docs-studies` | CASL `VERA` PWR `P1`–`P5` (`Xyz3dMesh`, `GET` ADF, boron, `W-3`, `.vtu`) |
-| `export/main_msre.pdf` | `studies/nuclear/msr/msre/report/main_msre.typ` | `make docs-studies` | ORNL `MSRE` `FLiBe` circulating-precursor `beta_eff` & salt EOS margins |
-| `export/main_schwarzschild_bh.pdf` | `studies/astro/black_hole/schwarzschild/report/main_schwarzschild_bh.typ` | `make docs-astro` | Schwarzschild BH (`r_s = 2M`) Woodcock RT, Planck+`asinh` & A100 18K IMAX |
-| `export/main_kerr_bh.pdf` | `studies/astro/black_hole/kerr/report/main_kerr_bh.typ` | `make docs-astro` | Rotating Kerr BH (`a* = 0.998`) Kerr–Schild RK4 & Bardeen D-shadow |
-| `export/main_galaxy.pdf` | `studies/astro/galaxy/report/main_galaxy.typ` | `make docs-astro` | Z-up N-body spiral & major merger, KDK leapfrog & Barnes-Hut octree |
-| `export/main_m35_assimilation.pdf` | `benchmarks/main_m35_assimilation.typ` | `make docs-m35` | Multi-library `C - E` matrix schema & discrete-adjoint `GPT`/`GLLS` assimilation |
+| `export/atome-study-superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
+| `export/atome-bench-01-benchmarks.pdf` | `benchmarks/atome-bench-01-benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
+| `export/atome-guide-01-handbook.pdf` | `guide/atome-guide-01-handbook.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
+| `export/atome-study-mc.pdf` | `studies/nuclear/mc/report/atome-study-mc.typ` | `make docs-mc` | `ATOME-STUDY-MC`: continuous-energy Monte Carlo verification study |
+| `export/atome-study-schwarzschild-bh.pdf` | `studies/astro/black_hole/schwarzschild/report/atome-study-schwarzschild-bh.typ` | `make docs-astro` | Schwarzschild BH (`r_s = 2M`) Woodcock RT, Planck+`asinh` & A100 18K IMAX |
+| `export/atome-study-kerr-bh.pdf` | `studies/astro/black_hole/kerr/report/atome-study-kerr-bh.typ` | `make docs-astro` | Rotating Kerr BH (`a* = 0.998`) Kerr–Schild RK4 & Bardeen D-shadow |
+| `export/atome-study-galaxy.pdf` | `studies/astro/galaxy/report/atome-study-galaxy.typ` | `make docs-astro` | Z-up N-body spiral & major merger, KDK leapfrog & Barnes-Hut octree |
+| `export/atome-study-stars.pdf` | `studies/astro/stars/report/atome-study-stars.typ` | `make docs-astro` | Track E stellar transients (SN, TDE, kilonova, TOV/pulsars) |
 
 ---
 
@@ -170,7 +165,7 @@ Key subcommand families:
 
 ## Companion Repositories
 
-- [`.github`](https://github.com/atome-project/.github) · [`atome-core`](https://github.com/atome-project/atome-core) · [`atome-nuclear`](https://github.com/atome-project/atome-nuclear) · [`atome-ndgen`](https://github.com/atome-project/atome-ndgen) · [`atome-articles`](https://github.com/atome-project/atome-articles) · [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering) · [`atome-mc`](https://github.com/atome-project/atome-mc)
+- [`atome-specs`](https://github.com/atome-project/atome-specs) · [`.github`](https://github.com/atome-project/.github) · [`atome-core`](https://github.com/atome-project/atome-core) · [`atome-nuclear`](https://github.com/atome-project/atome-nuclear) · [`atome-ndgen`](https://github.com/atome-project/atome-ndgen) · [`atome-articles`](https://github.com/atome-project/atome-articles) · [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering) · [`atome-mc`](https://github.com/atome-project/atome-mc)
 
 ## Licenses
 

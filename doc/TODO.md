@@ -33,3 +33,7 @@ For campaign specs, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); for diagrams, se
 
 ### Future Astrophysics Studies
 - [ ] Optional standalone study crates for `studies/astro/neutron_star/`, `supernova/`, `tde/`, and `black_hole/plunge/` (engines already implemented in `atome-astro-stars` / `atome-astro-rt` and exercised by `stars-model`).
+
+### Security Hardening (`v0.2.1` / `v0.3.0` — deferred during `v0.2.0` code freeze)
+- [ ] **Replace predictable `/tmp/atome_ptx_cache` default (`atome-sfr-bench`, Finding 2):** In `runners/sfr-bench/src/gpu/report.rs` (`run_report_assets_gpu_impl`) and `runners/sfr-bench/src/gpu/bench.rs` (`ptx_cache_dir_from_opt`), default to a user-private cache directory (`$XDG_CACHE_HOME/atome/ptx_cache` or `$HOME/.cache/atome/ptx_cache`, falling back to a UID-scoped `0700` directory) instead of shared `/tmp/atome_ptx_cache`.
+- [ ] **Replace predictable `/tmp/atome_cpu_oracle_suite` fallback (`atome-sfr-bench`, Finding 3):** In `runners/sfr-bench/src/gpu/report.rs` (`ensure_oracle_dir`), replace the fixed shared `/tmp/atome_cpu_oracle_suite` fallback with a user-private `0700` directory (`$XDG_CACHE_HOME/atome/cpu_oracle_suite` / `$HOME/.cache/atome/cpu_oracle_suite` or per-run private directory) so another local user cannot pre-populate a self-consistent `manifest.json`.

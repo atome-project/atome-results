@@ -170,5 +170,5 @@ cargo test -p galaxy-nbody-model --locked
 cargo run -p galaxy-nbody-model --locked
 cargo run -p galaxy-nbody-model --locked -- --emit-csvs studies/astro/galaxy/results/nbody_renders
 cargo run --release -p galaxy-nbody-model --locked -- --emit-oracles studies/astro/galaxy/results/nbody_renders
-typst compile --root . studies/astro/galaxy/report/main_galaxy.typ export/main_galaxy.pdf
+typst compile --root . studies/astro/galaxy/report/atome-study-galaxy.typ export/atome-study-galaxy.pdf
 ```

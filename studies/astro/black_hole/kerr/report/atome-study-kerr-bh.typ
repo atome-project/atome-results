@@ -128,5 +128,5 @@ cargo test -p kerr-bh-model --locked
 cargo run -p kerr-bh-model --locked
 cargo run -p kerr-bh-model --locked -- --emit-shadow-csv studies/astro/black_hole/kerr/results/kerr_a998_planck/bardeen_shadow.csv
 cargo run -p kerr-bh-model --locked -- --emit-oracles studies/astro/black_hole/kerr/results/kerr_a998_planck
-typst compile --root . studies/astro/black_hole/kerr/report/main_kerr_bh.typ export/main_kerr_bh.pdf
+typst compile --root . studies/astro/black_hole/kerr/report/atome-study-kerr-bh.typ export/atome-study-kerr-bh.pdf
 ```

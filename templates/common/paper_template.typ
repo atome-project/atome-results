@@ -43,7 +43,7 @@
 #let paper-doc(
   title: [],
   short-title: "Formally Verified GPU-Native Multiphysics Solver",
-  authors: ((name: "Ugo Gosso", email: "contact@buzzybis.com"),),
+  authors: ((name: "Ugo Gosso", email: "contact@atome-project.org"),),
   date: auto,
   abstract: [],
   keywords: (),

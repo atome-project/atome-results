@@ -113,8 +113,8 @@ install_deps_if_needed() {
     fi
   fi
   if ! command -v cargo >/dev/null 2>&1; then
-    echo "[m10-ce] installing Rust toolchain via rustup..."
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
+    echo "[m10-ce] installing Rust toolchain via pinned rustup-init..."
+    atome_install_rustup --profile minimal >/dev/null
     export PATH="${HOME}/.cargo/bin:${PATH}"
   fi
   if [[ "${SKIP_OPENMC}" -eq 0 ]]; then

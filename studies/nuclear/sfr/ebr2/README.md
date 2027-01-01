@@ -15,6 +15,5 @@ and evaluates passive radial-flowering, bowing, and `CRDL` reactivity feedback.
 | `core_map/ebr2_shrt.json` | Canonical `EBR-II` `SHRT-17` & `SHRT-45R` loop and mechanics JSON |
 | `model/` | Runnable `ebr2-model` crate (`cargo run -p ebr2-model`) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_ebr2.typ` | Standalone Typst report (`make docs-studies` → `export/main_ebr2.pdf`) |
 
-Run `cargo test -p ebr2-model --locked`, `cargo run -p ebr2-model --locked`, or `make docs-studies` from the repository root (`1` unit test, `1` doc-test).
+Run `cargo test -p ebr2-model --locked` or `cargo run -p ebr2-model --locked` from the repository root (`1` unit test, `1` doc-test).

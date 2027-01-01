@@ -1,5 +1,5 @@
 // Master Nomenclature, Units & Symbol Macros for Atome Specifications
-// Shared by Document 1 (main_physics.typ) and Document 2 (main_numerics.typ).
+// Shared by ATOME-SPEC-01 (atome-spec-01-physics.typ) and ATOME-SPEC-02 (atome-spec-02-numerics.typ) in atome-specs.
 
 #import "template.typ": definition
 

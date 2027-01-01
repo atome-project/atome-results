@@ -17,7 +17,7 @@ A100-SXM4-80GB True IMAX 18K (`18000x12588`, `256 spp`) benchmark.
 | `model/` | Runnable `schwarzschild-bh-model` crate (`cargo run -p schwarzschild-bh-model`) |
 | `results/a100_18k_imax/` | Live A100-SXM4-80GB `run_meta.csv`, `SHA256SUMS`, and `parity_triptych.png` |
 | `results/planck_render/` | v5 unclamped Planck + Lupton `asinh` preview PNG, `manifest.txt`, and `parity_summary.csv` |
-| `report/main_schwarzschild_bh.typ` | Standalone Typst report (`make docs-astro` → `export/main_schwarzschild_bh.pdf`) |
+| `report/atome-study-schwarzschild-bh.typ` | Standalone Typst report (`make docs-astro` → `export/atome-study-schwarzschild-bh.pdf`) |
 
 Run `cargo test -p schwarzschild-bh-model --locked`,
 `cargo run -p schwarzschild-bh-model --locked`, or `make docs-astro` from the

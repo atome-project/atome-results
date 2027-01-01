@@ -35,4 +35,4 @@ Archived from Google Drive (`MyDrive/atome/results/nuclear_g4_blackwell_v020/sta
    - `93/93` replicas, `0` NaNs, seed `0x5EED_0812`, `4,540.4 s` replica loop (`48.8 s/rep`; `4,685.5 s` total), `peak_vram = 9,842.19 MiB` (`9.61 GiB`), adjoint `2.22e-11 pcm`
    - Net `ΔT_fuel_cutout = -46.33 ± 1.78 K` (2-sided 95/95 `[-50.00, -41.24 K]`), telescoping into `-156.74 ± 3.49 K` (geom + direct TH) and `+110.41 ± 3.34 K` (Het XS); `Δk_cutout = +6.58 ± 0.33 pcm`
    - Solidus crossings drop `3×` on the identical 93 draws: **`6/93` (Tier 2a) → `2/93` (Tier 3)**; peak clad `+3.84 K`, outlet Na `+2.80 K`
-   - Note: `benchmarks/results_gpu/g4/pin_cutouts/` (earlier `C3` `V20-COV` archive) is intentionally left intact for backwards compatibility with `main_superphenix.typ`.
+   - Note: `benchmarks/results_gpu/g4/pin_cutouts/` (earlier `C3` `V20-COV` archive) is intentionally left intact for backwards compatibility with `atome-study-superphenix.typ`.

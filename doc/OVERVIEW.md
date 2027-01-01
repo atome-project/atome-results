@@ -22,8 +22,7 @@ The repository is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runn
 ├── deny.toml                             # cargo-deny policy (licenses, advisories, bans)
 ├── rustfmt.toml                          # 90-column formatting policy
 ├── benchmarks/
-│   ├── main_benchmarks.typ               # ATOME-BENCH-01 cross-hardware GPU scaling report
-│   ├── main_m35_assimilation.typ         # Multi-library C-E schema & CSR GPT/GLLS assimilation report
+│   ├── atome-bench-01-benchmarks.typ               # ATOME-BENCH-01 cross-hardware GPU scaling report
 │   └── results_gpu/                      # Per-GPU slots (l4/, a100/, g4/, h100/) + subchannel_zoom/
 ├── doc/
 │   ├── ARCHITECTURE-GUIDE.md             # Diagrams (multi-repo pipeline, dual-oracle/NJOY-free, CI)
@@ -34,7 +33,7 @@ The repository is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runn
 │   ├── ROADMAP-VALIDATION-THRESHOLDS.md  # APOLLO3-anchored numeric pass/fail gates
 │   ├── ROADMAP.md                        # Upcoming studies (M10–M35)
 │   └── TODO.md                           # Actionable dev/0.2.0 -> M35 checklist
-├── guide/main_guide.typ                  # ATOME-GUIDE-01 plain-language visual guide
+├── guide/atome-guide-01-handbook.typ                  # ATOME-GUIDE-01 plain-language visual guide
 ├── runners/
 │   └── sfr-bench/                        # Multi-physics benchmark, BEPU, OpenMC CE, lattice/burnup,
 │       ├── README.md                     #   dual-oracle & GLLS CLI (atome-sfr-bench) + module/RAM map
@@ -46,14 +45,14 @@ The repository is a **7-crate Cargo workspace** (`atome-sfr-bench` plus **6 runn
 ├── studies/
 │   ├── README.md                         # studies/<family>/<name>/ nomenclature, crates & PDF index
 │   ├── sfr/
-│   │   ├── superphenix/                  # 919-SA CMP/C1D/Nominal study (superphenix-model, main_superphenix.typ)
-│   │   ├── astrid/                       # 37-SA CFV low-void core (astrid-model, main_astrid.typ)
-│   │   ├── phenix/                       # EOL IAEA-TECDOC-1703 & ACLP study (phenix-model, main_phenix.typ)
-│   │   └── ebr2/                         # SHRT-17 & SHRT-45R transients (ebr2-model, main_ebr2.typ)
+│   │   ├── superphenix/                  # 919-SA CMP/C1D/Nominal study (superphenix-model, atome-study-superphenix.typ)
+│   │   ├── astrid/                       # 37-SA CFV low-void core (astrid-model)
+│   │   ├── phenix/                       # EOL IAEA-TECDOC-1703 & ACLP study (phenix-model)
+│   │   └── ebr2/                         # SHRT-17 & SHRT-45R transients (ebr2-model)
 │   ├── pwr/
-│   │   └── vera/                         # CASL VERA P1–P5 PWR cluster (vera-model, main_vera.typ)
+│   │   └── vera/                         # CASL VERA P1–P5 PWR cluster (vera-model)
 │   └── msr/
-│       └── msre/                         # ORNL MSRE FLiBe core (msre-model, main_msre.typ)
+│       └── msre/                         # ORNL MSRE FLiBe core (msre-model)
 └── templates/                            # Shared Typst common/, assets/, and references.yml
 ```
 

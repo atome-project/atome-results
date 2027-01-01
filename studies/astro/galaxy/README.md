@@ -14,7 +14,7 @@ octree (`SolverKind::Tree`), strict ascending direct-sum parity
 | `config/galaxy_nbody.json` | Canonical particle counts, softening, `dt`, `theta`, and seed |
 | `model/` | Runnable `galaxy-nbody-model` crate (`cargo run -p galaxy-nbody-model`) |
 | `results/nbody_renders/` | Z-up `spiral.png`, `merger.png`, `conservation_summary.csv`, `rotation_curve.csv`, and `manifest.txt` |
-| `report/main_galaxy.typ` | Standalone Typst report (`make docs-astro` → `export/main_galaxy.pdf`) |
+| `report/atome-study-galaxy.typ` | Standalone Typst report (`make docs-astro` → `export/atome-study-galaxy.pdf`) |
 
 Run `cargo test -p galaxy-nbody-model --locked`,
 `cargo run -p galaxy-nbody-model --locked`, or `make docs-astro` from the

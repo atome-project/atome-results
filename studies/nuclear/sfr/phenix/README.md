@@ -16,6 +16,5 @@ reactivity feedback.
 | `core_map/phenix_eol.json` | 37-SA Phénix `EOL` core map + `IAEA-TECDOC-1703` & `ACLP` parameters |
 | `model/` | Runnable `phenix-model` crate (`cargo run -p phenix-model`) |
 | `results/` | Domain-named CPU verification & benchmark CSV/SVG artifacts |
-| `report/main_phenix.typ` | Standalone Typst report (`make docs-studies` → `export/main_phenix.pdf`) |
 
-Run `cargo test -p phenix-model --locked`, `cargo run -p phenix-model --locked`, or `make docs-studies` from the repository root (`1` unit test, `1` doc-test).
+Run `cargo test -p phenix-model --locked` or `cargo run -p phenix-model --locked` from the repository root (`1` unit test, `1` doc-test).

@@ -135,5 +135,5 @@ Bolometric luminosity couples live `solve_ni56_decay_cram16` abundances into an 
 cargo test -p stars-model --locked
 cargo run -p stars-model --locked
 cargo run -p stars-model --locked -- --emit-oracles studies/astro/stars/results/track_e_verify
-typst compile --root . studies/astro/stars/report/main_stars.typ export/main_stars.pdf
+typst compile --root . studies/astro/stars/report/atome-study-stars.typ export/atome-study-stars.pdf
 ```

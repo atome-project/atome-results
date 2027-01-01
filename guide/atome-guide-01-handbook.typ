@@ -913,8 +913,10 @@ cargo run -p kerr-bh-model --locked           # Kerr D-shadow & EHT Gold oracles
 cargo run -p galaxy-nbody-model --locked      # Galaxy conservation, Sod/Sedov, LBVH & dust RT
 cargo run -p stars-model --locked             # Track E TOV, NICER, Neckel & Labs, W7 & CRAM-16
 
-# In atome-nuclear/ (physics & numerics specification PDFs + status check)
-make docs-specs                               # export/main_physics.pdf & export/main_numerics.pdf
+# In atome-specs/ (ecosystem physics & numerics specification PDFs)
+make build                                    # export/atome-spec-01-physics.pdf & export/atome-spec-02-numerics.pdf
+
+# In atome-nuclear/ (proof & .cu drift-lock status check)
 ./scripts/check_status_claims.sh              # drift-lock check on proof & .cu counts
 
 # In atome-ndgen/ (standalone OxCaml 5.4.0+ox nuclear data compiler, zero Rocq)
@@ -1022,9 +1024,9 @@ bash atome-astro/scripts/gpu_silicon_cert.sh --out-dir export/astro_gpu_cert
     [`make pack-gpu-results GPU_SLOT=<slot>`],
     [`export/atome_gpu_<slot>.tar.gz`, unpacked with `tar -xzf atome_gpu_<slot>.tar.gz -C benchmarks/results_gpu`.],
 
-    [`make docs`], [All `14` PDFs in `export/` (`docs-superphenix`, `docs-bench`, `docs-guide`, `docs-studies` incl. `main_mc.pdf`, `docs-astro` 4 PDFs, `docs-m35`).],
-    [`make docs-bench`], [`export/main_benchmarks.pdf` (`ATOME-BENCH-01`, `v2.0`).],
-    [`make report`], [`report-assets`, then `export/main_superphenix.pdf` and `export/main_guide.pdf`.],
+    [`make docs`], [All `8` PDFs in `export/` (`docs-superphenix`, `docs-bench`, `docs-guide`, `docs-mc`, `docs-astro` 4 PDFs).],
+    [`make docs-bench`], [`export/atome-bench-01-benchmarks.pdf` (`ATOME-BENCH-01`, `v2.0`).],
+    [`make report`], [`report-assets`, then `export/atome-study-superphenix.pdf` and `export/atome-guide-01-handbook.pdf`.],
     [`make report-gpu GPU_SLOT=<slot>`], [`report-assets-gpu`, then `docs-bench`.],
   ),
   caption: [Commands that regenerate the committed figures, tables and PDFs.],
