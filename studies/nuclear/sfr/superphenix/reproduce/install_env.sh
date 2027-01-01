@@ -67,7 +67,7 @@ export_ubuntu_hdf5_fallback() {
 }
 
 install_rustup_verified() {
-  local arch target sha url tmp
+  local arch target sha url tmpdir tmp rc=0
   arch="$(uname -m)"
   case "${arch}" in
     x86_64|amd64) target="x86_64-unknown-linux-gnu"; sha="${ATOME_RUSTUP_SHA256_X86_64}" ;;
@@ -79,12 +79,22 @@ install_rustup_verified() {
     echo "[dry-run] download ${url}, verify sha256=${sha}, run rustup-init -y --profile minimal --default-toolchain stable"
     return 0
   fi
-  tmp="$(mktemp)"
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${tmp}" "${url}"
-  printf '%s  %s\n' "${sha}" "${tmp}" | verify_sha256_stdin
+  tmpdir="$(mktemp -d)"
+  tmp="${tmpdir}/rustup-init"
+  if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${tmp}" "${url}"; then
+    rm -rf "${tmpdir}"
+    return 1
+  fi
+  if ! printf '%s  %s\n' "${sha}" "${tmp}" | verify_sha256_stdin; then
+    rm -rf "${tmpdir}"
+    return 1
+  fi
   chmod +x "${tmp}"
-  "${tmp}" -y --profile minimal --default-toolchain stable
-  rm -f "${tmp}"
+  "${tmp}" -y --profile minimal --default-toolchain stable || rc=$?
+  rm -rf "${tmpdir}"
+  if [[ "${rc}" -ne 0 ]]; then
+    return "${rc}"
+  fi
   export PATH="${HOME}/.cargo/bin:${PATH}"
 }
 
