@@ -7,7 +7,6 @@
 
 ## Contents
 
-- `atome-study-superphenix.pdf` — compiled `ATOME-REPORT-01 (v0.2.0 / snapshot report-superphenix-v0.2.0)` monograph (33 pp., derived strictly from `results/{cpu,gpu}/`; SHA-256: `dc51bbe016443881896989f48039d97b8fbeda005764e66818fd6e9dc05935db`).
 - `install_env.sh` — clones frozen `v0.2.0` repos (`atome-core`, `atome-mc`, `atome-nuclear`, `atome-astro`, `atome-results`) and builds `atome-cli` + `atome-sfr-bench` (`--cpu`, `--gpu`, `--dry-run`).
 - `run_cpu.sh` / `run_cpu.ipynb` — runs the full 10-stage CPU `Standard` reproduction suite (`preflight`, `dump_oracle`, `report_assets`, `subchannel_bench`, `spx_ce_bench`, `spx_het_sph`, `bepu_transient`, `deplete_3d`, `transient_3d`, `atg_bench`).
 - `run_gpu.sh` / `run_gpu.ipynb` — runs the full 16-stage CUDA `Extreme` reproduction suite (`preflight`, `cuda_tests`, `oracle_parity`, phased `report_assets_gpu` `m0-m6`/`m7-m8a`/`m8b`/`m8c`, `bepu_hero` Regimes A & B, `pin_cutouts`, `spx_ce_bench`, `deplete_3d`, `transient_3d`, `atg_bench`).
