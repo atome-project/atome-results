@@ -15,7 +15,7 @@ For the actionable checklist, see [`TODO.md`](TODO.md). For numeric pass/fail ga
    - Populate/confirm `G4 Blackwell`, `A100 80 GB`, `L4`, and optional `H100` (`sm_90`) columns in `ATOME-BENCH-01`.
    - Record `make cuda-sanitize` (`memcheck`/`racecheck`/`initcheck`) and NVRTC `--fmad=false` timing/parity deltas feeding `atome-nuclear`'s Gate 3 checkbox.
 3. **Report Lock & Release Archives:**
-   - Finalize `ATOME-REPORT-01 v3.0` (`studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ`) and lock Paper 1 / Paper 2 numeric tables (`0` Typst warnings, 100% prose/table/figure parity).
+   - Finalize `ATOME-REPORT-01 v0.2.0` (`studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ`) and lock Paper 1 / Paper 2 numeric tables (`0` Typst warnings, 100% prose/table/figure parity).
    - Upload large binary archives (`> 10 MB`: `bundle.h5`, OpenMC `statepoint.*.h5`, compiled PDFs) to GitHub Releases with SHA-256 manifests; keep shallow clone `< 50 MB`.
 4. **Post-`0.1.0` `crates.io` Transition:**
    - Once `atome-core 0.1.0` and `atome-nuclear 0.1.0` publish, remove reliance on `.cargo/config.toml` sibling patches for Colab/VPS runs so single-repo runs pull published `0.1.0` crates directly.

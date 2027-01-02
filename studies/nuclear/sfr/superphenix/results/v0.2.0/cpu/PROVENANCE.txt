@@ -1,0 +1,8 @@
+report_id=superphenix-multiphysics-report
+mode=cpu
+software_tag=v0.2.0
+precision=standard
+replicas=93
+bundle=/content/atome_work/bundles/spx_v23_1968g_to_33g_extract/spx_v23_1968g_to_33g
+timestamp_utc=2027-01-01T18:06:42Z
+host=Linux 6.6.159+ x86_64

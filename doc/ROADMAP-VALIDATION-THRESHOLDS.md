@@ -24,7 +24,7 @@ These are the concrete numeric pass/fail gates required before closing each mile
 | Location of the power peak | Same assembly and axial cell as OpenMC CE (APOLLO3: same cell as `TRIPOLI-4`, Ch. 5) |
 | Superphénix pin power map vs. OpenMC CE | Within `±2–3%` (no APOLLO3 full-core pin-power result in the references) |
 | Cross-hardware benchmark scorecard (`L4`, `A100`, `G4`, `H100`, `M2 CPU`) | All hardware slots populated and M10 speed gates green |
-| `ATOME-REPORT-01 v3.0` monograph build | Compiles with zero warnings and 100% prose/table/figure data parity |
+| `ATOME-REPORT-01 v0.2.0` monograph build | Compiles with zero warnings and 100% prose/table/figure data parity |
 
 ## M15 — Multi-Repo Restructuring & Artifact Hygiene
 

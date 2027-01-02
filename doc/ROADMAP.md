@@ -19,7 +19,7 @@ Each new validation milestone (`M20`–`M35`) begins with a focused literature s
 ### M11 (`v0.2.0`) — Full `JEFF-3.3` `OpenMC` CE Completion & `H100` Slot *(Status: In progress)*
 - Compare Superphénix (`CMP`, `C1D`, and `Nominal` cores) using the 22/23-nuclide `JEFF-3.3` + `SPH` bundle against continuous-energy OpenMC and published commissioning measurements (Garcia et al., 2019).
 - Populate optional `H100` (`sm_90`) column in `ATOME-BENCH-01` pending slot availability.
-- Finalize `ATOME-REPORT-01 v3.0` once the multi-seed VPS OpenMC CE pack completes.
+- Finalize `ATOME-REPORT-01 v0.2.0` from the SHA-256-verified public Drive `v0.2.0` CPU + Blackwell G4 runs.
 
 ### M20 (`v0.4.0`) — Expand Validation to Water, Lead, and Molten-Salt Reactors *(Status: Offline complete; external CE parity pending)*
 - **Literature sprint & offline study models:** Built runnable models for **`studies/nuclear/sfr/astrid/`** (`astrid-model`, 37-SA CFV core with APOLLO3/Faure 2019 gates), **`studies/nuclear/pwr/vera/`** (`vera-model`, `atome-sdk` `pwr` feature, `Xyz3dMesh`, `WaterEos`, critical boron search, W-3 DNBR, VTU export test), and **`studies/nuclear/msr/msre/`** (`msre-model`, `atome-sdk` `msr` feature, `RzMesh`, `SaltEos::flibe()`, precursor drift). Reports deferred until external CE parity lands.

@@ -141,7 +141,7 @@ Tier 2 establishes the independent external Monte Carlo anchor for 919-assembly 
   caption: [Completed 6-core Haswell VPS `OpenMC 0.15.3` 9-state Superphénix reference campaign (`oracle_mc_tier2_spx.csv`).],
 ) <tab:mc-tier2>
 
-This archived dataset serves both deterministic solver validation (`ATOME-REPORT-01`, where `DGFEM-P1` $S_N S_4 P_3$ reaches `-0.17 pcm` on `CMP` against `1.037984 ± 2.6 pcm`) and the upcoming full-bundle `atome-continuous-mc` dual-oracle comparison (`--oracle dual`).
+This archived dataset serves both deterministic solver validation (archived in `benchmarks/results_gpu/g4/v020_paper_closure/` for the companion GPU-native fast-reactor manuscript, where `DGFEM-P1` $S_N S_4 P_3$ reaches `-0.17 pcm` on `CMP` against $1.037984 plus.minus 2.6 thin "pcm"$) and the upcoming full-bundle `atome-continuous-mc` dual-oracle comparison (`--oracle dual`).
 
 = Tier 3 --- `14.1 MeV` D--T Fusion Breeding Blankets
 

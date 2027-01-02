@@ -1,0 +1,13 @@
+report_id=superphenix-multiphysics-report
+mode=cpu
+failed_count=0
+preflight: PASS (41s)
+dump_oracle: PASS (10s)
+report_assets: PASS (367s)
+subchannel_bench: PASS (7s)
+spx_ce_bench: PASS (1177s)
+spx_het_sph: PASS (1s)
+bepu_transient: PASS (145s)
+deplete_3d: PASS (192s)
+transient_3d: PASS_PHYSICS_SLOW (533s)
+atg_bench: PASS (2s)

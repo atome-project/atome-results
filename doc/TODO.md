@@ -23,7 +23,8 @@ For campaign specs, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); for diagrams, se
 ### Release & External Campaigns
 - [ ] Complete remaining `9`-state `JEFF-3.3` + `SPH` Superphénix parity closeout vs `OpenMC 0.15.3` and close `< 10 pcm` `NJOY`-free reactivity gap (`v8b` at `+22.9 pcm`).
 - [ ] **Re-inspect Superphénix ±32 pcm criticality gates after fresh v0.2.0 full CPU + GPU runs:** Audit the Tri(1) -> Tri(2) SP3 NEM shift (-1.1 / -9.7 / +10.9 pcm vs. -44.7 / -87.2 / -17.4 pcm), run Level 3 DGFEM-P1 S_N S_4 P_3 (Tri(2) x 40L) on C1D and Nominal (matching CMP's -0.17 pcm), and update Paper 1 Tables 9–10 and §5.2/§6 once confirmed.
-- [ ] Finalize `ATOME-REPORT-01 v3.0`, lock Paper 1 / Paper 2 tables, and upload `> 10 MB` binaries (`bundle.h5`, OpenMC statepoints, compiled PDFs) to GitHub Releases with SHA-256 manifests.
+- [x] Finalize `ATOME-REPORT-01 v0.2.0` (`31 pp.`, `0` warnings, strictly backed by curated summary CSVs/SVGs of the verified public Drive `CPU 10/10` + `GPU Blackwell G4 16/16` runs in `studies/nuclear/sfr/superphenix/results/v0.2.0/`; full raw outputs stay on Drive).
+- [ ] Lock Paper 1 / Paper 2 tables and refresh `> 10 MB` binaries / compiled PDFs (`atome-study-superphenix.pdf`, `atome-study-mc.pdf`, `bundle.h5`, OpenMC statepoints) on GitHub Releases with SHA-256 manifests.
 - [ ] After `atome-core 0.2.0` and `atome-nuclear 0.2.0` publish, verify single-repo Colab/VPS execution pulls `crates.io` `0.2.0` without sibling patches.
 
 ### Multi-Reactor & Multi-Library External Data (`M20`–`M35`)

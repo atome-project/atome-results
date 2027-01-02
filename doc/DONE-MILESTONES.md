@@ -9,7 +9,7 @@ For upcoming studies (`M20`–`M35`), see [ROADMAP.md](ROADMAP.md). For release 
 ## Summary of Completed Studies & Tooling
 
 ### Monographs, Templates & Classic Benchmarks
-- Published `ATOME-REPORT-01` (`studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ`), `ATOME-BENCH-01` (`benchmarks/atome-bench-01-benchmarks.typ`), and `ATOME-GUIDE-01` (`guide/atome-guide-01-handbook.typ`) with shared `templates/`.
+- Published `ATOME-REPORT-01` (`studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ`, rebuilt at `v0.2.0` / `31 pp.` with `0` warnings strictly from curated summary CSVs/SVGs of the verified public Drive `CPU 10/10` + `GPU Blackwell G4 16/16` runs in `studies/nuclear/sfr/superphenix/results/v0.2.0/`), `ATOME-BENCH-01` (`benchmarks/atome-bench-01-benchmarks.typ`), and `ATOME-GUIDE-01` (`guide/atome-guide-01-handbook.typ`) with shared `templates/`.
 - Archived `O(h^2)` convergence plots, discrete adjoint parity, fuel-cycle depletion, sodium TH balances, `PCQM` vs. `BDF-2` rod-ejection kinetics, and `KGH` feedbacks.
 
 ### Superphénix 919-SA Core, `OECD/NEA` & `Phénix` (`core_scorecard/`)

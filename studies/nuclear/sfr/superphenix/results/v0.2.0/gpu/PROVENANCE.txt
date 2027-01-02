@@ -1,0 +1,11 @@
+report_id=superphenix-multiphysics-report
+mode=gpu
+software_tag=v0.2.0
+timestamp_utc=2027-01-02T05:22:54Z
+vram_mib=97887
+precision=extreme
+replicas=93
+lanes_a=32
+lanes_b=59
+bundle=/content/atome_work/bundles/spx_v23_1968g_to_33g_extract/spx_v23_1968g_to_33g
+gpu=NVIDIA RTX PRO 6000 Blackwell Server Edition, 12.0, 580.82.07

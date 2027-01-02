@@ -1,0 +1,19 @@
+report_id=superphenix-multiphysics-report
+mode=gpu
+failed_count=0
+preflight: PASS (1s)
+cuda_tests: PASS (33s)
+oracle_parity: PASS (4s)
+report_m0_m6: PASS (158s)
+report_m7_m8a: PASS (156s)
+report_m8b: PASS (10s)
+report_m8c_scurve: PASS (30s)
+report_m8c_steady: PASS (441s)
+report_m8c_transient: PASS (24s)
+bepu_hero_regime_a: PASS (311s)
+bepu_hero_regime_b: PASS (124s)
+pin_cutouts: PASS (366s)
+spx_ce_bench: PASS (34s)
+deplete_3d: PASS (22s)
+transient_3d: PASS (76s)
+atg_bench: PASS (204s)

@@ -79,7 +79,7 @@
     } else {
       "0." + "0" * (sig - 1)
     }
-    math.equation(eval(mant-str + " times 10^(0)", mode: "math"))
+    box(math.equation(eval(mant-str + " times 10^(0)", mode: "math")))
   } else {
     let ax = calc.abs(x)
     let exp = int(calc.floor(calc.log(ax, base: 10)))
@@ -106,7 +106,7 @@
       s.slice(0, 1) + "." + s.slice(1)
     }
     let expr = sign-prefix + mant-str + " times 10^(" + str(exp) + ")"
-    math.equation(eval(expr, mode: "math"))
+    box(math.equation(eval(expr, mode: "math")))
   }
 }
 

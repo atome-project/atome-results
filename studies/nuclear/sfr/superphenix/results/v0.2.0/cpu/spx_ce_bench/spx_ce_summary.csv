@@ -1,0 +1,4 @@
+preset,n_mox_sas,n_dimep_sas,n_mox_pins,n_rb_pins,k_aro,k_ari,drho_21scp_pcm,drho_scp_inner6_pcm,drho_scp_outer15_pcm,drho_sac3_pcm,scp_shadowing_pcm,crit_status,crit_scp_ins_frac,crit_scp_height_cm,k_at_crit,openmc_statepoint,openmc_k_eff,openmc_k_std_pcm,ce_dk_pcm,ce_drho_pcm,mox_power_rms_pct,mox_power_max_pct,ic_power_rms_pct,oc_power_rms_pct,wall_time_s
+cmp,358,18,97018,20475,1.02800969,0.94780687,-8231.38,-1692.98,-3611.31,-1006.52,-2927.09,CRITICAL,0.374236,62.58,0.9999954,N/A,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,475.813
+c1d,325,51,88075,20475,0.99566730,0.91699324,-8616.90,-688.24,-6099.85,-499.70,-1828.81,SUBCRITICAL_ARO,0.000000,100.00,0.9956673,N/A,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,272.951
+nominal,376,0,101896,20475,1.04767323,0.96667251,-7998.04,-1614.38,-3542.18,-923.82,-2841.48,CRITICAL,0.534028,46.60,0.9999966,N/A,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,424.810

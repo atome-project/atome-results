@@ -125,6 +125,9 @@ rimpault2002:
     - Biron, Didier
   title: The ERANOS Code and Data System for Fast Reactor Neutronic Analyses
   date: 2002-10
+  serial-number:
+    serial: "HAL: cea-02906396"
+  url: "https://hal-cea.archives-ouvertes.fr/cea-02906396"
   parent:
     type: proceedings
     title: "Proceedings of PHYSOR 2002: International Conference on the New Frontiers of Nuclear Technology"
@@ -563,6 +566,7 @@ kazimi1976:
   date: 1976
   serial-number:
     serial: "CRBRP-ARD-0034"
+    doi: "10.2172/7217984"
 
 cheng1986:
   type: article
@@ -790,7 +794,9 @@ delmas2026:
     - Zech, Carolyn
   title: "Kani: A Model Checker for Rust"
   date: 2026
-  note: "arXiv:2607.01504"
+  page-range: "4091-4103"
+  serial-number:
+    doi: "10.1145/3832783.3834499"
   parent:
     type: proceedings
     title: "Proceedings of the IEEE/ACM International Conference on Automated Software Engineering (ASE 2026), Industry Showcase Track"
@@ -1010,6 +1016,7 @@ archier2014:
   date: 2014-09
   serial-number:
     serial: "JAEA-Conf-2014-003"
+    doi: "10.11484/jaea-conf-2014-003"
   parent:
     type: proceedings
     title: "Proceedings of PHYSOR 2014: The Role of Reactor Physics toward a Sustainable Future"
@@ -1038,6 +1045,8 @@ garcia_cervantes2019:
     name: Aix-Marseille Université / CEA Cadarache
     location: Marseille, France
   date: 2019-09
+  serial-number:
+    serial: "NNT: 2019AIXM0412"
 
 pusa2016:
   type: article

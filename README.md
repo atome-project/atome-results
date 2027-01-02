@@ -52,7 +52,7 @@ cp .cargo/config.toml.example .cargo/config.toml
 ### 2. Quick Start & Common Workflows
 
 ```bash
-# Full local verification gate (fmt + style, clippy, rustdoc, cuda-check, all tests, deny, machete, 9 PDFs)
+# Full local verification gate (fmt + style, clippy, rustdoc, cuda-check, all tests, deny, machete, 8 PDFs)
 make check-all
 
 # Individual quality checks
@@ -106,15 +106,15 @@ Key subcommand families:
 
 | Path | Contents |
 | :--- | :--- |
-| `studies/` | Domain-separated studies: `studies/nuclear/` (**7** crates: `sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/{beavrs,vera}`, `msr/msre`) and `studies/astro/` (**3** crates: `black_hole/{schwarzschild,kerr}`, `galaxy`); see [`studies/README.md`](studies/README.md) |
+| `studies/` | Domain-separated studies: `studies/nuclear/` (**7** crates: `sfr/{superphenix,astrid,phenix,ebr2}`, `pwr/{beavrs,vera}`, `msr/msre`) and `studies/astro/` (**4** crates: `black_hole/{schwarzschild,kerr}`, `galaxy`, `stars`); see [`studies/README.md`](studies/README.md) |
 | `runners/sfr-bench/` | Multi-physics benchmark, validation, BEPU, lattice/burnup, dual-oracle, and GLLS CLI (`atome-sfr-bench`); see [`runners/sfr-bench/README.md`](runners/sfr-bench/README.md) |
 | `benchmarks/` | Cross-hardware GPU result slots (`l4/`, `a100/`, `g4/`, `h100/`) and `atome-bench-01-benchmarks.typ` |
 | `guide/` | Plain-language visual simulation handbook (`atome-guide-01-handbook.typ`) |
 | `templates/` | Shared Typst layouts (`common/`), vector assets (`assets/`), and bibliography (`references.yml`) |
 | `scripts/` | Colab/VPS runners (`colab.sh`, `colab_g4_hero.sh`, `colab_openmc_ce.sh`, `vps_openmc_*.sh`), `check_njoy_free_parity.sh`, `check_rust_style.sh`, `check_validation_scorecard.sh`, `prune_results.sh` |
 | `doc/` | Overview, architecture diagrams, campaign spec, roadmap, validation thresholds, done milestones, TODO, and CC-BY 4.0 license |
-| `.github/workflows/` | Multi-job CI (`ci.yml`): 9 Typst PDFs, multi-OS Rust (`fmt`, `clippy`, `cuda-check`, `test`, scorecard), hygiene (`shellcheck`, `deny`, `machete`), and MSRV `1.89.0` |
-| `Makefile` | Root workspace targets for Rust checks, 9 Typst PDFs, offline studies, GPU/Colab runners, and all 6 reactor models |
+| `.github/workflows/` | Multi-job CI (`ci.yml`): 8 Typst PDFs, multi-OS Rust (`fmt`, `clippy`, `cuda-check`, `test`, scorecard), hygiene (`shellcheck`, `deny`, `machete`), and MSRV `1.89.0` |
+| `Makefile` | Root workspace targets for Rust checks, 8 Typst PDFs, offline studies, GPU/Colab runners, and all 6 reactor models |
 | `CHANGELOG.md` | Version history and release map (`0.1.0` → `1.0.0`) |
 
 ---
@@ -123,7 +123,7 @@ Key subcommand families:
 
 | Output PDF | Typst Source | Make Target | Scope |
 | :--- | :--- | :--- | :--- |
-| `export/atome-study-superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01`: full Superphénix multiphysics monograph |
+| `export/atome-study-superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01` (`v0.2.0`, 31 pp.): Superphénix multiphysics monograph driven strictly by verified public `v0.2.0` CPU + Blackwell G4 runs (`results/v0.2.0/`) |
 | `export/atome-bench-01-benchmarks.pdf` | `benchmarks/atome-bench-01-benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
 | `export/atome-guide-01-handbook.pdf` | `guide/atome-guide-01-handbook.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
 | `export/atome-study-mc.pdf` | `studies/nuclear/mc/report/atome-study-mc.typ` | `make docs-mc` | `ATOME-STUDY-MC`: continuous-energy Monte Carlo verification study |
@@ -146,6 +146,7 @@ Key subcommand families:
 | `bepu_jeff33/` | Live 22-nuclide `JEFF-3.3` two-sided `95/95` Wilks `BEPU` outputs |
 | `pin_cutouts/` | Conformal 3D explicit 7-SA pin-mesh cutout parity maps |
 | `benchmarks/results_gpu/g4/v020_paper_closure/` | Stage 5 `v0.2.0` paper-review closure: `5×93` multi-seed BEPU, 2×2 same-mesh `NEM`/`S_N`, and decoupled pin-cutout ablation + `93`-rep UQ |
+| `studies/nuclear/sfr/superphenix/results/v0.2.0/` | Curated summary CSVs/SVGs (`110` files + metadata, `37` CPU + `77` GPU SHA-256 entries, `4.18 MB`) extracted from the verified public Drive `v0.2.0` runs backing `ATOME-REPORT-01` |
 | `openmc_ce_validation/` | Continuous-energy `OpenMC` `C - E` validation outputs |
 | `fullcore_workflows/` | Full-core GPU S-curve, depletion, and transient workflow telemetry |
 

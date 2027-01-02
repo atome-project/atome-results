@@ -22,6 +22,7 @@ Details and numeric pass/fail gates: [doc/ROADMAP.md](doc/ROADMAP.md) · [doc/RO
 ## [0.2.0] - 2026-12-31 — Multi-Reactor, Astrophysics, Cosmology & Performance Freeze
 
 ### Added
+- **`ATOME-REPORT-01 v0.2.0` public-Drive rebuild:** Rebuilt `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` (`31 pp.`, `0` warnings) strictly from curated summary CSVs/SVGs (`110` files + metadata, `4.18 MB`, scoped SHA-256 manifests) extracted from the verified public Google Drive `v0.2.0` `CPU Standard (10/10 PASS)` and `GPU Blackwell G4 Extreme (16/16 PASS, 33m 14s)` runs (full raw outputs stay on Drive).
 - **Track E stars & continuous-MC studies:** Added `studies/astro/stars/` (`stars-model`, `main_stars.pdf`: Type II SN, kilonova `GW170817`, `TDE`) and `studies/nuclear/mc/` (`mc-model`, `main_mc.pdf`), plus Cosmology (`FLRW`/`ΛCDM`/HUDF) coverage.
 - **CPU Pass 3 PMU & L4 `sm_89` Pass 2 GPU archives:** Archived full Apple M2 PMU (Pass 3) and NVIDIA L4 `sm_89` (Pass 2) microbenchmark/silicon-cert datasets across all layers.
 - **Documentation overhaul (`16/16` Typst PDFs, `0` warnings):** Upgraded `ATOME-GUIDE-01` (`guide/main_guide.typ`) and `ATOME-BENCH-01` (`benchmarks/main_benchmarks.typ`) to `v2.0`, synced `templates/references.yml`, updated all study reports, and verified `make scorecard` (`PASS=26 FAIL=0`).
