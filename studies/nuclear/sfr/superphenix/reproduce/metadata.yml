@@ -24,7 +24,13 @@ hal_metadata:
 status: "verified-v0.2.0"
 pdf_file: "atome-study-superphenix.pdf"
 pdf_pages: 33
-pdf_sha256: "da653f90c803f069cbc6307e73d84ff0ac432d0f46aa4aa87652b3d30d29139f"
+pdf_sha256: "c2a85e0bad624d3ae3d2f5c2965ded45ff4f7f80de15a0b5df7d584d6b6e22ef"
+report_derivatives:
+  - derivative_path: "studies/nuclear/sfr/superphenix/report/assets/spx_nri_step_relaxation_labeled.svg"
+    derivative_sha256: "cd8d0311a1a23ed4d96a34e870fecb8bd30a08435ba8bb7792c5c98fb1afa4cc"
+    raw_drive_path: "results/cpu/report_assets/m7a_scorecard/phenix_crw/spx_nri_step_relaxation.svg"
+    raw_drive_sha256: "f0b2dcdffe24d3000b74475326d8ebcb889cfaef52954ae46810a15491a1e8c5"
+    change: "Title-only relabeling (raw Drive SVG untouched)"
 git_url: "https://github.com/atome-project/atome-results/tree/report-superphenix-v0.2.0/studies/nuclear/sfr/superphenix"
 drive_url: "https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc"
 verified_runs:

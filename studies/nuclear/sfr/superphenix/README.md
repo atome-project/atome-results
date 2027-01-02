@@ -21,7 +21,7 @@ public Google Drive runs (`CPU` `10/10 PASS`, `GPU Blackwell G4` `16/16 PASS` in
 | `results/v0.2.0/` | Curated `110` summary CSVs/SVGs read by `ATOME-REPORT-01` + `PROVENANCE.txt`/`SUMMARY.txt`/scoped `SHA256SUMS.txt` (`37` CPU + `77` GPU, `4.18 MB`); full `310`-file raw outputs stay on Drive |
 | `results/` | Earlier domain-named CPU verification & benchmark CSV/SVG artifacts retained for sibling reports |
 | `reproduce/` | Self-contained local & Colab scripts (`install_env.sh`, `run_cpu.sh`, `run_gpu.sh`, `*.ipynb`), `metadata.yml`, `REPRODUCE.md`, and `DRIVE_README.md` |
-| `report/assets/` | Relabeled display SVG copy (`spx_nri_step_relaxation_labeled.svg`) preserving raw Drive checksums |
+| `report/assets/` | Title-only display SVG derivative (`spx_nri_step_relaxation_labeled.svg`, leaving untouched raw Drive SVG intact, checksummed in `report/assets/SHA256SUMS.txt`) |
 | `report/atome-study-superphenix.typ` | `ATOME-REPORT-01 (v0.2.0 / report-superphenix-v0.2.0)` Typst monograph (`make docs-superphenix` → `export/atome-study-superphenix.pdf`, `33 pp.`) |
 
 From the repository root, run `make check-spx-model` (`cargo run -p superphenix-model --locked`), `cargo test -p superphenix-model --doc --locked`, or `make docs-superphenix`.
