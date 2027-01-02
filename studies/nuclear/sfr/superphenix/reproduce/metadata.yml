@@ -2,6 +2,23 @@ id: superphenix-multiphysics-report
 title: "ATOME-REPORT-01: Superphénix 919-SA Multiphysics Study"
 paper_label: "ATOME-REPORT-01"
 software_tag: "v0.2.0"
-status: "v0.2.0-hal-preparation"
+status: "verified-v0.2.0"
 git_url: "https://github.com/atome-project/atome-results/tree/main/studies/nuclear/sfr/superphenix"
 drive_url: "https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc"
+verified_runs:
+  cpu_v020:
+    timestamp_utc: "2027-01-01T18:06:42Z"
+    precision: standard
+    result: "10/10 PASS (failed_count=0)"
+    path: "results/cpu/"
+  gpu_blackwell_g4_v020:
+    timestamp_utc: "2027-01-02T05:22:54Z"
+    gpu: "NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)"
+    precision: extreme
+    result: "16/16 PASS (failed_count=0, 33m14s)"
+    path: "results/gpu/"
+  gpu_a100_40gb_cross_check_v020:
+    timestamp_utc: "2027-01-01T19:30:47Z"
+    gpu: "NVIDIA A100-SXM4-40GB (sm_80)"
+    precision: extreme
+    result: "16/16 PASS (cross-arch parity verified)"
