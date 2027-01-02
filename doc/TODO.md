@@ -22,7 +22,7 @@ For campaign specs, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); for diagrams, se
 
 ### Release & External Campaigns
 - [ ] Complete remaining `9`-state `JEFF-3.3` + `SPH` Superphénix parity closeout vs `OpenMC 0.15.3` and close `< 10 pcm` `NJOY`-free reactivity gap (`v8b` at `+22.9 pcm`).
-- [ ] Populate optional Hopper `H100` (`sm_90`) slot in `ATOME-BENCH-01` if available.
+- [ ] **Re-inspect Superphénix ±32 pcm criticality gates after fresh v0.2.0 full CPU + GPU runs:** Audit the Tri(1) -> Tri(2) SP3 NEM shift (-1.1 / -9.7 / +10.9 pcm vs. -44.7 / -87.2 / -17.4 pcm), run Level 3 DGFEM-P1 S_N S_4 P_3 (Tri(2) x 40L) on C1D and Nominal (matching CMP's -0.17 pcm), and update Paper 1 Tables 9–10 and §5.2/§6 once confirmed.
 - [ ] Finalize `ATOME-REPORT-01 v3.0`, lock Paper 1 / Paper 2 tables, and upload `> 10 MB` binaries (`bundle.h5`, OpenMC statepoints, compiled PDFs) to GitHub Releases with SHA-256 manifests.
 - [ ] After `atome-core 0.2.0` and `atome-nuclear 0.2.0` publish, verify single-repo Colab/VPS execution pulls `crates.io` `0.2.0` without sibling patches.
 
@@ -30,6 +30,7 @@ For campaign specs, see [`CAMPAIGN-SPEC.md`](CAMPAIGN-SPEC.md); for diagrams, se
 - [ ] Replace representative synthetic 2G cross sections in `astrid`, `vera`, and `msre` with external `JEFF-3.3` / `OpenMC` CE archive runs (plus optional `studies/lfr/`).
 - [ ] Benchmark native `2D/1D` lattice solver against external `OpenMC` CE runs (`<= 25 pcm`, pin RMS `<= 0.5%`), publish APOLLO3 timing comparisons, and validate full-cycle burnup inventories.
 - [ ] Run live dual-oracle promotion (`N >= 3` releases, `<= 2 sigma`) and populate side-by-side `JEFF-3.3` / `JEFF-4.0` / `ENDF/B-VIII.1` / `JENDL-5` `C - E` & `GLLS` matrices.
+- [ ] Run head-to-head GPU deterministic transport metric comparison against NuDEAL (arXiv:2607.01591) on shared public benchmarks (C5G7, ABTR, MSRE): eigenvalue error, pin/assembly power RMS, VRAM footprint, and single-GPU wall-clock runtime.
 
 ### Future Astrophysics Studies
 - [ ] Optional standalone study crates for `studies/astro/neutron_star/`, `supernova/`, `tde/`, and `black_hole/plunge/` (engines already implemented in `atome-astro-stars` / `atome-astro-rt` and exercised by `stars-model`).

@@ -137,7 +137,11 @@ Contents:
 EOF
 
 mkdir -p "$(dirname "${OUT_TAR}")"
-COPYFILE_DISABLE=1 tar -czf "${OUT_TAR}" -C "${STAGE_ROOT}" atome_vps_openmc_pack
+TAR_PORTABLE_FLAGS=()
+if tar --version 2>/dev/null | grep -qi bsdtar; then
+  TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+fi
+COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} -czf "${OUT_TAR}" -C "${STAGE_ROOT}" atome_vps_openmc_pack
 
 SZ="$(du -h "${OUT_TAR}" | awk '{print $1}')"
 SHA="$(shasum -a 256 "${OUT_TAR}" 2>/dev/null || sha256sum "${OUT_TAR}")"

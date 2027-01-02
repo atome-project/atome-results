@@ -153,9 +153,13 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     "${TAR_OUT}" "${OUT_PARENT}" "${OUT_NAME}"
 else
   run_cmd mkdir -p "${ROOT_DIR}/export"
+  TAR_PORTABLE_FLAGS=()
+  if tar --version 2>/dev/null | grep -qi bsdtar; then
+    TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+  fi
   (cd "${OUT_PARENT}" && find "${OUT_NAME}" \
     \( -name '*.csv' -o -name '*.svg' -o -name '*.txt' -o -name '*.json' -o -name '*.atgtt' \) \
-    -print0 | COPYFILE_DISABLE=1 tar --null -czf "${TAR_OUT}" -T -)
+    -print0 | COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} --null -czf "${TAR_OUT}" -T -)
   if [[ -d "/content" ]]; then
     cp "${TAR_OUT}" "/content/$(basename "${TAR_OUT}")"
   fi

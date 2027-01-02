@@ -490,7 +490,11 @@ archive_state() {
       done
       find "${st}" -maxdepth 2 \( -name 'statepoint.*.h5' -o -name 'openmc.log' -o -name 'seed_metrics.csv' -o -name 'settings.xml' \) | sort
     } > "${list_file}"
-    COPYFILE_DISABLE=1 tar -czf "${tar_path}" -T "${list_file}"
+    TAR_PORTABLE_FLAGS=()
+    if tar --version 2>/dev/null | grep -qi bsdtar; then
+      TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+    fi
+    COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} -czf "${tar_path}" -T "${list_file}"
   )
   local base_tar="openmc_${st}.tar.gz"
   local sum_file="${arch_dir}/SHA256SUMS"
@@ -650,7 +654,11 @@ for st in "${SCHED_STATE[@]}"; do
 done
 (
   cd "${OUT_DIR}"
-  COPYFILE_DISABLE=1 tar -czf archives/openmc_vps_all.tar.gz "${rollup_files[@]}"
+  TAR_PORTABLE_FLAGS=()
+  if tar --version 2>/dev/null | grep -qi bsdtar; then
+    TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+  fi
+  COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} -czf archives/openmc_vps_all.tar.gz "${rollup_files[@]}"
 )
 (
   sum_file="${OUT_DIR}/archives/SHA256SUMS"

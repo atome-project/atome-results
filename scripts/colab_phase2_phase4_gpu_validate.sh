@@ -319,7 +319,11 @@ fi
 TAR_OUT="${RESULTS_ROOT}/export/atome_phase2_phase4_gpu_${SLOT_LABEL}.tar.gz"
 OUT_PARENT="$(dirname "${OUT_DIR}")"
 OUT_NAME="$(basename "${OUT_DIR}")"
-COPYFILE_DISABLE=1 tar -czf "${TAR_OUT}" -C "${OUT_PARENT}" "${OUT_NAME}"
+TAR_PORTABLE_FLAGS=()
+if tar --version 2>/dev/null | grep -qi bsdtar; then
+  TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+fi
+COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} -czf "${TAR_OUT}" -C "${OUT_PARENT}" "${OUT_NAME}"
 if [[ -d "/content/drive/MyDrive/atome/results" ]]; then
   cp "${TAR_OUT}" "/content/drive/MyDrive/atome/results/$(basename "${TAR_OUT}")"
 fi

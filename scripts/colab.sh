@@ -258,7 +258,11 @@ publish_tar() {
     return 0
   fi
   mkdir -p "${ROOT_DIR}/export"
-  COPYFILE_DISABLE=1 tar -czf "${archive}" -C "${ROOT_DIR}" "${rel_paths[@]}"
+  local tar_portable_flags=()
+  if tar --version 2>/dev/null | grep -qi bsdtar; then
+    tar_portable_flags=(--no-xattrs --no-mac-metadata)
+  fi
+  COPYFILE_DISABLE=1 tar ${tar_portable_flags[@]+"${tar_portable_flags[@]}"} -czf "${archive}" -C "${ROOT_DIR}" "${rel_paths[@]}"
   if [[ -d "/content" && "${archive}" != "/content/${tar_name}" ]]; then
     cp "${archive}" "/content/${tar_name}"
   fi
@@ -444,7 +448,11 @@ pack_gpu_mode() {
     cp "${RUN_LOG}" "${log_snap}" 2>/dev/null || true
     tar_excludes+=(--exclude="export/colab_${GPU_SLOT}/logs/colab_run.log")
   fi
-  COPYFILE_DISABLE=1 tar -czf "${archive}" ${tar_excludes[@]+"${tar_excludes[@]}"} -C "${ROOT_DIR}" "${paths[@]}"
+  local tar_portable_flags=()
+  if tar --version 2>/dev/null | grep -qi bsdtar; then
+    tar_portable_flags=(--no-xattrs --no-mac-metadata)
+  fi
+  COPYFILE_DISABLE=1 tar ${tar_portable_flags[@]+"${tar_portable_flags[@]}"} -czf "${archive}" ${tar_excludes[@]+"${tar_excludes[@]}"} -C "${ROOT_DIR}" "${paths[@]}"
   [[ -n "${log_snap}" ]] && rm -f "${log_snap}"
   GPU_PACKED=1
   echo "[atome-colab] packed ${archive} (${status})"

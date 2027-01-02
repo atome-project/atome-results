@@ -165,7 +165,9 @@ run_oracle_parity() {
   if [[ ! -f "${ORACLE_DIR}/manifest.json" ]]; then
     "${BENCH}" dump-oracle "${ORACLE_DIR}"
   fi
-  "${BENCH}" cuda-verify-oracle "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --out "${OUT_DIR}/gpu/oracle_parity" ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+  # dump-oracle always solves Conf1 with the built-in SPX v15 bundle (no --bundle flag),
+  # so cuda-verify-oracle must omit --bundle to compare against the same operator.
+  "${BENCH}" cuda-verify-oracle "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --out "${OUT_DIR}/gpu/oracle_parity"
 }
 
 if [[ "${DRY_RUN}" -eq 0 ]]; then
@@ -182,6 +184,15 @@ BUNDLE_DIR="$(resolve_bundle_dir "${BUNDLE_EXTRACT_ROOT}")"
 BUNDLE_ARGS=()
 if [[ -n "${BUNDLE_DIR}" ]]; then
   BUNDLE_ARGS=(--bundle "${BUNDLE_DIR}")
+fi
+M8B_SUBDIV_ARGS=()
+if [[ "${#BUNDLE_ARGS[@]}" -gt 0 ]]; then
+  # At extreme tolerance (k_tol=1e-14) with a 33G bundle, Conf1+Adj on Tri(1)x40Lx33G
+  # triggers GpuWielandt GMRES Krylov vectors (~4.5 GiB) on top of the 2.75 GiB resident
+  # session (~7.25 GiB > 6 GiB single-core gate). Passing --subdivision hex1 after
+  # --precision keeps Conf1+Adj <= 2.1 GiB while 33G Tier2b still runs the full Tri(1)x40L
+  # (220,560x33G) v23 solve, 16,384 CRAM zones, and 117,493-pin x 60L Tier2b TH.
+  M8B_SUBDIV_ARGS=(--subdivision hex1)
 fi
 ATG_BUNDLE_ARGS=()
 if (( VRAM_MIB >= 75000 )) && [[ "${#BUNDLE_ARGS[@]}" -gt 0 ]]; then
@@ -203,7 +214,7 @@ run_stage oracle_parity run_oracle_parity
 # 4. Phased report-assets-gpu suite
 run_stage report_m0_m6 "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m0-m6 --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 run_stage report_m7_m8a "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m7-m8a --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
-run_stage report_m8b "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8b --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
+run_stage report_m8b "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8b --precision "${PRECISION}" ${M8B_SUBDIV_ARGS[@]+"${M8B_SUBDIV_ARGS[@]}"} --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 run_stage report_m8c_scurve "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages scurve --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 run_stage report_m8c_steady "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages steady --m8c-replicas "${REPLICAS}" --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}
 run_stage report_m8c_transient "${BENCH}" report-assets-gpu "${REPORT_GPU_DIR}" --phase m8c --m8c-stages transient --m8c-replicas "${REPLICAS}" --precision "${PRECISION}" --oracle-dir "${ORACLE_DIR}" --ptx-cache "${PTX_CACHE}" --device 0 ${BUNDLE_ARGS[@]+"${BUNDLE_ARGS[@]}"}

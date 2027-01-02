@@ -303,5 +303,6 @@ prune-results:
 pack-gpu-results:
 	mkdir -p "$(EXPORT_DIR)"
 	"$(ROOT_DIR)/scripts/prune_results.sh" --gpu-slot "$(ABS_GPU_RESULTS_DIR)/$(GPU_SLOT)"
-	COPYFILE_DISABLE=1 tar -czf "$(EXPORT_DIR)/atome_gpu_$(GPU_SLOT).tar.gz" -C "$(ABS_GPU_RESULTS_DIR)" "$(GPU_SLOT)"
+	TAR_FLAGS=""; if tar --version 2>/dev/null | grep -qi bsdtar; then TAR_FLAGS="--no-xattrs --no-mac-metadata"; fi; \
+	COPYFILE_DISABLE=1 tar $$TAR_FLAGS -czf "$(EXPORT_DIR)/atome_gpu_$(GPU_SLOT).tar.gz" -C "$(ABS_GPU_RESULTS_DIR)" "$(GPU_SLOT)"
 	@printf "Packed %s -> export/atome_gpu_%s.tar.gz\n" "$(GPU_RESULTS_DIR)/$(GPU_SLOT)" "$(GPU_SLOT)"

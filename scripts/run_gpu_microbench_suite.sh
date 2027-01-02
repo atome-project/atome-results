@@ -696,7 +696,11 @@ PY
 if [[ "${NO_TAR}" -eq 0 ]]; then
   TAR_OUT="${RESULTS_ROOT}/export/atome_gpu_microbench_${SLOT_LABEL}_${STAMP}.tar.gz"
   mkdir -p "$(dirname "${TAR_OUT}")"
-  COPYFILE_DISABLE=1 tar -czf "${TAR_OUT}" -C "$(dirname "${OUT_DIR}")" "$(basename "${OUT_DIR}")"
+  TAR_PORTABLE_FLAGS=()
+  if tar --version 2>/dev/null | grep -qi bsdtar; then
+    TAR_PORTABLE_FLAGS=(--no-xattrs --no-mac-metadata)
+  fi
+  COPYFILE_DISABLE=1 tar ${TAR_PORTABLE_FLAGS[@]+"${TAR_PORTABLE_FLAGS[@]}"} -czf "${TAR_OUT}" -C "$(dirname "${OUT_DIR}")" "$(basename "${OUT_DIR}")"
   if [[ -d "/content/drive/MyDrive/atome/results" ]]; then
     cp "${TAR_OUT}" "/content/drive/MyDrive/atome/results/$(basename "${TAR_OUT}")"
     atome_log_info "Archived tarball to Google Drive: /content/drive/MyDrive/atome/results/$(basename "${TAR_OUT}")"
