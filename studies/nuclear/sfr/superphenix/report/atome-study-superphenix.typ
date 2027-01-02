@@ -2,16 +2,16 @@
 #import "../../../../../templates/common/notation.typ": *
 
 #show: spec-doc.with(
-  title: [High-Fidelity Multiphysics Simulation of #linebreak() Sodium-Cooled Fast Reactors],
-  subtitle: [3D Transport & Nodal Acceleration, Full-Core Superphénix Neutronics, Fuel-Cycle Breeding, Multi-Scale Wire-Wrapped Thermal-Hydraulics & Coupled Transient Dynamics],
+  title: [Multiphysics Verification and Full-Core Simulation of #linebreak() Sodium-Cooled Fast Reactors],
+  subtitle: [Code Verification, 3D Transport & Nodal Acceleration, Full-Core Superphénix Neutronics, Depletion, Multi-Scale Thermal-Hydraulics & Uncertainty Quantification],
   doc-id: "ATOME-REPORT-01",
-  short-title: "SFR Multiphysics Simulation Monograph",
+  short-title: "SFR Multiphysics Verification & Simulation Monograph",
   version: "v0.2.0",
-  metadata-line: [ATOME-REPORT-01 (v0.2.0) #sym.dot.c Multiphysics Simulation Monograph (`studies/nuclear/sfr/superphenix/results/v0.2.0/`)],
+  metadata-line: [ATOME-REPORT-01 (v0.2.0 / snapshot report-superphenix-v0.2.0) #sym.dot.c Verification & Simulation Monograph],
   authors: ("Ugo Gosso",),
   date: "2027-01-02",
   abstract: [
-    This monograph presents a unified multiphysics study of large MOX-fueled Sodium-Cooled Fast Reactors (SFRs) anchored on the $3.0 thin "GW"_"th"$ 919-assembly Superphénix core @ponomarev2022_p1 @garcia2019 and executed on the frozen `v0.2.0` release of the pure-Rust and CUDA (`--features cuda`) *Atome* platform. All tables, figures, and quantitative claims derive strictly from the two SHA-256-verified public `v0.2.0` reproduction runs archived on Google Drive: `GPU` `Extreme` (`NVIDIA RTX PRO 6000 Blackwell Server Edition`, `sm_120`, `16/16 PASS` in `33m 14s`) and `CPU` `Standard` (`10/10 PASS`). Across Chapters 1--9, the monograph covers 3D #SP3 transport @gelbard1960 @brantley2000, Trigonal-$Z$ Nodal #SP3 @duerigen2012 and `odCMFD` @zhu2016 acceleration, 919-assembly start-up neutronics with `117,493`-pin reconstruction, fuel-cycle depletion including full-core 3D `300-EFPD` `JEFF-3.3` burnup (`19.58 s`, `BR = 1.0278`), multi-scale wire-wrapped thermal-hydraulics @cheng1986 (`237,318` subchannels), `PCQM` @dulla2008 / `BDF-2` prompt transients and faster-than-real-time 3D `100 s` `CRW`/`ULOF` excursions (`2.71`#sym.times/`3.08`#sym.times RT), live 22-nuclide `JEFF-3.3` Schema `2.0.0` `93`-replica Wilks `95/95` BEPU @wilks1941 @glaeser2008 (including Tier 2b `73.48 GiB` and 59-lane `61.65 GiB` ensembles plus `ATG` screening at $1.45 times$ wall and $abs(Delta T_"f95") = 0.00 thin "K"$), Tier 3 explicit 7-SA Voronoi pin-mesh cutouts with 6-point decoupled ablation (`A0`--`A4`), 10/10 CPU-oracle parity ($Delta k_"eff" = 4.22 times 10^(-15)$), and multi-preset `C1D`/`CMP`/`Nominal` commissioning swings (`31.10 s` GPU vs. `1,173.6 s` CPU) with heterogeneous `B4C` `SPH` closure.
+    This monograph presents a multiphysics code-verification and full-core simulation study of large MOX-fueled Sodium-Cooled Fast Reactors (SFRs) anchored on the $3.0 thin "GW"_"th"$ 919-assembly Superphénix core @ponomarev2022_p1 @garcia2019. All tables, figures, and quantitative claims derive strictly from the frozen `v0.2.0` *Atome* solver release (`atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5`), executed in two SHA-256-verified public Drive campaigns: `GPU Extreme` (`NVIDIA RTX PRO 6000 Blackwell`, `sm_120`, `16/16 PASS`, `33m 14s`) and `CPU Standard` (`10/10 PASS`), and locked to this source document via immutable tag `report-superphenix-v0.2.0`. The study distinguishes synthetic numerical verification fixtures (Chapters 2, 3.3, 4.1--4.2, 5.1, 6.1--6.3, 7.1, and 7.4) from full-core `919`-assembly demonstrations on the live `22`-nuclide `JEFF-3.3` `33`-group PCHIP library (Chapters 3.1--3.2, 4.3, 5.3, 6.4, 7.2--7.3, 8, and 9.2). Highlighted full-core results include `300-EFPD` 3D burnup (`19.58 s`, `BR = 1.0278`), whole-core `117,493`-pin / `237,318`-subchannel Tier 2b thermal-hydraulics (`3,302.2 MiB` / `3.22 GiB` VRAM), faster-than-real-time 3D `100 s` `CRW`/`ULOF` transients (`2.71`#sym.times/`3.08`#sym.times RT), `93`-replica `JEFF-3.3` Wilks `95/95` steady uncertainty ensembles in Tier 1 and Tier 2b, 7-assembly Tier 3 Voronoi pin-mesh cutouts, and `10/10` FP64 CPU-oracle parity ($Delta #keff = 4.22 times 10^(-15)$). This monograph establishes numerical verification, conservation, cross-architecture equivalence, and parametric uncertainty propagation; independent external physical validation (continuous-energy Monte Carlo and calculation-versus-experiment plant comparisons) and regulatory safety qualification lie outside this standalone release bundle.
   ],
   nomenclature: none,
   compact-layout: true,
@@ -271,6 +271,8 @@
 #let hero-b-rows = csv(gpu-root + "bepu_regime_b/summary.csv")
 #let hero-a-nom = csv(gpu-root + "bepu_regime_a/nominal.csv").at(1)
 #let hero-b-nom = csv(gpu-root + "bepu_regime_b/nominal.csv").at(1)
+#let hero-a-ovh = float(hero-a-tel.at(18)) - float(hero-a-tel.at(19)) - float(hero-a-tel.at(20))
+#let hero-b-ovh = float(hero-b-tel.at(18)) - float(hero-b-tel.at(19)) - float(hero-b-tel.at(20))
 #let hero-a-k-nom = float(hero-a-nom.at(0))
 #let hero-b-k-nom = float(hero-b-nom.at(0))
 #let hero-a-sk-pcm = float(find-output-row(hero-a-rows, "k_hot").at(4)) * 1.0e5
@@ -336,20 +338,39 @@
 #set place(clearance: 8pt)
 #set table(inset: (x: 4.5pt, y: 3.3pt))
 
-= Simulation Scope, Computational Setup & Provenance
+= Simulation Scope, Mathematical Formulation & Provenance
 
-Simulating a $3.0 thin "GW"_"th"$-class Sodium-Cooled Fast Reactor requires coupling steep fast-spectrum leakage gradients, heterogeneous blanket plutonium breeding, wire-wrapped subassembly thermal-hydraulics, and nonlinear reactivity feedback over timescales spanning milliseconds to years. This monograph (`ATOME-REPORT-01`, `v0.2.0`) documents the numerical convergence, physical behavior, conservation accuracy, and uncertainty envelopes produced exclusively by the frozen `v0.2.0` release of *Atome* (`atome-core`, `atome-nuclear`, and `atome-results`).
+Simulating a $3.0 thin "GW"_"th"$-class Sodium-Cooled Fast Reactor requires coupling steep fast-spectrum leakage gradients, heterogeneous blanket plutonium breeding, wire-wrapped subassembly thermal-hydraulics, and nonlinear reactivity feedback over timescales spanning milliseconds to years. This monograph (`ATOME-REPORT-01`, `v0.2.0`) documents the numerical convergence, conservation accuracy, cross-architecture equivalence, and parametric uncertainty propagation produced exclusively by the frozen `v0.2.0` release of *Atome* (`atome-core`, `atome-nuclear`, and `atome-results`).
 
-Governing equations, discretization derivations, algorithmic pseudocode, and solver formal-verification proofs reside in the companion specifications rather than being duplicated here: see `ATOME-SPEC-01` (Chapters 2--6: multi-group #SP3 neutronics, Bondarenko/`SPH` nuclear data, Bateman depletion, multi-channel/subchannel TH, and `KGH` feedbacks), `ATOME-SPEC-02` (Chapter 1: FVM/`NEM`/cusping; Chapter 2: Wielandt/adjoint/`odCMFD`; Chapter 3: `PCQM`/`BDF-2`; Chapter 4: `CRAM-16`; Chapter 5: TH coupling; Chapter 6: Wilks/BEPU; Chapter 7: `ATG`; and layered formal verification), and `ATOME-GUIDE-01` (visual schematic and colormap handbook).
+== Provenance, Immutable Tagging & HAL Metadata
 
-*Strict Single-Release Reproducibility.* Every CSV table and SVG figure in this PDF is loaded directly from curated summary CSVs and final SVGs extracted from the two SHA-256-verified public `v0.2.0` reproduction runs (tracked in `studies/nuclear/sfr/superphenix/results/v0.2.0/{gpu,cpu}/`), with complete raw outputs, oracle fixtures, replica dumps, and logs archived in the public Google Drive bundle (#link("https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc")[`superphenix-multiphysics-report`]) and input tarballs on GitHub Release (#link("https://github.com/atome-project/atome-results/releases/tag/v0.2.0")[`atome-results v0.2.0`]). No historical, pre-freeze, or external unarchived runs appear in this document. To reproduce from scratch:
+To remove any ambiguity between executable solver provenance and document-source revision, this monograph distinguishes two immutable Git references:
+- *Frozen Solver Release (`v0.2.0`):* every CSV table and SVG figure was produced unmodified by the tagged `v0.2.0` solver repositories: `atome-core@988a7a24`, `atome-nuclear@0f63afd7`, and `atome-results@3adc2ce5` (benchmark crates and released input tarballs).
+- *Immutable Report Snapshot (`report-superphenix-v0.2.0`):* the initial `v0.2.0` code tag on `atome-results` predates this rebuilt monograph (`atome-study-superphenix.typ`). Annotated tag #link("https://github.com/atome-project/atome-results/releases/tag/report-superphenix-v0.2.0")[`report-superphenix-v0.2.0`] locks the exact Typst source, shared template, curated `110`-file `results/v0.2.0/` subset, scoped `SHA256SUMS.txt`, reproduction scripts, `metadata.yml`, and compiled PDF verbatim.
+
+Complete raw outputs (`146` CPU + `164` GPU files, including oracle JSON fixtures, replica dumps, `.atgtt` archives, and logs) reside in the public Google Drive bundle (#link("https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc")[`superphenix-multiphysics-report`]); input tarballs remain on GitHub Release #link("https://github.com/atome-project/atome-results/releases/tag/v0.2.0")[`atome-results v0.2.0`]. No historical, pre-freeze, or external unarchived runs appear in this document. To reproduce from scratch:
 
 ```zsh
 bash install_env.sh --gpu   # or --cpu (clones and builds frozen v0.2.0 tags)
 INPUT_DIR=./inputs OUT_DIR=./results bash run_gpu.sh   # 16/16 PASS (33m 14s on G4)
 INPUT_DIR=./inputs OUT_DIR=./results bash run_cpu.sh   # 10/10 PASS (Standard tier)
+git -C atome-results checkout report-superphenix-v0.2.0
 make -C atome-results docs-superphenix
 ```
+
+#block(
+  width: 100%,
+  breakable: false,
+  inset: (x: 8pt, y: 4.5pt),
+  above: 4pt,
+  below: 5pt,
+  radius: 3pt,
+  fill: luma(248),
+  stroke: (left: 2.5pt + luma(110), rest: 0.5pt + luma(210)),
+  text(size: 7.7pt)[
+    *HAL Archival Metadata:* ID `ATOME-REPORT-01` #sym.dot.c Author: Ugo Gosso (`contact@atome-project.org`) #sym.dot.c Domain: Physics `[physics]` / Nuclear Reactor Physics / Computational Physics #sym.dot.c License: *CC-BY-4.0* (monograph & cover emblem `templates/assets/logo_atome.svg`, original Atome Project artwork by Ugo Gosso) / *MIT* (source code) #sym.dot.c Snapshot: `report-superphenix-v0.2.0`.
+  ],
+)
 
 All quantitative tables use fixed-point decimal notation for $O(1)$--$O(10^4)$ physical observables (#keff to `6` decimal places, temperatures and `pcm` to `1`--`2`, percentages to `2`, breeding metrics to `4`, wall times to `1`--`2`), reserving normalized scientific notation strictly for machine-precision residuals, tolerances, and magnitudes below $10^(-2)$ or at least $10^5$. Discrete counts are exact integers.
 
@@ -369,7 +390,34 @@ All quantitative tables use fixed-point decimal notation for $O(1)$--$O(10^4)$ p
   ],
 )
 
-*Verification Fixtures vs. Plant-Audited Production Models.* To prevent ambiguity between code verification and full-core plant modeling, @tab:roadmap classifies every chapter study by library, mesh, and benchmark class. Chapters 2, 3.3, 4.1--4.2, 5.1, and 6.1--6.3 intentionally use synthetic 1-, 2-, or 33-group *numerical verification fixtures* whose eigenvalues (e.g. $k = 0.2625$ on a 7-hex sub-core, $k = 0.7769$ on a compact `RZ` depletion core, or $k = 1.3423$ on the 48-ring `RZ` `KGH` fixture) test conservation, adjoint duality, convergence order, and solver coupling rather than plant criticality. All full-core Superphénix production results (Chapters 3.1--3.2, 4.3, 5.3, 6.4, 7.1--7.5, 8, and 9.2) use the live `v0.2.0` 22-nuclide `JEFF-3.3` @plompen2020 Schema `2.0.0` `1968G` #sym.arrow.r `33G` PCHIP library (`JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV`, `NJOY2016` @macfarlane2017 release `2016.80` `PURR` + `iwt = -4` + `ERRORR` `MF=31/33/35` + `OpenMC 0.15.3` @romano2015 pin form factors & volume-weighted `SPH` @hebert1993).
+== Governing Equations & Statistical Formulation
+
+Full derivations, algorithmic pseudocode, and interface specifications reside in companion documents `ATOME-SPEC-01` and `ATOME-SPEC-02` (plus `ATOME-GUIDE-01`). For self-contained assessment of Chapters 2--9, the core equations executed by *Atome* `v0.2.0` are summarized below.
+
+*1. Multi-Group #SP3 Transport & `odCMFD` Acceleration.* Writing the composite zeroth moment $hat(phi)_(0,g) = phi_(0,g) + 2 phi_(2,g)$ and diffusion coefficients $D_(0,g) = 1 \/ (3 Sigma_("tr",g))$ and $D_(2,g) = 9 \/ (35 Sigma_(t 3,g))$, the steady-state multi-group #SP3 system @gelbard1960 @brantley2000 solves:
+$ -divg (D_(0,g) grad hat(phi)_(0,g)) + Sigma_(r,g) (hat(phi)_(0,g) - 2 phi_(2,g)) = S_(0,g) + chi_(p,g) / #keff F_0, $
+$ -divg (D_(2,g) grad phi_(2,g)) + (Sigma_(t 2,g) + 4/5 Sigma_(r,g)) phi_(2,g) - 2/5 Sigma_(r,g) hat(phi)_(0,g) = 2/5 S_(0,g) - 2/5 chi_(p,g) / #keff F_0, $
+where $S_(0,g) = sum_(g' eq.not g) Sigma_(s 0, g' -> g) (hat(phi)_(0,g') - 2 phi_(2,g'))$ and $F_0 = sum_(g'=1)^G nu Sigma_(f,g') (hat(phi)_(0,g') - 2 phi_(2,g'))$, closed by $2 times 2$ Marshak boundary operators on vacuum/albedo faces and discrete transposed adjoint operators $(Mmat^T, Fmat^T)$. Coarse-mesh `odCMFD` @zhu2016 enforces fine-to-coarse current equivalence across face $f = (i, j)$ via $J_f = -tilde(D)_f (overline(phi)_j - overline(phi)_i) + hat(D)_f (overline(phi)_j + overline(phi)_i)$.
+
+*2. `PCQM` Kinetics & Stationary `KGH` Balance.* Transient neutronics factorizes the time-dependent flux as $Phi(rvec, E, t) = p(t) Psi(rvec, E, t)$ @dulla2008 subject to adjoint normalization $inner(PhiAdj0, Vmat^(-1) Psi) = c_"norm"$, coupling point-kinetics amplitude equations (8-group delayed precursors, #beff, #LambdaGen) to infrequent implicit shape solves (`Radau IIA` / `BDF-2`). Around a stationary plant state, the linearized reactivity balance reads $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin Delta P$.
+
+*3. Bateman Depletion (`CRAM-16`) & Breeding Decomposition.* Nuclide transmutation integrates $dv(Nvec, t) = Amat(phi) Nvec$ using the 16th-order Chebyshev rational approximation @isotalo2016 @pusa2016:
+$ Nvec(t + Delta t) approx alpha_0 Nvec(t) + 2 RealPart sum_(k=1)^8 alpha_k (Amat(phi) Delta t - theta_k Imat)^(-1) Nvec(t), $
+coupled to third-order `LE/QI` or `CE/LI` flux--number-density stepping. Plutonium breeding decomposes as $#BR = 1 + #IBG + #EBG$ (core internal and blanket external breeding gains).
+
+*4. Wire-Wrapped Liquid-Sodium TH & Radial Pin Conduction.* Each axial channel or subchannel satisfies conservative steady/transient liquid-sodium enthalpy balance @fink1995 with Cheng--Todreas friction, turbulent mixing, and peripheral swirl @cheng1986, coupled to 1D cylindrical pellet--gap--cladding radial conduction (`TDMA`, MOX conductivity @carbajo2001, Ross--Stoute gap conductance $#hgap$ @ross1962).
+
+*5. Nonparametric Wilks Tolerance Coverage.* For $N$ independent identically distributed (i.i.d.) ensemble replicas, the exact confidence achieved at population quantile $gamma = 0.95$ is:
+$ P_"1s" thin (N, m, gamma) = 1 - sum_(j=0)^(m-1) binom(N, j) (1 - gamma)^j gamma^(N - j), quad P_"2s" thin (N, gamma) = 1 - gamma^N - N (1 - gamma) gamma^(N - 1). $
+At $N = 93$, both second-order one-sided ($m = 2$) and simultaneous first-order two-sided ($m = 1$) bounds satisfy $P gt.eq 95.00%$ @wilks1941 @glaeser2008. By contrast, $N = 64$ with $m = 2$ yields only *$P_"1s" thin (64, 2, 0.95) = 83.61%$* confidence.
+
+== Verification Boundary, Convergence Summary & Study Roadmap
+
+*Verification vs. Independent Physical Validation.* Numerical verification (machine-precision conservation, discrete adjoint duality, spatial/temporal convergence, and CPU/GPU parity) confirms that *Atome* solves its discrete equations consistently; it does *not* establish physical reactor validity. Independent physical validation (`OpenMC` continuous-energy Monte Carlo cross-codes and calculation-versus-experiment plant comparisons) is outside this standalone `v0.2.0` bundle.
+
+*Measured Discretization Convergence vs. Open Axes.* Within `v0.2.0`: (i) *spatial refinement* is verified on the 7-hex `Tri(1)` axial/radial sweep against `180`-plane & `Tri(4)` (`120,960`-cell) references (Ch. 2.3), on full-core `Hex1`/`Tri(1)`/`Tri(2)` (`18L`/`40L`/`80L`) nodal checks (Ch. 3.3), and via `33G` `40L` vs. `20L` full-core axial sensitivity ($Delta k = +225.8 thin "pcm"$, $Delta T_"f,max" = -8.1 thin "K"$, Ch. 7.3); (ii) *temporal refinement* is verified by matching adaptive `PCQM` against `4,800`-step `Direct BDF-2` (`0.0014%` peak power, `0.0001%` energy, Ch. 6.2). *Open axes* deferred to future releases are: `1968G` #sym.arrow.r `33G` energy-group collapse sensitivity, depletion step-size convergence on `deplete_3d`, and independent `OpenMC` CE / experimental `C - E` validation inside a self-contained bundle.
+
+@tab:roadmap distinguishes synthetic *verification fixtures* (built-in 1G/2G or `ECCO-33` tables, e.g. $k = 0.2625$ sub-core, $k = 0.7769$ compact `RZ` depletion, $k = 1.3423$ `KGH` fixture) from *full-core production demonstrations* using the live `v0.2.0` 22-nuclide `JEFF-3.3` @plompen2020 Schema `2.0.0` `1968G` #sym.arrow.r `33G` PCHIP library (`JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV`, `NJOY2016` @macfarlane2017 `2016.80` `PURR` + `iwt = -4` + `ERRORR` `MF=31/33/35` + `OpenMC 0.15.3` @romano2015 pin form factors & volume-weighted `SPH` @hebert1993).
 
 #figure(
   kind: table,
@@ -391,9 +439,9 @@ All quantitative tables use fixed-point decimal notation for $O(1)$--$O(10^4)$ p
       [5.3], [Whole-core GPU 117k-pin / 237k-sc], [`JEFF-3.3` 33G PCHIP], [`220,560x33G` + `60L` TH], [Full-core production],
       [6.1--6.3], [`KGH`, `+1.15 $` burst, `NRI`/`ACLP`], [Built-in 2G / `RZ`], [`48x1000` / `16x40` / `16x36`], [Verification fixture],
       [6.4], [Full-core 3D `100 s` `CRW` & `ULOF`], [`JEFF-3.3` 33G PCHIP], [`Hex1x18L` (16,542)], [Full-core production],
-      [7.1], [21-pt `21-SCP` batched S-curve], [`JEFF-3.3` 33G PCHIP], [`Tri(1)x40Lx33G` (21L)], [Full-core sweep],
+      [7.1], [21-pt `21-SCP` batched S-curve], [`Built-in ECCO-33` (10-reg)], [`Tri(1)x40Lx33G` (21L)], [Solver scaling sweep],
       [7.2--7.3], [93-rep steady BEPU (T1 / T2b / 59L)], [`JEFF-3.3` 33G PCHIP + COV], [`Tri(1)x40L` / `20L`], [Full-core UQ],
-      [7.4], [93-rep `100 s` `CRW`/`ULOF` BEPU], [`JEFF-3.3` 33G PCHIP + COV], [`8x18 RZ` (93 rep)], [Transient UQ],
+      [7.4], [93-rep `100 s` `CRW`/`ULOF` BEPU], [`Built-in 2G` + 9 synth. UQ], [`8x18 RZ` Phénix (93 rep)], [Verification transient UQ],
       [7.5], [`ATG` 5-insight & BEPU screening], [`JEFF-3.3` 33G + `regime_b`], [`33G`/`64x64`/59L], [Kernel & UQ accel.],
       [8.1--8.2], [7-SA explicit pin cutouts & `A0`--`A4`], [`JEFF-3.3` 33G PCHIP + SPH], [`Tri(1)x40L` (300k/292k)], [Tier 3 local cutout],
       [9.1], [4-suite CPU-oracle parity], [SHA-256 FP64 fixtures], [`SpMV`/`Conf1`/`CRAM`/TH], [Numerical oracle],
@@ -1065,7 +1113,9 @@ Whole-core GPU coupling eliminates selective zooming by solving all #fint(m8b-kv
 
 #hw-strip-gpu("kgh_bench", sw-kgh.at(5), vram-mib: sw-kgh.at(6), note: [2G `48x1000 RZ` verification fixture])
 
-Four coupled steady states on the synthetic 2-group `48` #sym.times `1,000` `RZ` verification fixture quantify the stationary reactivity balance $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin Delta P$ with Superphénix structural preset ($w_"pad" = 0.0$ @garcia_cervantes2019). Magnitude differences relative to plant start-up measurements (e.g. $h = #fnum(kgh-summary.at(2), dec: 2)$ vs. #fnum(kgh-summary.at(5), dec: 2) pcm/% and supercritical fixture eigenvalue $k_0 = #fnum(kgh-summary.at(6), dec: 4)$) reflect the compact 2-group fixture enrichment and rod weight, while confirming stabilizing negative signs across all three channels (@tab:kgh).
+Four coupled steady states on the synthetic 2-group ($E_"cut" = 500 thin "keV"$) `48` #sym.times `1,000` `RZ` verification fixture ($P_"nom" = 1.0 thin "GW"_"th"$, $mdot_"core" = "5,300 kg/s"$, $Delta T_c = #fnum(kgh-summary.at(7), dec: 1) thin "K"$, central $attach("B", tl: 10)$ curtain at $z_"CR" = 50 thin "cm"$, $w_"pad" = 0.0$) solve the stationary reactivity balance $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin Delta P$ (@tab:kgh).
+
+*Model-Bias Assessment.* The large magnitude gaps relative to Superphénix start-up measurements @garcia_cervantes2019 are structural properties of the synthetic `RZ` fixture rather than solver error: (i) *power coefficient $h$ (`-9.45` vs. `-3.10 pcm/%`, `3.05`#sym.times):* the compact supercritical `1.0 GWth` fixture ($k_0 = #fnum(kgh-summary.at(6), dec: 4)$) exhibits higher reactivity worth per unit axial fuel expansion and steeper axial flux gradients across its central absorber curtain than the full `3.0 GWth` `919`-SA core; (ii) *inlet coefficient $k$ (`-2.39` vs. `-1.41 pcm/K`, `1.69`#sym.times):* the coarse 2-group energy split over-weights low-energy $attach("U", tl: 238)$ Doppler capture and radial leakage relative to a `33`-group fast slowing-down spectrum; and (iii) *core-rise coefficient $g$ (`-0.69` vs. `-1.20 pcm/K`, `0.58`#sym.times):* the 1D radial-ring `CRDL`/diagrid proxy omits wrapper bowing and upper-plenum thermal mixing. @tab:kgh therefore verifies the *sign consistency, numerical conditioning, and coupled `3x3` extraction workflow* of the stationary feedback solver, not physical validation of plant `KGH` constants.
 
 #figure(
   kind: table,
@@ -1199,13 +1249,15 @@ Longer verification transients exercise adaptive macro-step relaxation and struc
   caption: [Full-core 3D `33G` `JEFF-3.3` Superphénix `100 s` `CRW` and `ULOF` transients (`results/v0.2.0/{gpu,cpu}/transient_3d/transient_3d_summary.csv`). Peak VRAM on `G4-CUDA`: #fnum(tr3d-gpu-meta.at(13), dec: 1) MiB; HFP initialization: `3.45 s` GPU vs. `61.09 s` CPU.],
 ) <tab:transient-3d>
 
-= Uncertainty Quantification, BEPU Safety Envelopes & `ATG` Acceleration
+= Uncertainty Quantification, Wilks Tolerance Bounds & `ATG` Acceleration
 
 == Warp-Batched 33-Group Control-Rod Parametric Sweep
 
-#hw-strip-gpu("m8c_scurve", sw-m8c-sc.at(5), vram-mib: sw-m8c-sc.at(6), bw-gbps: sw-m8c-sc.at(7), note: [`21` concurrent lanes, `22.64 GiB` lane footprint])
+#hw-strip-gpu("m8c_scurve", sw-m8c-sc.at(5), vram-mib: sw-m8c-sc.at(6), bw-gbps: sw-m8c-sc.at(7), note: [`21` concurrent lanes, `22.64 GiB` total batch VRAM (`~1.08 GiB/lane`)])
 
-Evaluating the `21`-point `21-SCP` control-rod worth S-curve on the full `919`-assembly `Tri(1)x40Lx33G` core (#fint(m8c-scurve-row.at(1)) cells, `JEFF-3.3` PCHIP) runs all `21` insertion states simultaneously in a single GPU batch (`1` batch #sym.times `21` lanes, #fnum(m8c-scurve-row.at(12), dec: 2) GiB lane footprint). Batched execution finishes in #fnum(m8c-scurve-row.at(7), dec: 2) s vs. #fnum(m8c-scurve-row.at(6), dec: 2) s independent (*#fnum(m8c-scurve-row.at(8), dec: 2)#sym.times genuine speedup*), matching independent eigenvalues to `max` $abs(Delta k) = #snum(m8c-scurve-row.at(9), sig: 3)$ with integral bank worth #fnum(m8c-scurve-row.at(11), dec: 2) pcm (@tab:m8c-scurve, @fig:m8c-scurve).
+Evaluating the `21`-point `21-SCP` control-rod worth S-curve on the full `919`-assembly `Tri(1)x40Lx33G` core (#fint(m8c-scurve-row.at(1)) cells, built-in 10-region `ECCO-33` tables for warp-batched solver scaling) runs all `21` insertion states simultaneously in a single GPU batch (`1` batch #sym.times `21` lanes, #fnum(m8c-scurve-row.at(12), dec: 2) GiB *total* aggregate VRAM across all `21` lanes, or `~1.08 GiB/lane`, matching `23,190.2 MiB` = `22.65 GiB` peak stage VRAM). Batched execution finishes in #fnum(m8c-scurve-row.at(7), dec: 2) s vs. #fnum(m8c-scurve-row.at(6), dec: 2) s independent (*#fnum(m8c-scurve-row.at(8), dec: 2)#sym.times genuine speedup*), matching independent eigenvalues to `max` $abs(Delta k) = #snum(m8c-scurve-row.at(9), sig: 3)$ with positive inserted worth #fnum(m8c-scurve-row.at(11), dec: 2) pcm (@tab:m8c-scurve, @fig:m8c-scurve).
+
+*Reconciliation with Tables 6 and 29 (`-8,231.38 pcm`).* Two deliberate modeling differences explain why @tab:m8c-scurve reports +#fnum(m8c-scurve-row.at(11), dec: 2) pcm while Tables 6 (`spx_startup`) and 29 (`spx_ce`) report `-8,231.38 pcm`: (i) *cross-section library:* `m8c_scurve` uses the built-in 10-region `ECCO-33` table set (`SpxCoreProblem`), whereas Tables 6 and 29 evaluate the live 22-nuclide `JEFF-3.3` `33G` PCHIP library (`k_ARO = 1.028010`, `k_ARI = 0.947807`); and (ii) *sign convention:* `m8c_scurve` defines positive inserted worth $Delta rho_"ins" = rho_"ARO" - rho_"ARI" > 0$ (with $rho(k) = (1 - 1\/k) times 10^5$), whereas Tables 6 and 29 report signed reactivity change $Delta rho = rho_"ARI" - rho_"ARO" < 0$.
 
 #figure(
   kind: table,
@@ -1214,26 +1266,46 @@ Evaluating the `21`-point `21-SCP` control-rod worth S-curve on the full `919`-a
       columns: (1.50fr, 1.05fr, 1.45fr),
       align: (left, right, left),
       table.header([*Parametric Sweep Observable*], [*Value*], [*Configuration / Gate*]),
-      [Full-core mesh / energy groups], [#raw(m8c-scurve-row.at(0)) (#fint(m8c-scurve-row.at(1)) cells)], [#m8c-scurve-row.at(2) groups (`919` SAs)],
-      [Points / concurrent lanes / batches], [#m8c-scurve-row.at(3) / #m8c-scurve-row.at(4) / #m8c-scurve-row.at(5)], [Lane footprint: #fnum(m8c-scurve-row.at(12), dec: 2) GiB],
+      [Full-core mesh / energy groups], [#raw(m8c-scurve-row.at(0)) (#fint(m8c-scurve-row.at(1)) cells)], [#m8c-scurve-row.at(2) groups (`919` SAs, built-in `ECCO-33`)],
+      [Points / concurrent lanes / batches], [#m8c-scurve-row.at(3) / #m8c-scurve-row.at(4) / #m8c-scurve-row.at(5)], [Total batch VRAM: #fnum(m8c-scurve-row.at(12), dec: 2) GiB (`~1.08 GiB/lane`)],
       [Batched vs. independent wall (s)], [#fnum(m8c-scurve-row.at(7), dec: 2) / #fnum(m8c-scurve-row.at(6), dec: 2)], [Speedup: *#fnum(m8c-scurve-row.at(8), dec: 2)#sym.times*],
       [Eigenvalue / flux parity], [#snum(m8c-scurve-row.at(9), sig: 3) / #snum(m8c-scurve-row.at(10), sig: 3)], [Gate $abs(Delta k) lt.eq 1.0 times 10^(-10)$],
-      [`21-SCP` integral worth (pcm)], [#fnum(m8c-scurve-row.at(11), dec: 2)], [Smooth `0%`--`100%` insertion curve],
+      [`21-SCP` inserted worth (pcm)], [+#fnum(m8c-scurve-row.at(11), dec: 2)], [$rho_"ARO" - rho_"ARI"$ (`ECCO-33`, `0%`--`100%`)],
     )
   ],
-  caption: [Full-core `Tri(1)x40Lx33G` warp-batched `21-SCP` S-curve verification (`m8c_bench/scurve/scurve_summary.csv`).],
+  caption: [Full-core `Tri(1)x40Lx33G` warp-batched `21-SCP` S-curve verification on built-in 10-region `ECCO-33` tables (`m8c_bench/scurve/scurve_summary.csv`). Total aggregate VRAM for all `21` concurrent lanes is `22.64 GiB` (`~1.08 GiB/lane`); sign convention is positive inserted worth $rho_"ARO" - rho_"ARI"$.],
 ) <tab:m8c-scurve>
 
 #figure(
   image(rag-root + "m8c_bench/scurve/scurve.svg", width: 52%),
-  caption: [Warp-batched `220,560x33G` `21-SCP` integral reactivity worth curve (`max` $abs(Delta k) = #snum(m8c-scurve-row.at(9), sig: 3)$).],
+  caption: [Warp-batched `220,560x33G` `21-SCP` positive inserted reactivity worth curve (built-in 10-region `ECCO-33`, `max` $abs(Delta k) = #snum(m8c-scurve-row.at(9), sig: 3)$).],
 ) <fig:m8c-scurve>
 
 == Live 22-Nuclide `JEFF-3.3` 33-Group Steady-State BEPU (Tier 1 Baseline)
 
 #hw-strip-gpu("m8c_steady", sw-m8c-st.at(5), vram-mib: sw-m8c-st.at(6), bw-gbps: sw-m8c-st.at(7), note: [`93` i.i.d. SRS, `95` inputs, `0` failed])
 
-Applying i.i.d. Simple Random Sampling across `95` coupled inputs (`22`-nuclide `JEFF-3.3` `MF=31/33/35` covariance tapes propagated through `/region_nuclides/` plus four thermal-hydraulic closure multipliers) over `93` full-core `Tri(1)x40Lx33G` replicas yields both second-order one-sided (`m = 2`) @wilks1941 and exact first-order simultaneous two-sided (`m = 1`) @wilks1941 @glaeser2008 Wilks `95/95` tolerance limits in #fnum(sw-m8c-st.at(5), dec: 1) s (`0/93` failures). Criticality dispersion is $sigma(k_"hot") = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$, corresponding to linearized reactivity uncertainty $sigma(rho_"hot") = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$ (comparable to CEA `COMAC-V2` @archier2014 $plus.minus 756 thin "pcm"$), led by $""^238"U"(n,gamma)$ (`922380_mt102`, $r_s = #fnum(spearman-of(m8c-steady-rows, "k_hot", "922380_mt102"), dec: 2, plus: true)$), $""^239"Pu"(n,f)$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt18"), dec: 2, plus: true)$), and $""^239"Pu"$ $chi_p$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt1018"), dec: 2, plus: true)$). Peak MOX fuel centerline temperature is dominated by `fuel_conductivity` and `gap_conductance` (@tab:m8c-steady, @fig:m8c-steady-cdfs).
+@tab:uq-inputs documents every uncertain parameter sampled in Sections 7.2--7.4 so the nonparametric Wilks ensembles can be evaluated independently of companion specifications.
+
+#figure(
+  kind: table,
+  block(breakable: false)[
+    #set text(size: 7.1pt)
+    #set table(inset: (x: 3.0pt, y: 2.5pt))
+    #table(
+      columns: (1.00fr, 0.56fr, 1.56fr, 1.18fr),
+      align: (left, center, left, left),
+      table.header([*Ensemble / Group*], [*Count*], [*Parameters / Reactions / Nuclide Scope*], [*Law & $1 sigma$ Spread*]),
+      [Steady ND (`Secs. 7.2--7.3`)], [`91`], [`20` covariance-bearing nuclides of the `22`-nuc. `JEFF-3.3` `MF=31/33/35` bundle (`B-10/11`, `C`, `O-16`, `Na-23`, `Cr-52/53`, `Mn-55`, `Fe-54/56/57`, `Ni-58/60`, `Mo-95`, `U-235/238`, `Pu-238/239/240/241`; `MT=2, 4, 16, 18, 102, 452/456, 1018`)], [MVN $1 + L z$ per nuclide (no cross-nuc. corr.); clamped `[0.5, 1.5]`],
+      [Steady TH (`Secs. 7.2--7.3`)], [`4`], [`fuel_conductivity`, `gap_conductance`, `wall_heat_transfer`, `bundle_friction`], [Indep. $1 + sigma z$; `5%`, `15%`, `10%`, `10%`; `[0.5, 1.5]`],
+      [Transient kinetics (`Sec. 7.4`)], [`4`], [`beta_eff`, `doppler`, `neutron_speed`, `fuel_expansion` (`8x18 RZ` Phénix 2G fixture)], [Indep. $1 + sigma z$; `3%`, `10%`, `5%`, `10%`; `[0.5, 1.5]`],
+      [Transient TH + scen. (`Sec. 7.4`)], [`5`], [4 steady TH closures + `rod_worth` (`CRW`) or `flow_halving_time` (`ULOF`)], [Indep. $1 + sigma z$; TH above + `5%` (`CRW`) / `10%` (`ULOF`)],
+    )
+  ],
+  caption: [Complete uncertain-input specification for the `N = 93` i.i.d. Simple Random Sampling ensembles (`SplitMix64` counter-based PRNG + Acklam $Phi^(-1)(u)$, seed `1592592402`). Multi-group ND perturbations are collapsed by fast-core reaction-rate weights for Spearman reporting. Two bundle nuclides carry no `ERRORR` covariance tape, yielding `91 + 4 = 95` steady inputs.],
+) <tab:uq-inputs>
+
+Applying i.i.d. Simple Random Sampling across `95` coupled inputs (`91` nuclide-reaction channels propagated through `/region_nuclides/` plus four thermal-hydraulic closure multipliers) over `93` full-core `Tri(1)x40Lx33G` replicas yields both second-order one-sided (`m = 2`) @wilks1941 and exact first-order simultaneous two-sided (`m = 1`) @wilks1941 @glaeser2008 Wilks `95/95` tolerance limits in #fnum(sw-m8c-st.at(5), dec: 1) s (`0/93` failures). Criticality dispersion is $sigma(k_"hot") = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$, corresponding to linearized reactivity uncertainty $sigma(rho_"hot") = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$ (comparable to CEA `COMAC-V2` @archier2014 $plus.minus 756 thin "pcm"$), led by $""^238"U"(n,gamma)$ (`922380_mt102`, $r_s = #fnum(spearman-of(m8c-steady-rows, "k_hot", "922380_mt102"), dec: 2, plus: true)$), $""^239"Pu"(n,f)$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt18"), dec: 2, plus: true)$), and $""^239"Pu"$ $chi_p$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt1018"), dec: 2, plus: true)$). Peak MOX fuel centerline temperature is dominated by `fuel_conductivity` and `gap_conductance` (@tab:m8c-steady, @fig:m8c-steady-cdfs).
 
 #figure(
   kind: table,
@@ -1302,7 +1374,7 @@ Two high-capacity `bepu-hero` regimes extend the live `22`-nuclide `JEFF-3.3` `9
       ),
       [Mesh / TH tier], [`Tri(1)x40Lx33G`], [`237,318` sc / `117,493` pins], [`Tri(1)x20Lx33G`], [`429.4M` DOFs (59L)],
       [Peak VRAM / resident $abs(Delta k)$], [#fnum(hero-a-tel.at(14), dec: 2) GiB (#fnum(hero-a-tel.at(15), dec: 2) GB)], [#snum(hero-a-par.at(4), sig: 3) (#snum(hero-a-par.at(5), sig: 3) pcm)], [#fnum(hero-b-tel.at(14), dec: 2) GiB (#fnum(hero-b-tel.at(15), dec: 2) GB)], [#snum(hero-b-par.at(4), sig: 3) (#snum(hero-b-par.at(5), sig: 3) pcm)],
-      [Wall time (`Neut.` + `TH`, s)], [#fnum(hero-a-tel.at(18), dec: 1) (#fnum(hero-a-tel.at(19), dec: 1) + #fnum(hero-a-tel.at(20), dec: 1))], [0/93 fail (#fnum(float(hero-a-tel.at(18)) / 93.0, dec: 2) s/rep)], [#fnum(hero-b-tel.at(18), dec: 1) (#fnum(hero-b-tel.at(19), dec: 1) + #fnum(hero-b-tel.at(20), dec: 1))], [0/93 fail (#fnum(float(hero-b-tel.at(18)) / 93.0, dec: 2) s/rep)],
+      [Wall (Neut. + TH + Ovh., s)], [#fnum(hero-a-tel.at(18), dec: 1) (#fnum(hero-a-tel.at(19), dec: 1) + #fnum(hero-a-tel.at(20), dec: 1) + #fnum(hero-a-ovh, dec: 1))], [0/93 fail (#fnum(float(hero-a-tel.at(18)) / 93.0, dec: 2) s/rep)], [#fnum(hero-b-tel.at(18), dec: 1) (#fnum(hero-b-tel.at(19), dec: 1) + #fnum(hero-b-tel.at(20), dec: 1) + #fnum(hero-b-ovh, dec: 1))], [0/93 fail (#fnum(float(hero-b-tel.at(18)) / 93.0, dec: 2) s/rep)],
       ..for (key, lbl, dec-n) in (
         ("k_hot", [Hot criticality #keff], 5),
         ("t_fuel_peak_k", [Peak fuel $T_"f,max"$ (K)], 1),
@@ -1324,8 +1396,10 @@ Two high-capacity `bepu-hero` regimes extend the live `22`-nuclide `JEFF-3.3` `9
       },
     )
   ],
-  caption: [High-capacity `v0.2.0` `JEFF-3.3` `93`-replica BEPU comparison (`bepu_regime_a/`, `bepu_regime_b/`): Regime A one-sided upper $T_"f,max" = #fnum(find-output-row(hero-a-rows, "t_fuel_peak_k").at(7), dec: 1) thin "K"$, $sigma(k) = #fnum(hero-a-sk-pcm, dec: 1) thin "pcm"$; Regime B $sigma(k) = #fnum(hero-b-sk-pcm, dec: 1) thin "pcm"$.],
+  caption: [High-capacity `v0.2.0` `JEFF-3.3` `93`-replica BEPU comparison (`bepu_regime_a/`, `bepu_regime_b/`): Regime A one-sided upper $T_"f,max" = #fnum(find-output-row(hero-a-rows, "t_fuel_peak_k").at(7), dec: 1) thin "K"$, $sigma(k) = #fnum(hero-a-sk-pcm, dec: 1) thin "pcm"$; Regime B $sigma(k) = #fnum(hero-b-sk-pcm, dec: 1) thin "pcm"$. Non-solver overhead (`Ovh.`: #fnum(hero-a-ovh, dec: 1) s Regime A, #fnum(hero-b-ovh, dec: 1) s Regime B) covers core setup, `JEFF-3.3` covariance sampling, per-batch bundle perturbation, TH instantiation, flux projection, replica-0 parity check, and I/O.],
 ) <tab:m8c-g4-hero>
+
+*Interpretation of Negative Solidus Margins.* Both steady ensembles produce negative lower bounds for margin to the `3,023 K` MOX solidus: `-25.8 K` (two-sided, max $T_"f" = "3,049.2 K"$) in Tier 1, and `-51.9 K` (one-sided `m = 2`) / `-99.2 K` (two-sided, max $T_"f" = "3,122.5 K"$) in Tier 2b Regime A. These values do *not* claim regulatory melt compliance; rather, they demonstrate two modeling insights: (i) simultaneous low draws of independent `fuel_conductivity` ($plus.minus 10%$ at $2 sigma$) and `gap_conductance` ($plus.minus 30%$ at $2 sigma$) exceed incipient melting under the present un-restructured solid-pellet pin model, and (ii) homogenized Tier 1 TH under-predicts peak fuel temperature by `70.8`--`75.7 K` relative to explicit subchannel Tier 2b TH. Recovering realistic thermal margin requires both local pin-scale transport (Chapter 8, which recovers `-26.4` to `-44.7 K` near control rods) and burnup-dependent central-void restructuring and gap closure before licensing-grade claims.
 
 #figure(
   kind: image,
@@ -1338,11 +1412,13 @@ Two high-capacity `bepu-hero` regimes extend the live `22`-nuclide `JEFF-3.3` `9
   caption: [Regime A (`Tri(1)x40Lx33G` + explicit `237,318`-subchannel Tier 2b TH) `93`-replica empirical CDFs for #keff (left) and peak MOX fuel temperature $T_"f,max"$ (right).],
 ) <fig:m8c-g4-hero-cdfs>
 
-== Coupled Transient BEPU (`100 s` `CRW` & `ULOF`)
+== Coupled Transient BEPU (`100 s` `CRW` & `ULOF` Verification Fixture)
 
-#hw-strip-gpu("m8c_transient", sw-m8c-tr.at(5), vram-mib: sw-m8c-tr.at(6), note: [`93` `CRW` + `93` `ULOF` on `8x18 RZ`])
+#hw-strip-gpu("m8c_transient", sw-m8c-tr.at(5), vram-mib: sw-m8c-tr.at(6), note: [`93` `CRW` + `93` `ULOF` on `8x18 RZ` Phénix 2G fixture])
 
-Dynamic BEPU propagates `93` coupled realizations through `100 s` `CRW` and `ULOF` transients on an `8` #sym.times `18` `RZ` core (`0/93` failed). Under `CRW`, zero replicas reach sodium boiling (`0/93`). Under `ULOF`, all `93/93` replicas boil starting at mean #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(3), dec: 1) s (order-2 one-sided `95/95` bounds \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(6), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(7), dec: 1)\] s; full sample \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(9), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(10), dec: 1)\] s), governed primarily by `flow_halving_time` ($r_s = #fnum(spearman-of(m8c-ulof-rows, "t_boil_s", "flow_halving_time"), dec: 2, plus: true)$, @tab:m8c-transient, @fig:m8c-crw-fans, @fig:m8c-ulof-fans).
+Dynamic UQ propagates `93` coupled realizations of the `9` synthetic parameters in @tab:uq-inputs through `100 s` `CRW` (`+0.50 $`, `2 s` ramp) and unprotected `ULOF` ($tau = 10 thin "s"$ pump coast-down to `6%` natural-circulation floor) on the *reduced 2-group `8` #sym.times `18` `RZ` Phénix EOL (`160 MW / 900 kg/s`) verification fixture* (`0/93` solver failures; distinct from the full-core `33G` `JEFF-3.3` Superphénix transient in #sym.section 6.4). Under `CRW`, zero replicas reach sodium boiling (`0/93`). Under `ULOF`, all `93/93` replicas boil starting at mean #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(3), dec: 1) s (order-2 one-sided `95/95` bounds \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(6), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(7), dec: 1)\] s; full sample \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(9), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(10), dec: 1)\] s), governed primarily by `flow_halving_time` ($r_s = #fnum(spearman-of(m8c-ulof-rows, "t_boil_s", "flow_halving_time"), dec: 2, plus: true)$, @tab:m8c-transient, @fig:m8c-crw-fans, @fig:m8c-ulof-fans).
+
+*Safety Interpretation of `93/93` `ULOF` Boiling.* Reaching sodium saturation in all `93` realizations reflects an *unprotected (zero-scram)* coast-down to `6%` flow on the reduced `RZ` fixture, where intrinsic reactivity feedbacks alone are insufficient to prevent boiling. Each replica halts at the `BoilingAlarm` single-phase boundary (two-phase sodium void reactivity and post-dryout progression are not modeled). By contrast, the full-core 3D `33G` `JEFF-3.3` Superphénix `ULOF` in #sym.section 6.4 ($tau = 8 thin "s"$, `8%` natural-circulation floor) remains single-phase subcooled ($min Delta T_"sub" = 109.2 thin "K"$, $T_"Na,max" = "1,126.2 K"$, power falling to `0.290` $P_0$). In a plant safety case, `93/93` unprotected boiling onset represents a severe core-damage precursor that must be precluded by reactor scram (`SCP`/`SAC`) or enhanced passive natural circulation.
 
 #figure(
   kind: table,
@@ -1404,7 +1480,9 @@ Dynamic BEPU propagates `93` coupled realizations through `100 s` `CRW` and `ULO
 
 #hw-strip-gpu("atg_bench", "202.80", note: [5 verified `ATG` insights vs. dense `FP64` baseline])
 
-The `atg-bench` suite validates five Arithmetic Tensor Geometry accelerations against dense `FP64` baselines on `G4-CUDA` (@tab:atg-insights). Most notably, *Insight 1* (`atg_s6_tc`, multi-slice INT8 Tensor Core #sym.arrow.r exact `i64` #sym.arrow.r `FP64`) reaches `2.56`#sym.times (`1,772.0 GFLOP/s`, $"err" = 1.30 times 10^(-13)$) on batched `64x64` `CRAM` matrices; *Insight 3* screens the live `59`-lane `regime_b` BEPU ensemble, reducing exact solves from `93` to `64` (`117.08` #sym.arrow.r `80.85 s`, `1.45`#sym.times wall; `61.65` #sym.arrow.r `33.80 GiB`, `1.82`#sym.times VRAM) with zero shift in the `95/95` upper fuel temperature ($abs(Delta T_"f95") = 0.00 thin "K"$); and *Insight 4* achieves up to `61.19`#sym.times monotonic compression across 4D Bondarenko tables (`42` accepted, `0` monotonicity violations).
+The `atg-bench` suite verifies five Arithmetic Tensor Geometry accelerations against dense `FP64` baselines on `G4-CUDA` (@tab:atg-insights). Most notably, *Insight 1* (`atg_s6_tc`, multi-slice INT8 Tensor Core #sym.arrow.r exact `i64` #sym.arrow.r `FP64`) reaches `2.56`#sym.times (`1,772.0 GFLOP/s`, $"err" = 1.30 times 10^(-13)$) on batched `64x64` `CRAM` matrices; *Insight 3* screens the live `59`-lane `regime_b` ensemble via a pilot exact batch followed by a leave-one-out ridge surrogate and exact tail verification (`64/93` exact solves, `117.08` #sym.arrow.r `80.85 s`, `1.45`#sym.times wall; `61.65` #sym.arrow.r `33.80 GiB`, `1.82`#sym.times VRAM, $abs(Delta T_"f95") = 0.00 thin "K"$); and *Insight 4* achieves up to `61.19`#sym.times monotonic compression across 4D Bondarenko tables (`42` accepted, `0` monotonicity violations).
+
+*Wilks Coverage Qualification for Screened BEPU (Insight 3).* Under the exact nonparametric order-statistic formula in #sym.section 1.2, `64` exact solves yield only *$83.61%$* confidence ($P_"1s" thin (64, 2, 0.95) = 0.8361$), *not* $95%$. Observing $abs(Delta T_"f95") = 0.00 thin "K"$ on a single `93`-replica ensemble is an *empirical prototype screening result*, not a mathematical proof of `95/95` coverage. Formal nonparametric `95/95` tolerance coverage holds strictly for the unscreened `N = 93` ensembles (#sym.section 7.2--#sym.section 7.4); deploying `ATG` screening for regulatory tolerance limits requires a certified surrogate error bound proving discarded interior replicas cannot enter the extreme order statistics.
 
 #figure(
   kind: table,
@@ -1417,12 +1495,12 @@ The `atg-bench` suite validates five Arithmetic Tensor Geometry accelerations ag
       table.header([*`ATG` Insight*], [*Target Metric*], [*Dense Baseline*], [*`ATG` Result*], [*Verdict*]),
       [Insight 1 (`INT8` TC #sym.arrow.r `i64` #sym.arrow.r `FP64`)], [`cram_64x64` `atg_s6_tc` vs. `FP64`], [`1.00`#sym.times (native `FP64`)], [`2.56`#sym.times, `1,772.0` GFLOP/s, $"err" = 1.30 times 10^(-13)$], [*Production win*],
       [Insight 2 ($S_N$ $P_3$ `ATG-TT`)], [Weighted $epsilon = 10^(-5)$ angular flux], [`5.21 GiB` dense], [`1.24`#sym.times (`4.20 GiB`), $Delta k = 0.000 thin "pcm"$], [Keep candidate],
-      [Insight 3 (`ATG`-Screened BEPU)], [`regime_b`, `N = 93`], [`117.1 s`, `61.65 GiB`], [`80.9 s` (`1.45`#sym.times), `33.80 GiB`, $abs(Delta T_"f95") = 0.00 thin "K"$], [Keep candidate],
+      [Insight 3 (`ATG`-Screened BEPU)], [`regime_b`, `N = 93` (`64/93` exact)], [`117.1 s`, `61.65 GiB`], [`80.9 s` (`1.45`#sym.times), `33.80 GiB`, $abs(Delta T_"f95") = 0.00 thin "K"$], [Prototype (`83.61%` naive)],
       [Insight 4 (Bondarenko 4D `PAV-TT`)], [`22` nuc., `33G` (CSR scatter kept)], [`1.00`#sym.times dense `f_factors`], [`61.19`#sym.times best, `42` accepted, `0` mono. viol.], [*Production win*],
       [Insight 5 (Trajectory `ATG-TT`)], [$epsilon = 10^(-6)$, `b = 23` burnup flux], [`1.00`#sym.times dense `FP64`], [`24.86`#sym.times compressed], [Keep candidate],
     )
   ],
-  caption: [`ATG` 5-insight benchmark summary vs. dense `FP64` / full-ensemble baselines on `G4-CUDA` (`atg_bench/atg_vs_wave4_summary.csv`; raw per-insight CSVs archived in the public Drive bundle `results/gpu/atg_bench/`).],
+  caption: [`ATG` 5-insight benchmark summary vs. dense `FP64` / full-ensemble baselines on `G4-CUDA` (`atg_bench/atg_vs_wave4_summary.csv`; raw per-insight CSVs archived in the public Drive bundle `results/gpu/atg_bench/`). Insight 3 is an empirical screening prototype: `64` exact solves yield `83.61%` naive Wilks confidence without a certified surrogate error bound.],
 ) <tab:atg-insights>
 
 = Local Explicit Pin-Mesh Neutronics Cutout (Tier 3)
@@ -1627,15 +1705,21 @@ The multi-preset commissioning suite evaluates all three canonical Superphénix 
 
 == Quantitative Monograph Synthesis
 
-Every result below is verified directly against the SHA-256-indexed public `v0.2.0` Drive bundle (`results/v0.2.0/{gpu,cpu}/`):
-- *Transport, Adjoint & Acceleration (Chapter 2):* 3D Hex-Z adjoint duality holds to #snum(kr.at(2), sig: 3) pcm on `1,646,400` cells; `1G-CMFD` cuts `SPX-919-33G` fine sweeps #fnum(m7b-cmfd-rows.at(8).at(9), dec: 2)#sym.times (#fnum(m7b-cmfd-rows.at(8).at(11), dec: 2)#sym.times wall speedup) to #snum(m7b-cmfd-rows.at(8).at(5), sig: 3) eigenvalue parity.
-- *Superphénix Start-Up & Nodal Physics (Chapter 3):* On `Tri(1)x40Lx33G` `JEFF-3.3` PCHIP, `C3` parity holds to #snum(spx-summary.at(22), sig: 3) pcm, `117,493`-pin reconstruction conserves energy to #snum(spx-summary.at(20), sig: 3), `Tri(1)` `NEM` lowers 2G assembly power `RMS` to #fnum(m7b-summary.at(41), dec: 2)%, and `AxialRodWeights` removes up to #fnum(m7b-cusp-max-art, dec: 1) pcm of rod-cusping bias.
-- *Depletion & Breeding (Chapter 4):* Full-core 3D `300-EFPD` `JEFF-3.3` depletion (`583` zones #sym.times `200` nuclides) finishes in #fnum(dep3d-gpu.at(21), dec: 2) s on `G4-CUDA` (`9.6`#sym.times vs. CPU, `BR =` #fnum(dep3d-gpu.at(14), dec: 4), atom balance #snum(dep3d-gpu.at(20), sig: 3), `21.55`#sym.times `ATG` trajectory compression).
-- *Multi-Scale Liquid-Sodium TH (Chapter 5):* `48x1000 RZ` conserves energy to #snum(th-summary.at(5), sig: 3)\; `37`-SA `546`-subchannel zoom (`20,202` sc) finishes in #fnum(m8a-summary.at(21), dec: 2) s; whole-core GPU Tier 2b resolves `117,493` pins / `237,318` subchannels alongside `220,560x33G` `1G-odCMFD` (#fnum(m8b-kv.at("spx33g_wall_s"), dec: 3) s, #fnum(m8b-kv.at("spx33g_kernel_bw_gbps"), dec: 1) GB/s) inside #fnum(m8b-kv.at("peak_vram_mib"), dec: 1) MiB VRAM.
-- *Feedbacks & Transients (Chapter 6):* `+1.15` #beff `PCQM` matches `4,800`-step `BDF-2` within #fnum(trans-summary.at(5), dec: 4)% peak power; full-core 3D `33G` `100 s` transients run *faster than real time* on `G4-CUDA` (`CRW` `2.71`#sym.times RT, `ULOF` `3.08`#sym.times RT, `0` rejections).
-- *BEPU Envelopes & `ATG` (Chapter 7):* Warp-batched `21-SCP` S-curve achieves `1.53`#sym.times speedup (`10.60 s`); live `93`-replica `JEFF-3.3` BEPU achieves $sigma(k) = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$ ($sigma(rho) = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$) across Tier 1 (`440.1 s`), Tier 2b Regime A (`309.6 s`, `73.48 GiB`, #fnum(dt-fuel-mean-t2b-vs-t1, dec: 1, plus: true) K mean fuel hot-spot penalty), and 59-lane Regime B (`122.1 s`, `61.65 GiB`), while `ATG` Insight 3 accelerates Regime B to `80.85 s` (`1.45`#sym.times) and `33.80 GiB` (`1.82`#sym.times) with $abs(Delta T_"f95") = 0.00 thin "K"$.
-- *Tier 3 Pin Cutouts (Chapter 8):* `JEFF-3.3` `33G` PCHIP 7-SA cutouts (`364.7 s`, `12.96 GiB`, `1,690.5 GB/s`) quantify Voronoi relief (`-78.9 / -165.6 K`) vs. Bell--Wigner--Dancoff Het-XS peaking (`+72.0 / +125.0 K`) and net coupled cooling (`-26.4 / -44.7 K`) at $lt.eq 5.87 times 10^(-15)$ TH balance.
-- *Parity & Commissioning (Chapter 9):* `10/10` FP64 CPU-oracle gates clear cleanly ($Delta k_"eff" = 4.22 times 10^(-15)$), `C1D`/`CMP`/`Nominal` match GPU-to-CPU to all printed digits in #fnum(spx-ce-gpu-wall, dec: 2) s (#fnum(spx-ce-cpu-wall / spx-ce-gpu-wall, dec: 1)#sym.times speedup), and `spx-het-sph` closes `B4C` bank worth to `0.0000 pcm`.
+#block[
+  #set text(size: 8.9pt)
+  #set par(leading: 0.56em, spacing: 0.52em)
+  Every result below is verified directly against the SHA-256-indexed public `v0.2.0` Drive bundle (`results/v0.2.0/{gpu,cpu}/`):
+  - *Transport, Adjoint & Acceleration (Chapter 2):* 3D Hex-Z adjoint duality holds to #snum(kr.at(2), sig: 3) pcm on `1,646,400` cells; `1G-CMFD` cuts `SPX-919-33G` fine sweeps #fnum(m7b-cmfd-rows.at(8).at(9), dec: 2)#sym.times (#fnum(m7b-cmfd-rows.at(8).at(11), dec: 2)#sym.times wall speedup) to #snum(m7b-cmfd-rows.at(8).at(5), sig: 3) eigenvalue parity.
+  - *Superphénix Start-Up & Nodal Physics (Chapter 3):* On `Tri(1)x40Lx33G` `JEFF-3.3` PCHIP, `C3` parity holds to #snum(spx-summary.at(22), sig: 3) pcm, `117,493`-pin reconstruction conserves energy to #snum(spx-summary.at(20), sig: 3), `Tri(1)` `NEM` lowers 2G assembly power `RMS` to #fnum(m7b-summary.at(41), dec: 2)%, and `AxialRodWeights` removes up to #fnum(m7b-cusp-max-art, dec: 1) pcm of rod-cusping bias.
+  - *Depletion & Breeding (Chapter 4):* Full-core 3D `300-EFPD` `JEFF-3.3` depletion (`583` zones #sym.times `200` nuclides) finishes in #fnum(dep3d-gpu.at(21), dec: 2) s on `G4-CUDA` (`9.6`#sym.times vs. CPU, `BR =` #fnum(dep3d-gpu.at(14), dec: 4), atom balance #snum(dep3d-gpu.at(20), sig: 3), `21.55`#sym.times `ATG` trajectory compression).
+  - *Multi-Scale Liquid-Sodium TH (Chapter 5):* `48x1000 RZ` conserves energy to #snum(th-summary.at(5), sig: 3)\; `37`-SA `546`-subchannel zoom (`20,202` sc) finishes in #fnum(m8a-summary.at(21), dec: 2) s; whole-core GPU Tier 2b resolves `117,493` pins / `237,318` subchannels alongside `220,560x33G` `1G-odCMFD` (#fnum(m8b-kv.at("spx33g_wall_s"), dec: 3) s, #fnum(m8b-kv.at("spx33g_kernel_bw_gbps"), dec: 1) GB/s) inside #fnum(m8b-kv.at("peak_vram_mib"), dec: 1) MiB VRAM.
+  - *Feedbacks & Transients (Chapter 6):* `+1.15` #beff `PCQM` matches `4,800`-step `BDF-2` within #fnum(trans-summary.at(5), dec: 4)% peak power; full-core 3D `33G` `100 s` transients run *faster than real time* on `G4-CUDA` (`CRW` `2.71`#sym.times RT, `ULOF` `3.08`#sym.times RT, `0` rejections).
+  - *UQ Ensembles & `ATG` (Chapter 7):* Warp-batched `21-SCP` S-curve on built-in `ECCO-33` achieves `1.53`#sym.times speedup (`10.60 s`, +#fnum(m8c-scurve-row.at(11), dec: 2) pcm positive inserted worth, `22.64 GiB` total 21-lane batch VRAM / `~1.08 GiB/lane`); full `93`-replica `JEFF-3.3` ensembles yield $sigma(k) = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$ ($sigma(rho) = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$) across Tier 1 (`440.1 s`, 2-sided solidus margin `-25.8 K`), Tier 2b Regime A (`309.6 s` = `219.7 + 62.2 + 27.7 s`, `73.48 GiB`, #fnum(dt-fuel-mean-t2b-vs-t1, dec: 1, plus: true) K mean fuel shift, `-51.9 K` / `-99.2 K` margins), and 59-lane Regime B (`122.1 s` = `106.6 + 1.2 + 14.3 s`, `61.65 GiB`). Transient UQ on the reduced `8x18 RZ` Phénix fixture shows `0/93` `CRW` boiling and `93/93` unprotected `ULOF` boiling onset (`21.9` $plus.minus$ `2.2 s`). `ATG` Insight 3 is an empirical screening prototype (`64/93` exact solves, `83.61%` naive Wilks confidence, `1.45`#sym.times wall, `1.82`#sym.times VRAM); formal `95/95` coverage requires all `93` solves or a certified surrogate error bound.
+  - *Tier 3 Pin Cutouts (Chapter 8):* `JEFF-3.3` `33G` PCHIP 7-SA cutouts (`364.7 s`, `12.96 GiB`, `1,690.5 GB/s`) quantify Voronoi relief (`-78.9 / -165.6 K`) vs. Bell--Wigner--Dancoff Het-XS peaking (`+72.0 / +125.0 K`) and net coupled cooling (`-26.4 / -44.7 K`) at $lt.eq 5.87 times 10^(-15)$ TH balance.
+  - *Parity & Commissioning (Chapter 9):* `10/10` FP64 CPU-oracle gates clear cleanly ($Delta k_"eff" = 4.22 times 10^(-15)$), `C1D`/`CMP`/`Nominal` match GPU-to-CPU to all printed digits in #fnum(spx-ce-gpu-wall, dec: 2) s (#fnum(spx-ce-cpu-wall / spx-ce-gpu-wall, dec: 1)#sym.times speedup), and `spx-het-sph` closes `B4C` bank worth to `0.0000 pcm`.
+
+  *Limitations & Path to Independent Validation.* Remaining work outside this standalone `v0.2.0` verification monograph comprises: (i) independent `OpenMC` CE and experimental `C - E` plant validation packaged in a self-contained bundle; (ii) `1968G` #sym.arrow.r `33G` energy-group collapse and `deplete_3d` step-size convergence studies; (iii) fuel central-void restructuring, burnup-dependent gap closure, and two-phase sodium boiling models for licensing-grade safety assessment; and (iv) certified surrogate error bounds before deploying `ATG` screening for formal `95/95` tolerance limits.
+]
 
 #pagebreak(weak: true)
 #heading(level: 1, numbering: none, outlined: true)[References]

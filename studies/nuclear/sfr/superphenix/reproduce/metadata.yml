@@ -1,12 +1,31 @@
 id: superphenix-multiphysics-report
-title: "ATOME-REPORT-01: Superphénix 919-SA Multiphysics Study"
+title: "ATOME-REPORT-01: Multiphysics Verification and Full-Core Simulation of Sodium-Cooled Fast Reactors"
 paper_label: "ATOME-REPORT-01"
 software_tag: "v0.2.0"
+report_snapshot_tag: "report-superphenix-v0.2.0"
+frozen_solver_commits:
+  atome-core: "988a7a2431d12305811387339a2f389387d9c87f56d526b16db2afe42daefcb3"
+  atome-nuclear: "0f63afd7f4870012e42143482b5c02c98545f5bd61fe1df3e045535010b60c37"
+  atome-results: "3adc2ce59ac2b8615f1d2e61d38149cf1ba2a0afdfd1046da32c852ed54b49bd"
+hal_metadata:
+  domain: "Physics [physics] / Nuclear Reactor Physics / Computational Physics"
+  license_docs: "CC-BY-4.0"
+  license_code: "MIT"
+  cover_artwork: "templates/assets/logo_atome.svg (original Atome Project emblem, Ugo Gosso, CC-BY-4.0)"
+  keywords:
+    - "Sodium-Cooled Fast Reactor"
+    - "Superphénix"
+    - "SP3 transport"
+    - "odCMFD"
+    - "Uncertainty Quantification"
+    - "Wilks tolerance limits"
+    - "Thermal-hydraulics"
+    - "Code verification"
 status: "verified-v0.2.0"
 pdf_file: "atome-study-superphenix.pdf"
-pdf_pages: 31
-pdf_sha256: "e7bba81937a44e946ca9fcbc8c3dcd1686a40386d60a634445db315b4924456c"
-git_url: "https://github.com/atome-project/atome-results/tree/main/studies/nuclear/sfr/superphenix"
+pdf_pages: 33
+pdf_sha256: "dc51bbe016443881896989f48039d97b8fbeda005764e66818fd6e9dc05935db"
+git_url: "https://github.com/atome-project/atome-results/tree/report-superphenix-v0.2.0/studies/nuclear/sfr/superphenix"
 drive_url: "https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc"
 verified_runs:
   cpu_v020:

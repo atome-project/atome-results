@@ -1,9 +1,11 @@
 # Reproduction Guide — `superphenix-multiphysics-report` (`ATOME-REPORT-01`)
 
-Reproduces the **Superphénix 919-SA** (`CMP`, `C1D`, `Nominal`) multiphysics validation study (`v0.2.0`, 31 pp. PDF).
+Reproduces the **Superphénix 919-SA** (`CMP`, `C1D`, `Nominal`) multiphysics verification and full-core simulation study (`v0.2.0` solvers, `report-superphenix-v0.2.0` snapshot, 33 pp. PDF).
 
 ## Inputs & Data Sources
 
+- **Frozen solver release (`v0.2.0`):** `atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5` (input tarballs on Release `v0.2.0`).
+- **Immutable report snapshot (`report-superphenix-v0.2.0`):** locks exact Typst source, curated `110`-file subset, scoped `SHA256SUMS.txt`, reproduction scripts, `metadata.yml`, and compiled PDF (`33 pp.`).
 - **Drive self-contained bundle:** https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc (`MyDrive/atome/public/superphenix-multiphysics-report/`).
 - **GitHub Release (`v0.2.0`):** https://github.com/atome-project/atome-results/releases/tag/v0.2.0 (`spx_v23_1968g_to_33g.tar.gz`, `spx_jeff33_native_v20.tar.gz`, `SHA256SUMS.txt`).
 - **Git curated report subset:** `studies/nuclear/sfr/superphenix/results/v0.2.0/{cpu,gpu}/` tracks **only** the `110` curated summary CSVs and final SVGs read by `atome-study-superphenix.typ` plus `PROVENANCE.txt`, `SUMMARY.txt`, and scoped `SHA256SUMS.txt` (`37` CPU + `77` GPU entries, `4.18 MB`, hashes matching Drive verbatim). Complete raw outputs (`146` CPU + `164` GPU files incl. oracles, replica dumps, `.atgtt`, and logs) remain strictly on Drive.
@@ -33,7 +35,7 @@ INPUT_DIR=./inputs OUT_DIR=./results bash reproduce/run_gpu.sh
 `atome-study-superphenix.typ` reads strictly from `studies/nuclear/sfr/superphenix/results/v0.2.0/{gpu,cpu}/`:
 
 ```bash
-make docs-superphenix   # -> export/atome-study-superphenix.pdf (31 pp., 0 warnings)
+make docs-superphenix   # -> export/atome-study-superphenix.pdf (33 pp., 0 warnings)
 ```
 
 ## Quick Start (Google Colab)

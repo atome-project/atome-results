@@ -123,7 +123,7 @@ Key subcommand families:
 
 | Output PDF | Typst Source | Make Target | Scope |
 | :--- | :--- | :--- | :--- |
-| `export/atome-study-superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01` (`v0.2.0`, 31 pp.): Superphénix multiphysics monograph driven strictly by verified public `v0.2.0` CPU + Blackwell G4 runs (`results/v0.2.0/`) |
+| `export/atome-study-superphenix.pdf` | `studies/nuclear/sfr/superphenix/report/atome-study-superphenix.typ` | `make docs-superphenix` | `ATOME-REPORT-01` (`v0.2.0` / `report-superphenix-v0.2.0`, 33 pp.): multiphysics verification & full-core Superphénix simulation monograph driven strictly by verified public `v0.2.0` CPU + Blackwell G4 runs (`results/v0.2.0/`) |
 | `export/atome-bench-01-benchmarks.pdf` | `benchmarks/atome-bench-01-benchmarks.typ` | `make docs-bench` | `ATOME-BENCH-01`: M2 CPU vs. L4 / A100 / G4 Blackwell / H100 scaling |
 | `export/atome-guide-01-handbook.pdf` | `guide/atome-guide-01-handbook.typ` | `make docs-guide` | `ATOME-GUIDE-01`: plain-language visual walkthrough of every diagram |
 | `export/atome-study-mc.pdf` | `studies/nuclear/mc/report/atome-study-mc.typ` | `make docs-mc` | `ATOME-STUDY-MC`: continuous-energy Monte Carlo verification study |

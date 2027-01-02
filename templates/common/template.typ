@@ -276,10 +276,12 @@
     This document is part of the *Atome* project and is available freely at #link("https://github.com/atome-project") under the *CC-BY-4.0 license* (documentation and non-code components), while project source code is licensed under the *MIT license*. \
     It is updated regularly with new information, corrections, and improvements; to find the latest version, please check the repository releases.
 
+    Cover illustration: original *Atome* project emblem (`templates/assets/logo_atome.svg`), created by Ugo Gosso and released under *CC-BY-4.0*.
+
     If you have a comment, an observation, or find an error, please reach out via the project GitHub or send a mail to #link("mailto:contact@atome-project.org")[contact\@atome-project.org]. \
     As this project is open to contributions, you are encouraged to propose fixes for observed issues or suggest additional content relevant to a chapter. Contributions are encouraged but shall be justified using logical or mathematical arguments or by referring to existing literature.
 
-    This project uses AI tools to assist with parts of the generation, formatting, and review of its documentation and code. All physical models, equations, and verification checks remain under the author's direction and are validated against primary literature and automated tests.
+    This project uses AI tools to assist with parts of the generation, formatting, and review of its documentation and code. All physical models, equations, and numerical verification checks remain under the author's direction and are audited against primary literature and automated test suites.
   ]
   page(numbering: none, header: none, footer: none, margin: (x: 2.5cm, y: 2.5cm), {
     align(left + horizon, text(font: title-font, size: 10.5pt)[#colophon-body])
