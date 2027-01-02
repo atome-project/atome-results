@@ -11,11 +11,56 @@
   authors: ("Ugo Gosso",),
   date: "2027-01-02",
   abstract: [
-    This monograph presents a multiphysics code-verification and full-core simulation study of large MOX-fueled Sodium-Cooled Fast Reactors (SFRs) anchored on the $3.0 thin "GW"_"th"$ 919-assembly Superphénix core @ponomarev2022_p1 @garcia2019. All tables, figures, and quantitative claims derive strictly from the frozen `v0.2.0` *Atome* solver release (`atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5`), executed in two SHA-256-verified public Drive campaigns: `GPU Extreme` (`NVIDIA RTX PRO 6000 Blackwell`, `sm_120`, `16/16 PASS`, `33m 14s`) and `CPU Standard` (`10/10 PASS`), and locked to this source document via immutable tag `report-superphenix-v0.2.0`. The study distinguishes synthetic numerical verification fixtures (Chapters 2, 3.3, 4.1--4.2, 5.1, 6.1--6.3, 7.1, and 7.4) from full-core `919`-assembly demonstrations on the live `22`-nuclide `JEFF-3.3` `33`-group PCHIP library (Chapters 3.1--3.2, 4.3, 5.3, 6.4, 7.2--7.3, 8, and 9.2). Highlighted full-core results include `300-EFPD` 3D burnup (`19.58 s`, `BR = 1.0278`), whole-core `117,493`-pin / `237,318`-subchannel Tier 2b thermal-hydraulics (`3,302.2 MiB` / `3.22 GiB` VRAM), faster-than-real-time 3D `100 s` `CRW`/`ULOF` transients (`2.71`#sym.times/`3.08`#sym.times RT), `93`-replica `JEFF-3.3` Wilks `95/95` steady uncertainty ensembles in Tier 1 and Tier 2b, 7-assembly Tier 3 Voronoi pin-mesh cutouts, and `10/10` FP64 CPU-oracle parity ($Delta #keff = 4.22 times 10^(-15)$). This monograph establishes numerical verification, conservation, cross-architecture equivalence, and parametric uncertainty propagation; independent external physical validation (continuous-energy Monte Carlo and calculation-versus-experiment plant comparisons) and regulatory safety qualification lie outside this standalone release bundle.
+    This monograph presents a multiphysics code-verification and full-core simulation study of large MOX-fueled Sodium-Cooled Fast Reactors (SFRs) anchored on the $3.0 thin "GW"_"th"$ 919-assembly Superphénix core @ponomarev2022_p1 @garcia2019. All tables and figures derive from the frozen `v0.2.0` *Atome* solvers (`atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5`) executed in two SHA-256-verified campaigns (`GPU Extreme`, `NVIDIA RTX PRO 6000 Blackwell`, `16/16 PASS`; `CPU Standard`, `10/10 PASS`) and linked to this source via annotated Git tag `report-superphenix-v0.2.0`. Synthetic verification fixtures (Chapters 2, 3.3, 4.1--4.2, 5.1, 6.1--6.3, 7.1, 7.4) are kept distinct from full-core `22`-nuclide `JEFF-3.3` `33`-group demonstrations (Chapters 3.1--3.2, 4.3, 5.3, 6.4, 7.2--7.3, 8, 9.2).
+
+    Key full-core results include `300-EFPD` 3D burnup (`19.58 s`, `BR = 1.0278`), whole-core `117,493`-pin / `237,318`-subchannel Tier 2b thermal-hydraulics (`3.22 GiB` VRAM), faster-than-real-time 3D `100 s` `CRW`/`ULOF` transients (`2.71`#sym.times/`3.08`#sym.times RT), `93`-replica `JEFF-3.3` Wilks `95/95` steady ensembles, 7-SA Tier 3 Voronoi pin cutouts, and `10/10` FP64 CPU-oracle parity ($Delta #keff = 4.22 times 10^(-15)$). This report addresses numerical verification, conservation, cross-architecture equivalence, and parametric UQ; independent external physical validation and regulatory qualification lie outside this standalone bundle.
   ],
-  nomenclature: none,
+  nomenclature: [
+    #set text(size: 7.8pt)
+    #set par(leading: 0.48em, spacing: 0.55em)
+    #set table(inset: (x: 4.5pt, y: 2.6pt))
+    == Core Symbols & Units
+    #table(
+      columns: (1.15fr, 2.55fr, 1.05fr),
+      align: (left, left, left),
+      table.header([*Symbol*], [*Definition / Physical Meaning*], [*Units*]),
+      [$#keff, #keffAdj$], [Forward and discrete-adjoint effective multiplication factors], [dimensionless],
+      [$rho, Delta rho$], [Reactivity $(1 - 1\/#keff) times 10^5$ and reactivity shift], [pcm ($10^(-5)$)],
+      [$#beff, #LambdaGen$], [Adjoint-weighted effective delayed fraction and prompt generation time], [pcm, s],
+      [$phi_(0,g), phi_(2,g), hat(phi)_(0,g)$], [Scalar, second-order #SP3, and composite zeroth ($phi_(0,g) + 2 phi_(2,g)$) group fluxes], [$"cm"^(-2) dot.op "s"^(-1)$],
+      [$D_(0,g), D_(2,g)$], [#SP3 diffusion coefficients $1\/(3 Sigma_("tr",g))$ and $9\/(35 Sigma_(t 3,g))$], [cm],
+      [$K_D$], [Fuel Doppler constant $Delta rho \/ ln(T_2 \/ T_1)$], [pcm],
+      [$#BR, #IBG, #EBG$], [Breeding ratio ($1 + #IBG + #EBG$), core internal and blanket external gains], [dimensionless],
+      [$k, g, h$], [Stationary `KGH` coefficients for $Delta T_"in"$, $Delta(Delta T_c)$, and $Delta P \/ P_0$], [pcm/K, pcm/K, pcm/%],
+      [$T_"f,max", T_"ci,max", T_"Na", Delta T_"sub"$], [Peak fuel, inner clad, coolant sodium, and boiling subcooling temperatures], [K],
+      [$r_s$], [Spearman rank correlation coefficient (`N = 93` ensemble)], [dimensionless],
+      [$P_"1s", P_"2s"$], [Exact nonparametric Wilks one-sided and two-sided coverage probabilities], [dimensionless / %],
+      [`EFPD`, `GWd/tHM`], [Effective full-power days and specific heavy-metal burnup], [d, GWd/tHM],
+    )
+    #v(0.7em)
+    == Solver, Library & Reactor Acronyms
+    #table(
+      columns: (0.95fr, 3.80fr),
+      align: (left, left),
+      table.header([*Acronym*], [*Meaning*]),
+      [`SP3`, `FVM`, `NEM`], [Simplified $P_3$ angular transport; Finite Volume Method; Trigonal-$Z$ Nodal Expansion Method],
+      [`odCMFD`], [Optimally damped Coarse-Mesh Finite Difference acceleration],
+      [`PCQM`, `BDF-2`], [Predictor--Corrector Quasi-Static Method; 2nd-order Backward Differentiation Formula],
+      [`CRAM-16`], [16th-order Chebyshev Rational Approximation Method for Bateman depletion],
+      [`JEFF-3.3`, `PCHIP`, `SPH`], [Evaluated nuclear data library; monotonic interpolation; Superhomogenization equivalence],
+      [`CMP`, `C1D`, `Nominal`], [Canonical 919-assembly Superphénix start-up core loading configurations],
+      [`SCP`, `SAC`, `DIMEP`], [Main control rods (`21`); backup shutdown rods (`3`); steel start-up diluent assemblies (`18`)],
+      [`ACLP`, `CRDL`], [Above-core load-pad flowering; control-rod driveline thermal expansion],
+      [`CRW`, `ULOF`, `NRI`], [Control-rod withdrawal; unprotected loss of flow; negative reactivity insertion],
+      [`BEPU`, `SRS`, `i.i.d.`], [Best-Estimate Plus Uncertainty; Simple Random Sampling; independent identically distributed],
+      [`ATG`, `PAV-TT`], [Arithmetic Tensor Geometry; Positivity-preserving Adaptive Variational Tensor-Train],
+      [`TDMA`, `CSR`, `SoA`], [Tridiagonal Matrix Algorithm; Compressed Sparse Row; Structure-of-Arrays],
+      [`HAL`], [Hyper Articles en Ligne open scientific archive],
+    )
+  ],
   compact-layout: true,
   list-of-figures: true,
+  list-of-tables: true,
   chapter-pagebreaks: false,
   compact-frontmatter: true,
   chapter-banners: true,
@@ -344,11 +389,11 @@
 
 Simulating a $3.0 thin "GW"_"th"$-class Sodium-Cooled Fast Reactor requires coupling steep fast-spectrum leakage gradients, heterogeneous blanket plutonium breeding, wire-wrapped subassembly thermal-hydraulics, and nonlinear reactivity feedback over timescales spanning milliseconds to years. This monograph (`ATOME-REPORT-01`, `v0.2.0`) documents the numerical convergence, conservation accuracy, cross-architecture equivalence, and parametric uncertainty propagation produced exclusively by the frozen `v0.2.0` release of *Atome* (`atome-core`, `atome-nuclear`, and `atome-results`).
 
-== Provenance, Immutable Tagging & HAL Metadata
+== Provenance, Annotated Tagging & HAL Metadata
 
-To remove any ambiguity between executable solver provenance and document-source revision, this monograph distinguishes two immutable Git references:
+To remove any ambiguity between executable solver provenance and document-source revision, this monograph distinguishes two annotated Git references:
 - *Frozen Solver Release (`v0.2.0`):* every CSV table and `28` of `29` SVG figures are loaded unmodified from the tagged `v0.2.0` solver outputs (`atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5`); the sole display derivative is @fig:nri-aclp left (`report/assets/spx_nri_step_relaxation_labeled.svg`, SHA-256 `cd8d0311`, checksummed in `report/assets/SHA256SUMS.txt`), a title-only relabeling of the untouched raw Drive SVG (`spx_nri_step_relaxation.svg`, SHA-256 `f0b2dcdf`).
-- *Immutable Report Snapshot (`report-superphenix-v0.2.0`):* the initial `v0.2.0` code tag on `atome-results` predates this rebuilt monograph (`atome-study-superphenix.typ`). Annotated tag #link("https://github.com/atome-project/atome-results/releases/tag/report-superphenix-v0.2.0")[`report-superphenix-v0.2.0`] locks the exact Typst source, shared template, curated `110`-file `results/v0.2.0/` subset, scoped `SHA256SUMS.txt`, reproduction scripts, `metadata.yml`, and compiled PDF verbatim.
+- *Report Snapshot Tag (`report-superphenix-v0.2.0`):* the initial `v0.2.0` code tag on `atome-results` predates this rebuilt monograph (`atome-study-superphenix.typ`). Annotated Git tag #link("https://github.com/atome-project/atome-results/releases/tag/report-superphenix-v0.2.0")[`report-superphenix-v0.2.0`] identifies the exact Typst source, shared template, curated `110`-file `results/v0.2.0/` subset, scoped `SHA256SUMS.txt`, display-derivative checksum manifest, reproduction scripts, and `metadata.yml`; archival integrity is verified against the target commit SHA and released PDF SHA-256 recorded in the GitHub release manifest.
 
 Complete raw outputs (`146` CPU + `164` GPU files, including oracle JSON fixtures, replica dumps, `.atgtt` archives, and logs) reside in the public Google Drive bundle (#link("https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc")[`superphenix-multiphysics-report`]); input tarballs remain on GitHub Release #link("https://github.com/atome-project/atome-results/releases/tag/v0.2.0")[`atome-results v0.2.0`]. No historical, pre-freeze, or external unarchived runs appear in this document. To reproduce from scratch:
 
@@ -1308,7 +1353,7 @@ Evaluating the `21`-point `21-SCP` control-rod worth S-curve on the full `919`-a
   caption: [Complete uncertain-input specification for the `N = 93` i.i.d. Simple Random Sampling ensembles (`SplitMix64` counter-based PRNG + Acklam $Phi^(-1)(u)$, seed `1592592402`). Multi-group ND perturbations are collapsed by fast-core reaction-rate weights for Spearman reporting. Two bundle nuclides carry no `ERRORR` covariance tape, yielding `91 + 4 = 95` steady inputs.],
 ) <tab:uq-inputs>
 
-Applying i.i.d. Simple Random Sampling across `95` coupled inputs (`91` nuclide-reaction channels propagated through `/region_nuclides/` plus four thermal-hydraulic closure multipliers) over `93` full-core `Tri(1)x40Lx33G` replicas yields both second-order one-sided (`m = 2`) @wilks1941 and exact first-order simultaneous two-sided (`m = 1`) @wilks1941 @glaeser2008 Wilks `95/95` tolerance limits in #fnum(sw-m8c-st.at(5), dec: 1) s (`0/93` failures). Criticality dispersion is $sigma(k_"hot") = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$, corresponding to linearized reactivity uncertainty $sigma(rho_"hot") = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$ (an order-of-magnitude numerical similarity to CEA `COMAC-V2` @archier2014 $plus.minus 756 thin "pcm"$ rather than validation, given block-diagonal per-nuclide sampling without cross-nuclide correlations, `[0.5, 1.5]` multiplier clamping, and differing covariance libraries), led by $""^238"U"(n,gamma)$ (`922380_mt102`, $r_s = #fnum(spearman-of(m8c-steady-rows, "k_hot", "922380_mt102"), dec: 2, plus: true)$), $""^239"Pu"(n,f)$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt18"), dec: 2, plus: true)$), and $""^239"Pu"$ $chi_p$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt1018"), dec: 2, plus: true)$). Peak MOX fuel centerline temperature is dominated by `fuel_conductivity` and `gap_conductance` (@tab:m8c-steady, @fig:m8c-steady-cdfs). Because `95` inputs are ranked across `N = 93` replicas, Spearman correlations carry finite-sample uncertainty (null SE $approx 1 \/ sqrt(N - 1) approx 0.10$, or $approx plus.minus 0.20$ `95%` confidence half-width near zero) and multiple-comparison risk; only dominant magnitudes ($abs(r_s) gt.eq 0.4$) are robust, while minor secondary rankings are exploratory.
+Applying i.i.d. Simple Random Sampling across `95` coupled inputs (`91` nuclide-reaction channels propagated through `/region_nuclides/` plus four thermal-hydraulic closure multipliers) over `93` full-core `Tri(1)x40Lx33G` replicas yields both second-order one-sided (`m = 2`) @wilks1941 and exact first-order simultaneous two-sided (`m = 1`) @wilks1941 @glaeser2008 Wilks `95/95` tolerance limits in #fnum(sw-m8c-st.at(5), dec: 1) s (`0/93` failures). Criticality dispersion is $sigma(k_"hot") = #fnum(m8c-steady-k-std-pcm, dec: 1) thin "pcm"$, corresponding to linearized reactivity uncertainty $sigma(rho_"hot") = #fnum(m8c-steady-rho-std-pcm, dec: 1) thin "pcm"$ (an order-of-magnitude numerical similarity to CEA `COMAC-V2` @archier2014 $plus.minus 756 thin "pcm"$ rather than validation, given block-diagonal per-nuclide sampling without cross-nuclide correlations, `[0.5, 1.5]` multiplier clamping, and differing covariance libraries), led by $""^238"U"(n,gamma)$ (`922380_mt102`, $r_s = #fnum(spearman-of(m8c-steady-rows, "k_hot", "922380_mt102"), dec: 2, plus: true)$), $""^239"Pu"(n,f)$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt18"), dec: 2, plus: true)$), and $""^239"Pu"$ $chi_p$ ($#fnum(spearman-of(m8c-steady-rows, "k_hot", "942390_mt1018"), dec: 2, plus: true)$). Peak MOX fuel centerline temperature is dominated by `fuel_conductivity` and `gap_conductance` (@tab:m8c-steady, @fig:m8c-steady-cdfs). Because `95` inputs are ranked across `N = 93` replicas, Spearman coefficients carry finite-sample variability (null SE $approx 1 \/ sqrt(N - 1) approx 0.10$, giving an approximate `95%` null reference half-width of $plus.minus 0.20$) and multiple-comparison risk; without formal multiplicity control or resampling intervals, we interpret only large magnitudes ($abs(r_s) gt.eq 0.4$) as dominant associations and treat minor secondary rankings as exploratory.
 
 #figure(
   kind: table,

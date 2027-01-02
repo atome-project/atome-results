@@ -160,6 +160,7 @@
   nomenclature: none,
   compact-layout: false,
   list-of-figures: false,
+  list-of-tables: false,
   chapter-pagebreaks: true,
   compact-frontmatter: false,
   chapter-banners: false,
@@ -348,6 +349,24 @@
     } else {
       pagebreak(weak: true)
       outline(title: [List of Figures], target: figure.where(kind: image))
+    }
+  }
+
+  if list-of-tables {
+    if compact-frontmatter {
+      v(1.2em)
+      line(length: 100%, stroke: 0.5pt + luma(180))
+      v(0.6em)
+      [
+        #show heading: set block(above: 0.6em, below: 0.7em)
+        #set par(leading: 0.80em, spacing: 0.45em)
+        #set text(size: 8.8pt)
+        #show outline.entry: it => block(above: 0.50em, below: 0.50em, it)
+        #outline(title: [List of Tables], target: figure.where(kind: table))
+      ]
+    } else {
+      pagebreak(weak: true)
+      outline(title: [List of Tables], target: figure.where(kind: table))
     }
   }
 
