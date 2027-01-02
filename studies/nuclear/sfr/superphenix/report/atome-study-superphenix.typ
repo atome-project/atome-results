@@ -2,10 +2,10 @@
 #import "../../../../../templates/common/notation.typ": *
 
 #show: spec-doc.with(
-  title: [Multiphysics Verification and Full-Core Simulation of #linebreak() Sodium-Cooled Fast Reactors],
-  subtitle: [Code Verification, 3D Transport & Nodal Acceleration, Full-Core Superphénix Neutronics, Depletion, Multi-Scale Thermal-Hydraulics & Uncertainty Quantification],
+  title: [Multiphysics Verification #linebreak() and Full-Core Simulation #linebreak() of the Superphénix Fast Reactor],
+  subtitle: [Code Verification, 3D Transport & Nodal Acceleration, 919-Assembly Neutronics, Depletion, Multi-Scale Thermal-Hydraulics & Uncertainty Quantification],
   doc-id: "ATOME-REPORT-01",
-  short-title: "SFR Multiphysics Verification & Simulation Monograph",
+  short-title: "Superphénix Multiphysics Verification & Simulation Monograph",
   version: "v0.2.0",
   metadata-line: [ATOME-REPORT-01 (v0.2.0 / snapshot report-superphenix-v0.2.0) #sym.dot.c Verification & Simulation Monograph],
   authors: ("Ugo Gosso",),

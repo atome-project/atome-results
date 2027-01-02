@@ -1,5 +1,5 @@
 id: superphenix-multiphysics-report
-title: "ATOME-REPORT-01: Multiphysics Verification and Full-Core Simulation of Sodium-Cooled Fast Reactors"
+title: "ATOME-REPORT-01: Multiphysics Verification and Full-Core Simulation of the Superphénix Fast Reactor"
 paper_label: "ATOME-REPORT-01"
 software_tag: "v0.2.0"
 report_snapshot_tag: "report-superphenix-v0.2.0"
@@ -24,7 +24,7 @@ hal_metadata:
 status: "verified-v0.2.0"
 pdf_file: "atome-study-superphenix.pdf"
 pdf_pages: 35
-pdf_sha256: "2e74f1dbd52e71d16dd545adb383ca3cdc3372374a0caa5b0727abe85b8b5385"
+pdf_sha256: "3fe2ceb83047f31182866b4817108818f36b1ce9f030ae42408c5706dc7e8457"
 report_derivatives:
   - derivative_path: "studies/nuclear/sfr/superphenix/report/assets/spx_nri_step_relaxation_labeled.svg"
     derivative_sha256: "cd8d0311a1a23ed4d96a34e870fecb8bd30a08435ba8bb7792c5c98fb1afa4cc"

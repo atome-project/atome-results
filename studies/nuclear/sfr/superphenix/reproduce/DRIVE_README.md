@@ -1,6 +1,6 @@
 # `superphenix-multiphysics-report` (`ATOME-REPORT-01`) — Self-Contained Reproduction Bundle
 
-- **Report:** *ATOME-REPORT-01: Multiphysics Verification and Full-Core Simulation of Sodium-Cooled Fast Reactors* (`v0.2.0`, 35 pp.)
+- **Report:** *ATOME-REPORT-01: Multiphysics Verification and Full-Core Simulation of the Superphénix Fast Reactor* (`v0.2.0`, 35 pp.)
 - **Frozen solver release:** `v0.2.0` (`atome-core@988a7a24`, `atome-nuclear@0f63afd7`, `atome-results@3adc2ce5`)
 - **Report snapshot tag:** https://github.com/atome-project/atome-results/tree/report-superphenix-v0.2.0/studies/nuclear/sfr/superphenix (`report-superphenix-v0.2.0`)
 - **Release assets:** https://github.com/atome-project/atome-results/releases/tag/v0.2.0 · https://github.com/atome-project/atome-results/releases/tag/report-superphenix-v0.2.0
