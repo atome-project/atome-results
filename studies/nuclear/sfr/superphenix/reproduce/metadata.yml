@@ -24,7 +24,7 @@ hal_metadata:
 status: "verified-v0.2.0"
 pdf_file: "atome-study-superphenix.pdf"
 pdf_pages: 33
-pdf_sha256: "dc51bbe016443881896989f48039d97b8fbeda005764e66818fd6e9dc05935db"
+pdf_sha256: "da653f90c803f069cbc6307e73d84ff0ac432d0f46aa4aa87652b3d30d29139f"
 git_url: "https://github.com/atome-project/atome-results/tree/report-superphenix-v0.2.0/studies/nuclear/sfr/superphenix"
 drive_url: "https://drive.google.com/drive/folders/1JKvuJwnAOd1Zdfr8f2GEAUakV3whKthc"
 verified_runs:

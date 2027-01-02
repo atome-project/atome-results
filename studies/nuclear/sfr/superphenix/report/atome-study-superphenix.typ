@@ -288,6 +288,8 @@
 #let dt-fuel-1s-t2b-vs-t1 = float(find-output-row(hero-a-rows, "t_fuel_peak_k").at(7)) - float(find-output-row(m8c-steady-rows, "t_fuel_peak_k").at(7))
 #let dt-fuel-2s-t2b-vs-t1 = float(find-output-row(hero-a-rows, "t_fuel_peak_k").at(10)) - float(find-output-row(m8c-steady-rows, "t_fuel_peak_k").at(10))
 #let dpin-pct-t2b-vs-t1 = 100.0 * (float(find-output-row(hero-a-rows, "peak_pin_w").at(3)) - float(find-output-row(m8c-steady-rows, "peak_pin_w").at(3))) / float(find-output-row(m8c-steady-rows, "peak_pin_w").at(3))
+#let dk-20l-vs-40l-pcm = (float(find-output-row(hero-b-rows, "k_hot").at(3)) - float(find-output-row(m8c-steady-rows, "k_hot").at(3))) * 1.0e5
+#let dt-fuel-20l-vs-40l = float(find-output-row(hero-b-rows, "t_fuel_peak_k").at(3)) - float(find-output-row(m8c-steady-rows, "t_fuel_peak_k").at(3))
 
 #let atg-sum-rows = csv(gpu-root + "atg_bench/atg_vs_wave4_summary.csv")
 
@@ -399,7 +401,7 @@ $ -divg (D_(0,g) grad hat(phi)_(0,g)) + Sigma_(r,g) (hat(phi)_(0,g) - 2 phi_(2,g
 $ -divg (D_(2,g) grad phi_(2,g)) + (Sigma_(t 2,g) + 4/5 Sigma_(r,g)) phi_(2,g) - 2/5 Sigma_(r,g) hat(phi)_(0,g) = 2/5 S_(0,g) - 2/5 chi_(p,g) / #keff F_0, $
 where $S_(0,g) = sum_(g' eq.not g) Sigma_(s 0, g' -> g) (hat(phi)_(0,g') - 2 phi_(2,g'))$ and $F_0 = sum_(g'=1)^G nu Sigma_(f,g') (hat(phi)_(0,g') - 2 phi_(2,g'))$, closed by $2 times 2$ Marshak boundary operators on vacuum/albedo faces and discrete transposed adjoint operators $(Mmat^T, Fmat^T)$. Coarse-mesh `odCMFD` @zhu2016 enforces fine-to-coarse current equivalence across face $f = (i, j)$ via $J_f = -tilde(D)_f (overline(phi)_j - overline(phi)_i) + hat(D)_f (overline(phi)_j + overline(phi)_i)$.
 
-*2. `PCQM` Kinetics & Stationary `KGH` Balance.* Transient neutronics factorizes the time-dependent flux as $Phi(rvec, E, t) = p(t) Psi(rvec, E, t)$ @dulla2008 subject to adjoint normalization $inner(PhiAdj0, Vmat^(-1) Psi) = c_"norm"$, coupling point-kinetics amplitude equations (8-group delayed precursors, #beff, #LambdaGen) to infrequent implicit shape solves (`Radau IIA` / `BDF-2`). Around a stationary plant state, the linearized reactivity balance reads $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin Delta P$.
+*2. `PCQM` Kinetics & Stationary `KGH` Balance.* Transient neutronics factorizes the time-dependent flux as $Phi(rvec, E, t) = p(t) Psi(rvec, E, t)$ @dulla2008 subject to adjoint normalization $inner(PhiAdj0, Vmat^(-1) Psi) = c_"norm"$, coupling point-kinetics amplitude equations (8-group delayed precursors, #beff, #LambdaGen) to infrequent implicit shape solves (`Radau IIA` / `BDF-2`). Around a stationary plant state, the linearized reactivity balance reads $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin (Delta P \/ P_0)$, with $Delta P \/ P_0$ expressed in percent so $h$ carries units of `pcm/%`.
 
 *3. Bateman Depletion (`CRAM-16`) & Breeding Decomposition.* Nuclide transmutation integrates $dv(Nvec, t) = Amat(phi) Nvec$ using the 16th-order Chebyshev rational approximation @isotalo2016 @pusa2016:
 $ Nvec(t + Delta t) approx alpha_0 Nvec(t) + 2 RealPart sum_(k=1)^8 alpha_k (Amat(phi) Delta t - theta_k Imat)^(-1) Nvec(t), $
@@ -415,7 +417,7 @@ At $N = 93$, both second-order one-sided ($m = 2$) and simultaneous first-order 
 
 *Verification vs. Independent Physical Validation.* Numerical verification (machine-precision conservation, discrete adjoint duality, spatial/temporal convergence, and CPU/GPU parity) confirms that *Atome* solves its discrete equations consistently; it does *not* establish physical reactor validity. Independent physical validation (`OpenMC` continuous-energy Monte Carlo cross-codes and calculation-versus-experiment plant comparisons) is outside this standalone `v0.2.0` bundle.
 
-*Measured Discretization Convergence vs. Open Axes.* Within `v0.2.0`: (i) *spatial refinement* is verified on the 7-hex `Tri(1)` axial/radial sweep against `180`-plane & `Tri(4)` (`120,960`-cell) references (Ch. 2.3), on full-core `Hex1`/`Tri(1)`/`Tri(2)` (`18L`/`40L`/`80L`) nodal checks (Ch. 3.3), and via `33G` `40L` vs. `20L` full-core axial sensitivity ($Delta k = +225.8 thin "pcm"$, $Delta T_"f,max" = -8.1 thin "K"$, Ch. 7.3); (ii) *temporal refinement* is verified by matching adaptive `PCQM` against `4,800`-step `Direct BDF-2` (`0.0014%` peak power, `0.0001%` energy, Ch. 6.2). *Open axes* deferred to future releases are: `1968G` #sym.arrow.r `33G` energy-group collapse sensitivity, depletion step-size convergence on `deplete_3d`, and independent `OpenMC` CE / experimental `C - E` validation inside a self-contained bundle.
+*Measured Discretization Convergence vs. Open Axes.* Within `v0.2.0`: (i) *spatial refinement* is verified on the 7-hex `Tri(1)` axial/radial sweep against `180`-plane & `Tri(4)` (`120,960`-cell) references (Ch. 2.3), on full-core `Hex1`/`Tri(1)`/`Tri(2)` (`18L`/`40L`/`80L`) nodal checks (Ch. 3.3), and via `33G` `20L` vs. `40L` Tier 1 full-core axial sensitivity ($Delta k = #fnum(dk-20l-vs-40l-pcm, dec: 1, plus: true) thin "pcm"$, $Delta T_"f,max" = #fnum(dt-fuel-20l-vs-40l, dec: 1, plus: true) thin "K"$, Secs. 7.2--7.3); (ii) *temporal refinement* is verified by matching adaptive `PCQM` against `4,800`-step `Direct BDF-2` (#fnum(trans-summary.at(5), dec: 4)% peak power, #fnum(trans-summary.at(8), dec: 4)% energy, Ch. 6.2). *Open axes* deferred to future releases are: `1968G` #sym.arrow.r `33G` energy-group collapse sensitivity, depletion step-size convergence on `deplete_3d`, and independent `OpenMC` CE / experimental `C - E` validation inside a self-contained bundle.
 
 @tab:roadmap distinguishes synthetic *verification fixtures* (built-in 1G/2G or `ECCO-33` tables, e.g. $k = 0.2625$ sub-core, $k = 0.7769$ compact `RZ` depletion, $k = 1.3423$ `KGH` fixture) from *full-core production demonstrations* using the live `v0.2.0` 22-nuclide `JEFF-3.3` @plompen2020 Schema `2.0.0` `1968G` #sym.arrow.r `33G` PCHIP library (`JEFF-3.3-ECCO1968-SPX-V15+LOCAL33-PCHIP+CM-superphenix_919+COV`, `NJOY2016` @macfarlane2017 `2016.80` `PURR` + `iwt = -4` + `ERRORR` `MF=31/33/35` + `OpenMC 0.15.3` @romano2015 pin form factors & volume-weighted `SPH` @hebert1993).
 
@@ -448,7 +450,7 @@ At $N = 93$, both second-order one-sided ($m = 2$) and simultaneous first-order 
       [9.2], [`C1D`/`CMP`/`Nominal` & `B4C` `SPH`], [`JEFF-3.3` 33G PCHIP], [919 SA + pin-cluster], [Commissioning suite],
     )
   ],
-  caption: [Executive roadmap distinguishing numerical verification fixtures from full-core `v0.2.0` `JEFF-3.3` production and UQ studies across Chapters 2--9. Illustrative CPU SVGs in Chapters 2--4 and 6 are rendered at `Standard` tier for compact visual display and labeled in their captions.],
+  caption: [Executive roadmap distinguishing numerical verification fixtures from full-core `v0.2.0` `JEFF-3.3` production and UQ studies across Chapters 2--9. Illustrative CPU SVGs in Chapters 2--6 are rendered at `Standard` tier for compact visual display and labeled in their captions.],
 ) <tab:roadmap>
 
 #let provenance-rows = (
@@ -496,7 +498,7 @@ At $N = 93$, both second-order one-sided ($m = 2$) and simultaneous first-order 
       },
     )
   ],
-  caption: [Complete `v0.2.0` execution and telemetry provenance from the verified public Drive bundle (`results/v0.2.0/{gpu,cpu}/`). #sym-gpu denotes `G4-CUDA` (`Extreme`, `16/16 PASS`, `33m 14s` total incl. compilation/IO); #sym-cpu denotes `CPU-STD` (`Standard`, `10/10 PASS`).],
+  caption: [Complete `v0.2.0` execution and telemetry provenance from the verified public Drive bundle (`results/v0.2.0/{gpu,cpu}/`). #sym-gpu denotes `G4-CUDA` (`Extreme`, `16/16 PASS`, `33m 14s` total incl. compilation/IO); #sym-cpu denotes `CPU-STD` (`Standard`, `10/10 PASS`). `atg_bench` solver wall (`202.80 s`) is the aggregated 5-insight suite time (`204 s` stage wall in `SUMMARY.txt`).],
 ) <tab:provenance>
 
 = Multi-Group Neutron Transport, Discrete Adjoint & Nodal Acceleration
@@ -904,7 +906,7 @@ The `OECD/NEA` fast-reactor fuel-cycle benchmark @nea2016_sfr compares Oxide, Ca
 
 #hw-strip-gpu("deplete_3d", dep3d-gpu.at(21), vram-mib: dep3d-gpu-meta.at(13), bw-gbps: dep3d-gpu-meta.at(14), note: [`919 SA x 18L x 33G`, `583` zones #sym.times `200` nuc.])
 
-Moving beyond compact `RZ` fixtures, `deplete-3d-bench` couples the full `919`-assembly Superphénix `CMP` core (`16,542` `Hex1x18L` cells, `583` independently depleting zones #sym.times `200` nuclides per zone) on the live `v0.2.0` `JEFF-3.3` `33G` PCHIP library across `300.0 EFPD` (`20` depletion steps, `41` full 3D flux + TH solves, `CRAM-16 CE/LI`). Both GPU and CPU runs match to `6`+ digits across reactivity swing, burnup, breeding ratio, and fissile plutonium inventory, with `G4-CUDA` finishing in #fnum(dep3d-gpu.at(21), dec: 2) s (`PASS <= 120 s`, #fnum(float(dep3d-cpu.at(21)) / float(dep3d-gpu.at(21)), dec: 1)#sym.times faster than `CPU-STD`, @tab:deplete-3d). In addition, `ATG` trajectory compression reduces the `flux_trajectory.atgtt` archive `21.55`#sym.times (`1,596,672` #sym.arrow.r `74,080` bytes) at $8.54 times 10^(-7)$ relative flux error.
+Moving beyond compact `RZ` fixtures, `deplete-3d-bench` couples the full `919`-assembly Superphénix `CMP` core (`16,542` `Hex1x18L` cells, `583` independently depleting zones #sym.times `200` nuclides per zone) on the live `v0.2.0` `JEFF-3.3` `33G` PCHIP library across `300.0 EFPD` (`20` depletion steps, `41` full 3D flux + TH solves, `CRAM-16 CE/LI`). Both GPU and CPU runs match to `7` significant digits on #keff ($1 times 10^(-8)$--$5 times 10^(-8)$), within `0.005 pcm` on cycle reactivity swing, and to all printed digits on burnup, breeding ratio, and fissile plutonium inventory, with `G4-CUDA` finishing in #fnum(dep3d-gpu.at(21), dec: 2) s (`PASS <= 120 s`, #fnum(float(dep3d-cpu.at(21)) / float(dep3d-gpu.at(21)), dec: 1)#sym.times faster than `CPU-STD`, @tab:deplete-3d). In addition, `ATG` trajectory compression reduces the `flux_trajectory.atgtt` archive `21.55`#sym.times (`1,596,672` #sym.arrow.r `74,080` bytes) at $8.54 times 10^(-7)$ relative flux error.
 
 #figure(
   kind: table,
@@ -1113,7 +1115,7 @@ Whole-core GPU coupling eliminates selective zooming by solving all #fint(m8b-kv
 
 #hw-strip-gpu("kgh_bench", sw-kgh.at(5), vram-mib: sw-kgh.at(6), note: [2G `48x1000 RZ` verification fixture])
 
-Four coupled steady states on the synthetic 2-group ($E_"cut" = 500 thin "keV"$) `48` #sym.times `1,000` `RZ` verification fixture ($P_"nom" = 1.0 thin "GW"_"th"$, $mdot_"core" = "5,300 kg/s"$, $Delta T_c = #fnum(kgh-summary.at(7), dec: 1) thin "K"$, central $attach("B", tl: 10)$ curtain at $z_"CR" = 50 thin "cm"$, $w_"pad" = 0.0$) solve the stationary reactivity balance $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin Delta P$ (@tab:kgh).
+Four coupled steady states on the synthetic 2-group ($E_"cut" = 500 thin "keV"$) `48` #sym.times `1,000` `RZ` verification fixture ($P_"nom" = 1.0 thin "GW"_"th"$, $mdot_"core" = "5,300 kg/s"$, $Delta T_c = #fnum(kgh-summary.at(7), dec: 1) thin "K"$, central $attach("B", tl: 10)$ curtain at $z_"CR" = 50 thin "cm"$, $w_"pad" = 0.0$) solve the stationary reactivity balance $Delta rho = k thin Delta T_"in" + g thin Delta(Delta T_c) + h thin (Delta P \/ P_0)$ (@tab:kgh).
 
 *Model-Bias Assessment.* The large magnitude gaps relative to Superphénix start-up measurements @garcia_cervantes2019 are structural properties of the synthetic `RZ` fixture rather than solver error: (i) *power coefficient $h$ (`-9.45` vs. `-3.10 pcm/%`, `3.05`#sym.times):* the compact supercritical `1.0 GWth` fixture ($k_0 = #fnum(kgh-summary.at(6), dec: 4)$) exhibits higher reactivity worth per unit axial fuel expansion and steeper axial flux gradients across its central absorber curtain than the full `3.0 GWth` `919`-SA core; (ii) *inlet coefficient $k$ (`-2.39` vs. `-1.41 pcm/K`, `1.69`#sym.times):* the coarse 2-group energy split over-weights low-energy $attach("U", tl: 238)$ Doppler capture and radial leakage relative to a `33`-group fast slowing-down spectrum; and (iii) *core-rise coefficient $g$ (`-0.69` vs. `-1.20 pcm/K`, `0.58`#sym.times):* the 1D radial-ring `CRDL`/diagrid proxy omits wrapper bowing and upper-plenum thermal mixing. @tab:kgh therefore verifies the *sign consistency, numerical conditioning, and coupled `3x3` extraction workflow* of the stationary feedback solver, not physical validation of plant `KGH` constants.
 
@@ -1224,12 +1226,12 @@ Longer verification transients exercise adaptive macro-step relaxation and struc
 #figure(
   kind: table,
   block(breakable: false)[
-    #set text(size: 7.3pt)
-    #set table(inset: (x: 3.1pt, y: 2.8pt))
+    #set text(size: 7.0pt)
+    #set table(inset: (x: 2.5pt, y: 2.8pt))
     #table(
-      columns: (0.68fr, 0.96fr, 0.96fr, 0.66fr, 0.90fr, 0.78fr, 0.78fr, 0.76fr),
-      align: (left, right, right, right, right, right, right, right),
-      table.header([*Scenario*], [*GPU Wall (s)*], [*CPU Wall (s)*], [*Steps (rej.)*], [*$P_"peak"$ / $P_"end"$*], [*$T_"fuel,max"$ (K)*], [*$T_"clad,max"$ (K)*], [*$T_"Na,max"$ (K)*]),
+      columns: (0.64fr, 0.90fr, 0.90fr, 0.56fr, 0.80fr, 0.68fr, 0.68fr, 0.68fr, 0.64fr),
+      align: (left, right, right, right, right, right, right, right, right),
+      table.header([*Scenario*], [*GPU Wall (s)*], [*CPU Wall (s)*], [*Steps (rej.)*], [*$P_"peak"$ / $P_"end"$*], [*$T_"fuel,max"$ (K)*], [*$T_"clad,max"$ (K)*], [*$T_"Na,max"$ (K)*], [*$Delta T_"sub"$ (K)*]),
       ..for (idx, lbl) in ((1, "CRW 100 s"), (2, "ULOF 100 s")) {
         let rg = tr3d-gpu-rows.at(idx)
         let rc = tr3d-cpu-rows.at(idx)
@@ -1242,6 +1244,7 @@ Longer verification transients exercise adaptive macro-step relaxation and struc
           fnum(rg.at(20), dec: 1),
           fnum(rg.at(21), dec: 1),
           fnum(rg.at(22), dec: 1),
+          fnum(rg.at(23), dec: 1),
         )
       },
     )
@@ -1257,7 +1260,7 @@ Longer verification transients exercise adaptive macro-step relaxation and struc
 
 Evaluating the `21`-point `21-SCP` control-rod worth S-curve on the full `919`-assembly `Tri(1)x40Lx33G` core (#fint(m8c-scurve-row.at(1)) cells, built-in 10-region `ECCO-33` tables for warp-batched solver scaling) runs all `21` insertion states simultaneously in a single GPU batch (`1` batch #sym.times `21` lanes, #fnum(m8c-scurve-row.at(12), dec: 2) GiB *total* aggregate VRAM across all `21` lanes, or `~1.08 GiB/lane`, matching `23,190.2 MiB` = `22.65 GiB` peak stage VRAM). Batched execution finishes in #fnum(m8c-scurve-row.at(7), dec: 2) s vs. #fnum(m8c-scurve-row.at(6), dec: 2) s independent (*#fnum(m8c-scurve-row.at(8), dec: 2)#sym.times genuine speedup*), matching independent eigenvalues to `max` $abs(Delta k) = #snum(m8c-scurve-row.at(9), sig: 3)$ with positive inserted worth #fnum(m8c-scurve-row.at(11), dec: 2) pcm (@tab:m8c-scurve, @fig:m8c-scurve).
 
-*Reconciliation with Tables 6 and 29 (`-8,231.38 pcm`).* Two deliberate modeling differences explain why @tab:m8c-scurve reports +#fnum(m8c-scurve-row.at(11), dec: 2) pcm while Tables 6 (`spx_startup`) and 29 (`spx_ce`) report `-8,231.38 pcm`: (i) *cross-section library:* `m8c_scurve` uses the built-in 10-region `ECCO-33` table set (`SpxCoreProblem`), whereas Tables 6 and 29 evaluate the live 22-nuclide `JEFF-3.3` `33G` PCHIP library (`k_ARO = 1.028010`, `k_ARI = 0.947807`); and (ii) *sign convention:* `m8c_scurve` defines positive inserted worth $Delta rho_"ins" = rho_"ARO" - rho_"ARI" > 0$ (with $rho(k) = (1 - 1\/k) times 10^5$), whereas Tables 6 and 29 report signed reactivity change $Delta rho = rho_"ARI" - rho_"ARO" < 0$.
+*Reconciliation with @tab:spx-core and @tab:spx-presets (`-8,231.38 pcm`).* Two deliberate modeling differences explain why @tab:m8c-scurve reports +#fnum(m8c-scurve-row.at(11), dec: 2) pcm while @tab:spx-core (`spx_startup`) and @tab:spx-presets (`spx_ce`) report `-8,231.38 pcm`: (i) *cross-section library:* `m8c_scurve` uses the built-in 10-region `ECCO-33` table set (`SpxCoreProblem`), whereas @tab:spx-core and @tab:spx-presets evaluate the live 22-nuclide `JEFF-3.3` `33G` PCHIP library (`k_ARO = 1.028010`, `k_ARI = 0.947807`); and (ii) *sign convention:* `m8c_scurve` defines positive inserted worth $Delta rho_"ins" = rho_"ARO" - rho_"ARI" > 0$ (with $rho(k) = (1 - 1\/k) times 10^5$), whereas @tab:spx-core and @tab:spx-presets report signed reactivity change $Delta rho = rho_"ARI" - rho_"ARO" < 0$.
 
 #figure(
   kind: table,
@@ -1359,7 +1362,7 @@ Applying i.i.d. Simple Random Sampling across `95` coupled inputs (`91` nuclide-
 
 Two high-capacity `bepu-hero` regimes extend the live `22`-nuclide `JEFF-3.3` `93`-replica ensemble inside the `94.97 GiB` GDDR7 envelope (both compact below `80 GB`, `0/93` failures):
 - *Regime A (#hero-a-tel.at(6) lanes #sym.times #hero-a-tel.at(7) batches, `Tri(1)x40Lx33G`, Tier 2b TH):* Pairs every replica directly with explicit `237,318`-subchannel / `117,493`-pin GPU TH in #fnum(hero-a-tel.at(18), dec: 1) s (#fnum(hero-a-tel.at(14), dec: 2) GiB, $abs(Delta k) = #snum(hero-a-par.at(4), sig: 3)$ vs. single-lane resident). Comparing directly against Section 7.2's Tier 1 baseline isolates the intra-assembly hot-spot penalty masked by homogenized assembly TH: #fnum(dt-na-t2b-vs-t1, dec: 1, plus: true) K on mean $T_"Na,out,max"$, #fnum(dt-clad-t2b-vs-t1, dec: 1, plus: true) K on mean $T_"clad,in,max"$ (#fnum(dt-clad-t2b-vs-b, dec: 1, plus: true) K vs. Regime B), #fnum(dt-fuel-mean-t2b-vs-t1, dec: 1, plus: true) K on mean $T_"f,max"$, #fnum(dt-fuel-1s-t2b-vs-t1, dec: 1, plus: true) K on one-sided (`m = 2`) and #fnum(dt-fuel-2s-t2b-vs-t1, dec: 1, plus: true) K on two-sided (`m = 1`) `95/95` upper fuel limits, and #fnum(dpin-pct-t2b-vs-t1, dec: 2, plus: true)% on mean peak pin power.
-- *Regime B (#hero-b-tel.at(6) lanes #sym.times #hero-b-tel.at(7) batches, `Tri(1)x20Lx33G`, Tier 1 TH):* Launches `59` concurrent replicas (`429.4M` live #SP3 unknowns in batch 1) and completes all `93/93` replicas in #fnum(hero-b-tel.at(18), dec: 1) s (#fnum(hero-b-tel.at(14), dec: 2) GiB, $abs(Delta k) = #snum(hero-b-par.at(4), sig: 3)$).
+- *Regime B (#hero-b-tel.at(6) lanes #sym.times #hero-b-tel.at(7) batches, `Tri(1)x20Lx33G`, Tier 1 TH):* Launches `59` concurrent replicas (`429.4M` live #SP3 unknowns in batch 1) and completes all `93/93` replicas in #fnum(hero-b-tel.at(18), dec: 1) s (#fnum(hero-b-tel.at(14), dec: 2) GiB, $abs(Delta k) = #snum(hero-b-par.at(4), sig: 3)$; vs. the `40L` Tier 1 baseline in Section 7.2: $Delta k = #fnum(dk-20l-vs-40l-pcm, dec: 1, plus: true) thin "pcm"$, $Delta T_"f,max" = #fnum(dt-fuel-20l-vs-40l, dec: 1, plus: true) thin "K"$).
 
 #figure(
   kind: table,
@@ -1418,7 +1421,7 @@ Two high-capacity `bepu-hero` regimes extend the live `22`-nuclide `JEFF-3.3` `9
 
 Dynamic UQ propagates `93` coupled realizations of the `9` synthetic parameters in @tab:uq-inputs through `100 s` `CRW` (`+0.50 $`, `2 s` ramp) and unprotected `ULOF` ($tau = 10 thin "s"$ pump coast-down to `6%` natural-circulation floor) on the *reduced 2-group `8` #sym.times `18` `RZ` Phénix EOL (`160 MW / 900 kg/s`) verification fixture* (`0/93` solver failures; distinct from the full-core `33G` `JEFF-3.3` Superphénix transient in #sym.section 6.4). Under `CRW`, zero replicas reach sodium boiling (`0/93`). Under `ULOF`, all `93/93` replicas boil starting at mean #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(3), dec: 1) s (order-2 one-sided `95/95` bounds \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(6), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(7), dec: 1)\] s; full sample \[#fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(9), dec: 1), #fnum(find-output-row(m8c-ulof-rows, "t_boil_s").at(10), dec: 1)\] s), governed primarily by `flow_halving_time` ($r_s = #fnum(spearman-of(m8c-ulof-rows, "t_boil_s", "flow_halving_time"), dec: 2, plus: true)$, @tab:m8c-transient, @fig:m8c-crw-fans, @fig:m8c-ulof-fans).
 
-*Safety Interpretation of `93/93` `ULOF` Boiling.* Reaching sodium saturation in all `93` realizations reflects an *unprotected (zero-scram)* coast-down to `6%` flow on the reduced `RZ` fixture, where intrinsic reactivity feedbacks alone are insufficient to prevent boiling. Each replica halts at the `BoilingAlarm` single-phase boundary (two-phase sodium void reactivity and post-dryout progression are not modeled). By contrast, the full-core 3D `33G` `JEFF-3.3` Superphénix `ULOF` in #sym.section 6.4 ($tau = 8 thin "s"$, `8%` natural-circulation floor) remains single-phase subcooled ($min Delta T_"sub" = 109.2 thin "K"$, $T_"Na,max" = "1,126.2 K"$, power falling to `0.290` $P_0$). In a plant safety case, `93/93` unprotected boiling onset represents a severe core-damage precursor that must be precluded by reactor scram (`SCP`/`SAC`) or enhanced passive natural circulation.
+*Safety Interpretation of `93/93` `ULOF` Boiling.* Reaching sodium saturation in all `93` realizations reflects an *unprotected (zero-scram)* coast-down to `6%` flow on the reduced `RZ` fixture, where intrinsic reactivity feedbacks alone are insufficient to prevent boiling. Each replica halts at the `BoilingAlarm` single-phase boundary (two-phase sodium void reactivity and post-dryout progression are not modeled). By contrast, the full-core 3D `33G` `JEFF-3.3` Superphénix `ULOF` in #sym.section 6.4 (@tab:transient-3d, $tau = 8 thin "s"$, `8%` natural-circulation floor) remains single-phase subcooled ($Delta T_"sub"$ = #fnum(tr3d-gpu-rows.at(2).at(23), dec: 1) K, $T_"Na,max"$ = #fnum(tr3d-gpu-rows.at(2).at(22), dec: 1) K, power falling to #fnum(tr3d-gpu-rows.at(2).at(17), dec: 3) $P_0$). In a plant safety case, `93/93` unprotected boiling onset represents a severe core-damage precursor that must be precluded by reactor scram (`SCP`/`SAC`) or enhanced passive natural circulation.
 
 #figure(
   kind: table,
@@ -1478,9 +1481,9 @@ Dynamic UQ propagates `93` coupled realizations of the `9` synthetic parameters 
 
 == Arithmetic Tensor Geometry (`ATG`) 5-Insight Verification & BEPU Screening
 
-#hw-strip-gpu("atg_bench", "202.80", note: [5 verified `ATG` insights vs. dense `FP64` baseline])
+#hw-strip-gpu("atg_bench", "202.80", note: [5 verified `ATG` insights; `204 s` stage wall in `SUMMARY.txt`])
 
-The `atg-bench` suite verifies five Arithmetic Tensor Geometry accelerations against dense `FP64` baselines on `G4-CUDA` (@tab:atg-insights). Most notably, *Insight 1* (`atg_s6_tc`, multi-slice INT8 Tensor Core #sym.arrow.r exact `i64` #sym.arrow.r `FP64`) reaches `2.56`#sym.times (`1,772.0 GFLOP/s`, $"err" = 1.30 times 10^(-13)$) on batched `64x64` `CRAM` matrices; *Insight 3* screens the live `59`-lane `regime_b` ensemble via a pilot exact batch followed by a leave-one-out ridge surrogate and exact tail verification (`64/93` exact solves, `117.08` #sym.arrow.r `80.85 s`, `1.45`#sym.times wall; `61.65` #sym.arrow.r `33.80 GiB`, `1.82`#sym.times VRAM, $abs(Delta T_"f95") = 0.00 thin "K"$); and *Insight 4* achieves up to `61.19`#sym.times monotonic compression across 4D Bondarenko tables (`42` accepted, `0` monotonicity violations).
+The `atg-bench` suite verifies five Arithmetic Tensor Geometry accelerations against dense `FP64` baselines on `G4-CUDA` (@tab:atg-insights). Most notably, *Insight 1* (`atg_s6_tc`, multi-slice INT8 Tensor Core #sym.arrow.r exact `i64` #sym.arrow.r `FP64`) reaches `2.56`#sym.times (`1,772.0 GFLOP/s`, $"err" = 1.30 times 10^(-13)$) on batched `64x64` `CRAM` matrices; *Insight 3* screens the live `59`-lane `regime_b` ensemble via a pilot exact batch followed by a leave-one-out ridge surrogate and exact tail verification (`64/93` exact solves, `117.08` #sym.arrow.r `80.85 s`, `1.45`#sym.times wall; `61.65` #sym.arrow.r `33.80 GiB`, `1.82`#sym.times VRAM, $abs(Delta T_"f95") = 0.00 thin "K"$; note that `atg-bench` times its own standalone unscreened `regime_b` baseline pass, excluding the replica-0 parity check and full ensemble CSV/SVG export included in @tab:m8c-g4-hero's `122.1 s`); and *Insight 4* achieves up to `61.19`#sym.times monotonic compression across 4D Bondarenko tables (`42` accepted, `0` monotonicity violations).
 
 *Wilks Coverage Qualification for Screened BEPU (Insight 3).* Under the exact nonparametric order-statistic formula in #sym.section 1.2, `64` exact solves yield only *$83.61%$* confidence ($P_"1s" thin (64, 2, 0.95) = 0.8361$), *not* $95%$. Observing $abs(Delta T_"f95") = 0.00 thin "K"$ on a single `93`-replica ensemble is an *empirical prototype screening result*, not a mathematical proof of `95/95` coverage. Formal nonparametric `95/95` tolerance coverage holds strictly for the unscreened `N = 93` ensembles (#sym.section 7.2--#sym.section 7.4); deploying `ATG` screening for regulatory tolerance limits requires a certified surrogate error bound proving discarded interior replicas cannot enter the extreme order statistics.
 
